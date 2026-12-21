@@ -1,6 +1,8 @@
 apply plugin: 'com.android.library'
 apply plugin: 'maven-publish'
 
+def ghosttySmoke = providers.gradleProperty('ghosttyVt').getOrElse('false') == 'true'
+
 android {
     namespace "com.termux.emulator"
 
@@ -8,8 +10,11 @@ android {
     ndkVersion = System.getenv("JITPACK_NDK_VERSION") ?: project.properties.ndkVersion
 
     defaultConfig {
-        minSdkVersion project.properties.minSdkVersion.toInteger()
-        targetSdkVersion project.properties.targetSdkVersion.toInteger()
+        minSdkVersion (ghosttySmoke ? 29 : project.properties.minSdkVersion.toInteger())
+        targetSdkVersion (ghosttySmoke ? 29 : project.properties.targetSdkVersion.toInteger())
+        if (ghosttySmoke) {
+            testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        }
 
         externalNativeBuild {
             ndkBuild {
@@ -18,7 +23,23 @@ android {
         }
 
         ndk {
-            abiFilters 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'
+            if (ghosttySmoke) {
+                abiFilters 'arm64-v8a'
+            } else {
+                abiFilters 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'
+            }
+        }
+    }
+
+    if (ghosttySmoke) {
+        def vtLibs = rootProject.file('build/ghostty-vt/jniLibs')
+        if (!new File(vtLibs, 'arm64-v8a/libtermux-ghostty.so').isFile()) {
+            throw new GradleException('Run scripts/build-ghostty-vt.sh android first')
+        }
+        sourceSets.androidTest {
+            java.srcDir 'src/ghosttyAndroidTest/java'
+            assets.srcDir 'src/ghosttyAndroidTest/assets'
+            jniLibs.srcDir vtLibs
         }
     }
 
@@ -62,6 +83,9 @@ tasks.withType(Test) {
 dependencies {
     implementation "androidx.annotation:annotation:1.9.0"
     testImplementation "junit:junit:4.13.2"
+    if (ghosttySmoke) {
+        androidTestImplementation 'androidx.test:runner:1.6.2'
+    }
 }
 
 task sourceJar(type: Jar) {
