@@ -5,6 +5,8 @@ final class GhosttySessionBackend implements SessionBackend {
     static final SessionBackendFactory FACTORY = GhosttySessionBackend::new;
 
     private final GhosttyVt vt;
+    private final TerminalOutput output;
+    private final GhosttyViewport viewport;
     private SessionFrame frame;
     private String title;
     private boolean completed;
@@ -13,6 +15,8 @@ final class GhosttySessionBackend implements SessionBackend {
     private GhosttySessionBackend(TerminalOutput output, int columns, int rows, int cellWidth,
                                   int cellHeight, Integer transcriptRows, TerminalSessionClient client) {
         vt = new GhosttyVt(columns, rows, cellWidth, cellHeight);
+        this.output = output;
+        viewport = new GhosttyViewport(vt);
         try {
             capture();
         } catch (RuntimeException | Error failure) {
@@ -41,19 +45,32 @@ final class GhosttySessionBackend implements SessionBackend {
         captureTitle();
     }
 
+    private void refresh() {
+        viewport.invalidate();
+        capture();
+        dispatchEvents();
+    }
+
+    private void dispatchEvents() {
+        int events = vt.takeEvents();
+        if (output == null) return;
+        if ((events & GhosttyVt.EVENT_BELL) != 0) output.onBell();
+        if ((events & GhosttyVt.EVENT_COLORS) != 0) output.onColorsChanged();
+    }
+
     private void mutate(Runnable operation) {
         try {
             operation.run();
         } catch (RuntimeException | Error failure) {
             // Overflow can follow consumption. Never replay or mask the original failure.
             try {
-                capture();
+                refresh();
             } catch (RuntimeException | Error snapshotFailure) {
                 failure.addSuppressed(snapshotFailure);
             }
             throw failure;
         }
-        capture();
+        refresh();
     }
 
     @Override public void feed(byte[] bytes, int length) {
@@ -74,7 +91,7 @@ final class GhosttySessionBackend implements SessionBackend {
     @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
     @Override public String getTitle() { return title; }
     @Override public TerminalEmulator getEmulator() { return null; }
-    @Override public TerminalViewport getViewport() { return null; }
+    @Override public TerminalViewport getViewport() { return viewport; }
     @Override public SessionFrame getFrame() { return frame; }
     @Override public byte[] drainReplies() { return closed ? new byte[0] : vt.drainReplies(); }
 
@@ -90,7 +107,8 @@ final class GhosttySessionBackend implements SessionBackend {
 
     @Override public void close() {
         if (closed) return;
-        // Every mutation already attempted a copy. Cleanup must not require a valid snapshot.
+        // Keep the display readable after the native handle is released.
+        viewport.freeze();
         closed = true;
         vt.close();
     }
