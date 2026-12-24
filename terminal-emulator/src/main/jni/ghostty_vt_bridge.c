@@ -121,6 +121,45 @@ static void capture(GhosttyTerminal terminal, void *userdata, const uint8_t *dat
     vt->used += len;
 }
 
+static void title_changed(GhosttyTerminal terminal, void *userdata) {
+    (void)terminal;
+    ((GhosttyVt *)userdata)->metadata_changed[VT_METADATA_TITLE] = true;
+}
+
+static void pwd_changed(GhosttyTerminal terminal, void *userdata) {
+    (void)terminal;
+    ((GhosttyVt *)userdata)->metadata_changed[VT_METADATA_PWD] = true;
+}
+
+static void reset_callback(GhosttyTerminal terminal, void *userdata) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    // RIS clears title and pwd without firing their changed callbacks.
+    vt->metadata_changed[VT_METADATA_TITLE] = true;
+    vt->metadata_changed[VT_METADATA_PWD] = true;
+}
+
+static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
+    uint64_t image_limit = VT_KITTY_IMAGE_STORAGE_LIMIT;
+    size_t apc_limit = VT_KITTY_APC_MAX_BYTES;
+    return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, vt) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, capture) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SIZE, report_size) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, title_changed) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_PWD_CHANGED, pwd_changed) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESET, reset_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                                &image_limit) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_APC_MAX_BYTES_KITTY,
+                                &apc_limit) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE,
+                                NULL) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+                                NULL) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM,
+                                NULL) == GHOSTTY_SUCCESS;
+}
+
 static bool finish_batch(GhosttyVt *vt) {
     if (!vt->overflow) return true;
     vt->used = 0;
@@ -206,28 +245,21 @@ bool vt_reset(GhosttyVt *vt) {
         }
         created_images = true;
     }
+    bool dirty_title = vt->metadata_changed[VT_METADATA_TITLE];
+    bool dirty_pwd = vt->metadata_changed[VT_METADATA_PWD];
+    GhosttyString old_title = {0}, old_pwd = {0};
+    if (ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_TITLE, &old_title) != GHOSTTY_SUCCESS)
+        old_title.len = 0;
+    if (ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_PWD, &old_pwd) != GHOSTTY_SUCCESS)
+        old_pwd.len = 0;
     GhosttyTerminal next;
     size_t pending = vt->used;
-    uint64_t image_limit = VT_KITTY_IMAGE_STORAGE_LIMIT;
-    size_t apc_limit = VT_KITTY_APC_MAX_BYTES;
     if (ghostty_terminal_new(&vt->allocator, &next, size.columns, size.rows) != GHOSTTY_SUCCESS) {
         if (created_images) ghostty_render_state_image_iterator_free(next_images);
         if (created_state) ghostty_render_state_free(next_state);
         return false;
     }
-    if (ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_USERDATA, vt) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_WRITE_PTY, capture) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_SIZE, report_size) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
-                             &image_limit) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_APC_MAX_BYTES_KITTY,
-                             &apc_limit) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE,
-                             NULL) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
-                             NULL) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM,
-                             NULL) != GHOSTTY_SUCCESS ||
+    if (!configure_terminal(next, vt) ||
         ghostty_terminal_resize(next, size.columns, size.rows, size.cell_width,
                                 size.cell_height) != GHOSTTY_SUCCESS || vt->overflow) {
         ghostty_terminal_free(next);
@@ -235,12 +267,16 @@ bool vt_reset(GhosttyVt *vt) {
         if (created_state) ghostty_render_state_free(next_state);
         vt->used = pending;
         vt->overflow = false;
+        vt->metadata_changed[VT_METADATA_TITLE] = dirty_title;
+        vt->metadata_changed[VT_METADATA_PWD] = dirty_pwd;
         return false;
     }
     ghostty_terminal_free(vt->terminal);
     vt->terminal = next;
     vt->render_state = next_state;
     vt->image_iterator = next_images;
+    vt->metadata_changed[VT_METADATA_TITLE] = dirty_title || old_title.len > 0;
+    vt->metadata_changed[VT_METADATA_PWD] = dirty_pwd || old_pwd.len > 0;
     return true;
 }
 
@@ -258,6 +294,71 @@ uint8_t *vt_copy_metadata(GhosttyVt *vt, VtMetadata field, size_t *length) {
     if (value.len) memcpy(copy, value.ptr, value.len);
     copy[value.len] = 0;
     *length = value.len;
+    return copy;
+}
+
+bool vt_take_metadata_changed(GhosttyVt *vt, VtMetadata field) {
+    if (!vt || (field != VT_METADATA_TITLE && field != VT_METADATA_PWD)) return false;
+    bool changed = vt->metadata_changed[field];
+    vt->metadata_changed[field] = false;
+    return changed;
+}
+
+static int32_t rgb(GhosttyColorRgb value) {
+    return (value.r << 16) | (value.g << 8) | value.b;
+}
+
+bool vt_copy_colors(const GhosttyVt *vt, int32_t out[VT_COLOR_COUNT]) {
+    if (!vt || !out) return false;
+    for (size_t i = 0; i < VT_COLOR_COUNT; i++) out[i] = -1;
+    GhosttyTerminal terminal = vt->terminal;
+    GhosttyColorRgb color;
+    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, &color) == GHOSTTY_SUCCESS)
+        out[0] = rgb(color);
+    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, &color) == GHOSTTY_SUCCESS)
+        out[1] = rgb(color);
+    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR, &color) == GHOSTTY_SUCCESS)
+        out[2] = rgb(color);
+    GhosttyColorRgb palette[256];
+    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, palette) != GHOSTTY_SUCCESS)
+        return false;
+    for (size_t i = 0; i < 256; i++) out[3 + i] = rgb(palette[i]);
+    return true;
+}
+
+uint8_t *vt_copy_hyperlink(GhosttyVt *vt, int x, int y, size_t *length) {
+    if (!vt || !length || x < 0 || y < 0) return NULL;
+    *length = 0;
+    uint16_t cols, rows;
+    if (ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_COLS, &cols) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_ROWS, &rows) != GHOSTTY_SUCCESS ||
+        x >= cols || y >= rows) return NULL;
+    GhosttyPoint point = {
+        .tag = GHOSTTY_POINT_TAG_ACTIVE,
+        .value.coordinate = { .x = (uint16_t)x, .y = (uint16_t)y },
+    };
+    GhosttyGridRef ref = {0};
+    size_t needed = 0;
+    if (ghostty_terminal_grid_ref(vt->terminal, point, &ref) != GHOSTTY_SUCCESS) return NULL;
+    GhosttyResult result = ghostty_grid_ref_hyperlink_uri(&ref, NULL, 0, &needed);
+    if (result == GHOSTTY_SUCCESS) {
+        // Valid cell without a hyperlink.
+        uint8_t *copy = malloc(1);
+        if (!copy) return NULL;
+        copy[0] = 0;
+        return copy;
+    }
+    if (result != GHOSTTY_OUT_OF_SPACE || needed > VT_HYPERLINK_LIMIT) return NULL;
+    uint8_t *copy = malloc(needed + 1);
+    if (!copy) return NULL;
+    size_t written = 0;
+    if (ghostty_grid_ref_hyperlink_uri(&ref, copy, needed, &written) != GHOSTTY_SUCCESS ||
+        written != needed) {
+        free(copy);
+        return NULL;
+    }
+    copy[needed] = 0;
+    *length = needed;
     return copy;
 }
 

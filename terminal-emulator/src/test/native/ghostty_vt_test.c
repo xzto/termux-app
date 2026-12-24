@@ -724,6 +724,179 @@ static void test_kitty_placements_kinds(void) {
     vt_destroy(vt);
 }
 
+static void test_utf8_split_decoding(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    const uint8_t euro[] = {0xe2, 0x82, 0xac};
+    const uint8_t emoji[] = {0xf0, 0x9f, 0x9a, 0x80};
+    for (size_t i = 0; i < sizeof(euro); i++) assert(vt_feed(vt, &euro[i], 1));
+    for (size_t i = 0; i < sizeof(emoji); i++) assert(vt_feed(vt, &emoji[i], 1));
+    size_t count;
+    int32_t *frame = snapshot(vt, &count);
+    const int32_t points[] = {0x20ac, 0x1f680};
+    text(frame, count, 0, 0, points, 1);
+    text(frame, count, 1, 0, points + 1, 1);
+    free(frame);
+    vt_destroy(vt);
+}
+
+static void test_metadata_tracking(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    size_t length;
+    assert(!vt_take_metadata_changed(vt, VT_METADATA_TITLE));
+    assert(!vt_take_metadata_changed(vt, VT_METADATA_PWD));
+    feed(vt, "\033]2;split\033");
+    feed(vt, "\\");
+    assert(vt_take_metadata_changed(vt, VT_METADATA_TITLE));
+    assert(!vt_take_metadata_changed(vt, VT_METADATA_TITLE));
+    feed(vt, "\033]7;file:///tmp/a\033\\");
+    assert(vt_take_metadata_changed(vt, VT_METADATA_PWD));
+    assert(!vt_take_metadata_changed(vt, VT_METADATA_PWD));
+
+    // RIS clears both values without title/pwd callbacks; both flags report it.
+    feed(vt, "\033c");
+    uint8_t *copy = vt_copy_metadata(vt, VT_METADATA_TITLE, &length);
+    assert(copy && length == 0);
+    free(copy);
+    copy = vt_copy_metadata(vt, VT_METADATA_PWD, &length);
+    assert(copy && length == 0);
+    free(copy);
+    assert(vt_take_metadata_changed(vt, VT_METADATA_TITLE));
+    assert(vt_take_metadata_changed(vt, VT_METADATA_PWD));
+    assert(!vt_take_metadata_changed(vt, VT_METADATA_TITLE));
+
+    feed(vt, "\033]2;before-reset\033\\\033]7;file:///tmp/b\033\\");
+    assert(vt_take_metadata_changed(vt, VT_METADATA_TITLE));
+    assert(vt_take_metadata_changed(vt, VT_METADATA_PWD));
+    assert(vt_reset(vt));
+    assert(vt_take_metadata_changed(vt, VT_METADATA_TITLE));
+    assert(vt_take_metadata_changed(vt, VT_METADATA_PWD));
+    copy = vt_copy_metadata(vt, VT_METADATA_TITLE, &length);
+    assert(copy && length == 0);
+    free(copy);
+    vt_destroy(vt);
+}
+
+static void test_colors_snapshot(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    int32_t colors[VT_COLOR_COUNT];
+    assert(vt_copy_colors(vt, colors));
+    for (size_t i = 3; i < VT_COLOR_COUNT; i++)
+        assert(colors[i] >= 0 && colors[i] <= 0xffffff);
+    int32_t default_palette1 = colors[4];
+    int32_t default_fg = colors[0], default_bg = colors[1], default_cursor = colors[2];
+    assert(!vt_copy_colors(NULL, colors));
+
+    feed(vt, "\033]10;rgb:12/34/56\033\\\033]11;rgb:ab/cd/ef\033\\");
+    feed(vt, "\033]12;rgb:01/02/03\033\\");
+    feed(vt, "\033]4;1;rgb:aa/bb/cc\033\\");
+    assert(vt_copy_colors(vt, colors));
+    assert(colors[0] == 0x123456 && colors[1] == 0xabcdef && colors[2] == 0x010203);
+    assert(colors[4] == 0xaabbcc);
+    feed(vt, "\033]104;1\033\\");
+    assert(vt_copy_colors(vt, colors) && colors[4] == default_palette1);
+    feed(vt, "\033]110\033\\");
+    assert(vt_copy_colors(vt, colors) && colors[0] == default_fg);
+    feed(vt, "\033]11;rgb:11/22/33\033\\\033]111\033\\");
+    assert(vt_copy_colors(vt, colors) && colors[1] == default_bg);
+    feed(vt, "\033]12;rgb:44/55/66\033\\\033]112\033\\");
+    assert(vt_copy_colors(vt, colors) && colors[2] == default_cursor);
+    feed(vt, "\033]4;1;rgb:aa/bb/cc\033\\\033]104\033\\");
+    assert(vt_copy_colors(vt, colors) && colors[4] == default_palette1);
+
+    // RIS restores the palette but leaves dynamic overrides; explicit reset restores defaults.
+    feed(vt, "\033]10;rgb:12/34/56\033\\\033]4;1;rgb:aa/bb/cc\033\\\033c");
+    assert(vt_copy_colors(vt, colors));
+    assert(colors[0] == 0x123456 && colors[4] == default_palette1);
+    assert(vt_reset(vt));
+    assert(vt_copy_colors(vt, colors));
+    assert(colors[0] == default_fg && colors[4] == default_palette1);
+    vt_destroy(vt);
+}
+
+static void test_hyperlink_limits(void) {
+    GhosttyVt *vt = vt_create(8, 3);
+    assert(vt);
+    size_t length;
+    uint8_t *uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == 0 && uri[0] == 0);
+    free(uri);
+    feed(vt, "\033]8;id=one;https://example.com/a?b=c\033\\A");
+    feed(vt, "\033]8;;\033\\");
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    const char *expected = "https://example.com/a?b=c";
+    assert(uri && length == strlen(expected) && memcmp(uri, expected, length) == 0);
+    assert(uri[length] == 0);
+    free(uri);
+    uri = vt_copy_hyperlink(vt, 1, 0, &length);
+    assert(uri && length == 0);
+    free(uri);
+    assert(vt_copy_hyperlink(vt, -1, 0, &length) == NULL);
+    assert(vt_copy_hyperlink(vt, 8, 0, &length) == NULL);
+    assert(vt_copy_hyperlink(vt, 0, 3, &length) == NULL);
+    assert(vt_copy_hyperlink(vt, 0, 0, NULL) == NULL);
+
+    // Alternate screen has its own links; switching back preserves primary links.
+    feed(vt, "\033[?1049h\033[H\033]8;;https://alt.example/\033\\B\033]8;;\033\\");
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == strlen("https://alt.example/") &&
+           memcmp(uri, "https://alt.example/", length) == 0);
+    free(uri);
+    feed(vt, "\033[?1049l");
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == strlen(expected) && memcmp(uri, expected, length) == 0);
+    free(uri);
+
+    // A wide glyph's cells both resolve to the link on the leading cell.
+    feed(vt, "\033[?1049h\033[H\033]8;;https://wide.example/\033\\");
+    feed(vt, "\xe4\xb8\xad\033]8;;\033\\");
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == strlen("https://wide.example/"));
+    free(uri);
+    uri = vt_copy_hyperlink(vt, 1, 0, &length);
+    assert(uri && length == strlen("https://wide.example/"));
+    free(uri);
+    feed(vt, "\033[?1049l");
+
+    // Resize keeps the link attached to the content cell.
+    assert(vt_resize(vt, 12, 4));
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == strlen(expected));
+    free(uri);
+
+    // In-stream RIS and explicit reset clear links.
+    feed(vt, "\033c");
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == 0);
+    free(uri);
+    feed(vt, "\033]8;;https://reset.example/\033\\X\033]8;;\033\\");
+    assert(vt_reset(vt));
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == 0);
+    free(uri);
+
+    // A near-limit URI is accepted; an OSC 8 longer than the parser buffer is dropped.
+    char long_uri[2100];
+    memset(long_uri, 'a', sizeof(long_uri));
+    long_uri[1900] = 0;
+    feed(vt, "\033]8;;https://");
+    feed(vt, long_uri);
+    feed(vt, "\033\\L\033]8;;\033\\");
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == strlen("https://") + 1900);
+    free(uri);
+    feed(vt, "\033c\033]8;;https://");
+    long_uri[1900] = 'a';
+    feed_bytes(vt, long_uri, sizeof(long_uri));
+    feed(vt, "\033\\L\033]8;;\033\\");
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    assert(uri && length == 0);
+    free(uri);
+    vt_destroy(vt);
+}
+
 int main(void) {
     test_invalid_dimensions();
     test_session_operations();
@@ -731,6 +904,10 @@ int main(void) {
     test_content_and_snapshot();
     test_replies_and_instances();
     test_alternate_screen();
+    test_utf8_split_decoding();
+    test_metadata_tracking();
+    test_colors_snapshot();
+    test_hyperlink_limits();
     test_kitty_direct_and_fetch();
     test_kitty_storage_formats_and_caps();
     test_kitty_allocator_budget();

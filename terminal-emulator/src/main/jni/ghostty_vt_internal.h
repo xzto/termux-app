@@ -20,6 +20,7 @@ struct GhosttyVt {
     uint8_t replies[VT_REPLY_LIMIT];
     size_t used;
     bool overflow;
+    bool metadata_changed[2];
 };
 
 #endif

@@ -83,6 +83,29 @@ final class GhosttyVt implements AutoCloseable {
         return new String(bytes, StandardCharsets.UTF_8);
     }
 
+    /** True once per title change or RIS reset; explicit reset also counts if cleared. */
+    synchronized boolean consumeTitleChanged() {
+        return nativeConsumeMetadataChanged(requireOpen(), 0);
+    }
+
+    synchronized boolean consumeWorkingDirectoryChanged() {
+        return nativeConsumeMetadataChanged(requireOpen(), 1);
+    }
+
+    /** Effective foreground, background, cursor, then 256 palette entries; -1 when unset. */
+    synchronized int[] colors() {
+        int[] colors = nativeColors(requireOpen());
+        if (colors == null) throw new IllegalStateException("VT color snapshot failed");
+        return colors;
+    }
+
+    /** URI at a visible cell, or null when the cell has no link or is out of bounds. */
+    synchronized String hyperlink(int x, int y) {
+        byte[] bytes = nativeHyperlink(requireOpen(), x, y);
+        if (bytes == null || bytes.length == 0) return null;
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
     synchronized int[] snapshot() {
         int[] words = nativeSnapshot(requireOpen());
         if (words == null) throw new IllegalStateException("VT snapshot failed or exceeded limit");
@@ -108,6 +131,9 @@ final class GhosttyVt implements AutoCloseable {
     private static native boolean nativeResize(long handle, int cols, int rows, int cellWidth, int cellHeight);
     private static native boolean nativeReset(long handle);
     private static native byte[] nativeMetadata(long handle, int field);
+    private static native boolean nativeConsumeMetadataChanged(long handle, int field);
+    private static native int[] nativeColors(long handle);
+    private static native byte[] nativeHyperlink(long handle, int x, int y);
     private static native int[] nativeSnapshot(long handle);
     private static native byte[] nativeDrain(long handle);
     private static native void nativeDestroy(long handle);
