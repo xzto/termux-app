@@ -2,6 +2,7 @@ package com.termux.view;
 
 import android.app.Activity;
 import android.os.Looper;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 
@@ -21,8 +22,6 @@ import org.robolectric.shadows.ShadowViewRootImpl;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.util.ArrayList;
-import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
 public class TerminalHyperlinkRoutingTest {
@@ -31,7 +30,6 @@ public class TerminalHyperlinkRoutingTest {
         String uri;
         int singleTaps;
         boolean handleHyperlink = true;
-        final List<String> hovered = new ArrayList<>();
         String longPressUri;
         int hyperlinkLongPresses;
         int normalLongPresses;
@@ -47,12 +45,6 @@ public class TerminalHyperlinkRoutingTest {
         public boolean onHyperlinkLongPress(String uri) {
             this.longPressUri = uri;
             hyperlinkLongPresses++;
-            return true;
-        }
-
-        @Override
-        public boolean onHyperlinkHover(String uri) {
-            hovered.add(uri);
             return true;
         }
 
@@ -141,7 +133,12 @@ public class TerminalHyperlinkRoutingTest {
         }
 
         void tap(float x, float y) throws Exception {
+            tap(x, y, InputDevice.SOURCE_TOUCHSCREEN);
+        }
+
+        void tap(float x, float y, int source) throws Exception {
             MotionEvent event = MotionEvent.obtain(0, 0, MotionEvent.ACTION_UP, x, y, 0);
+            event.setSource(source);
             invokeListener("onSingleTapUp", event);
             event.recycle();
         }
@@ -190,6 +187,14 @@ public class TerminalHyperlinkRoutingTest {
     }
 
     @Test
+    public void mouseClickOnHyperlinkCellRoutesToClient() throws Exception {
+        Harness harness = new Harness("https://example.com/link", false);
+        harness.tap(35, 25, InputDevice.SOURCE_MOUSE);
+        Assert.assertEquals("https://example.com/link", harness.client.uri);
+        Assert.assertEquals(0, harness.client.singleTaps);
+    }
+
+    @Test
     public void tapWithoutHyperlinkKeepsNormalSingleTapPath() throws Exception {
         Harness harness = new Harness(null, false);
         harness.tap(35, 25);
@@ -215,62 +220,24 @@ public class TerminalHyperlinkRoutingTest {
     }
 
     @Test
-    public void hoverTriggersOncePerHyperlinkAndResetsOnExitOrChange() throws Exception {
+    public void hoverOverHyperlinkDoesNotTriggerAnyHyperlinkAction() throws Exception {
         Harness harness = new Harness("https://example.com/link",
             "https://example.com/other", false);
-        harness.hover(MotionEvent.ACTION_HOVER_ENTER, 35, 25);
-        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 35, 25);
-        Assert.assertEquals(1, harness.client.hovered.size());
-        Assert.assertEquals("https://example.com/link", harness.client.hovered.get(0));
-
-        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 45, 25);
-        Assert.assertEquals(2, harness.client.hovered.size());
-        Assert.assertEquals("https://example.com/other", harness.client.hovered.get(1));
-        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 45, 25);
-        Assert.assertEquals(2, harness.client.hovered.size());
-
-        harness.hover(MotionEvent.ACTION_HOVER_EXIT, 45, 25);
-        harness.hover(MotionEvent.ACTION_HOVER_ENTER, 35, 25);
-        Assert.assertEquals(3, harness.client.hovered.size());
-        Assert.assertEquals("https://example.com/link", harness.client.hovered.get(2));
-    }
-
-    @Test
-    public void hoverOnlyPromptsWhileWindowFocusedAndResetsOnRefocus() throws Exception {
-        Harness harness = new Harness("https://example.com/link", false);
-
-        harness.setWindowFocus(false);
-        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 35, 25);
-        Assert.assertEquals(0, harness.client.hovered.size());
-
-        harness.setWindowFocus(true);
-        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 35, 25);
-        Assert.assertEquals(1, harness.client.hovered.size());
-        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 35, 25);
-        Assert.assertEquals(1, harness.client.hovered.size());
-
-        harness.setWindowFocus(false);
-        harness.setWindowFocus(true);
-        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 35, 25);
-        Assert.assertEquals(2, harness.client.hovered.size());
-    }
-
-    @Test
-    public void hoverPropagatesToSuperEvenWhenClientHandlesHyperlink() throws Exception {
-        Harness harness = new Harness("https://example.com/link", false);
         Assert.assertFalse(harness.hover(MotionEvent.ACTION_HOVER_ENTER, 35, 25));
-        Assert.assertEquals(1, harness.client.hovered.size());
+        Assert.assertFalse(harness.hover(MotionEvent.ACTION_HOVER_MOVE, 35, 25));
+        Assert.assertFalse(harness.hover(MotionEvent.ACTION_HOVER_MOVE, 45, 25));
+        Assert.assertFalse(harness.hover(MotionEvent.ACTION_HOVER_EXIT, 45, 25));
+        Assert.assertNull(harness.client.uri);
+        Assert.assertNull(harness.client.longPressUri);
+        Assert.assertEquals(0, harness.client.hyperlinkLongPresses);
+        Assert.assertEquals(0, harness.client.singleTaps);
     }
 
     @Test
-    public void detachFromWindowNotifiesClientAndClearsHoverState() throws Exception {
+    public void detachFromWindowNotifiesClient() throws Exception {
         Harness harness = new Harness("https://example.com/link", false);
-        harness.hover(MotionEvent.ACTION_HOVER_ENTER, 35, 25);
-        Assert.assertEquals(1, harness.client.hovered.size());
-
         harness.detach();
         Assert.assertEquals(1, harness.client.detached);
-        Assert.assertNull(getField(harness.view, "mHoveredHyperlink"));
     }
 
     @Test

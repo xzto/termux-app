@@ -235,28 +235,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     @Override
     public boolean onHyperlinkClick(String uri) {
-        TerminalLinkPolicy.Result result = TerminalLinkPolicy.validate(uri);
-        if (!result.isAllowed()) {
-            Logger.logWarn(LOG_TAG, "Rejected OSC 8 hyperlink: " + result.getRejectionReason());
-            showHyperlinkFailureToast();
-            return true;
-        }
-        if (result.getLocalFilePath() != null) {
-            final File file = TerminalHyperlinkOpener.resolveLocalFile(result.getLocalFilePath(),
-                TermuxOpenReceiver.getAllowedProviderRoots());
-            if (file == null) {
-                Logger.logWarn(LOG_TAG, "Rejected OSC 8 file hyperlink outside allowed roots or missing");
-                showHyperlinkFailureToast();
-                return true;
-            }
-            final String resolvedTarget = file.getAbsolutePath();
-            showHyperlinkConfirmationDialog(resolvedTarget,
-                () -> TerminalHyperlinkOpener.openLocalFile(mActivity, file));
-            return true;
-        }
-
-        final String normalizedUri = result.getNormalizedUri();
-        showHyperlinkConfirmationDialog(normalizedUri, () -> ShareUtils.openUrl(mActivity, normalizedUri));
+        showHyperlinkActionsDialog(uri);
         return true;
     }
 
@@ -266,10 +245,29 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         return true;
     }
 
-    @Override
-    public boolean onHyperlinkHover(String uri) {
-        showHyperlinkActionsDialog(uri);
-        return true;
+    private void openHyperlink(String uri) {
+        TerminalLinkPolicy.Result result = TerminalLinkPolicy.validate(uri);
+        if (!result.isAllowed()) {
+            Logger.logWarn(LOG_TAG, "Rejected OSC 8 hyperlink: " + result.getRejectionReason());
+            showHyperlinkFailureToast();
+            return;
+        }
+        if (result.getLocalFilePath() != null) {
+            final File file = TerminalHyperlinkOpener.resolveLocalFile(result.getLocalFilePath(),
+                TermuxOpenReceiver.getAllowedProviderRoots());
+            if (file == null) {
+                Logger.logWarn(LOG_TAG, "Rejected OSC 8 file hyperlink outside allowed roots or missing");
+                showHyperlinkFailureToast();
+                return;
+            }
+            final String resolvedTarget = file.getAbsolutePath();
+            showHyperlinkConfirmationDialog(resolvedTarget,
+                () -> TerminalHyperlinkOpener.openLocalFile(mActivity, file));
+            return;
+        }
+
+        final String normalizedUri = result.getNormalizedUri();
+        showHyperlinkConfirmationDialog(normalizedUri, () -> ShareUtils.openUrl(mActivity, normalizedUri));
     }
 
     @Override
@@ -293,7 +291,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         AlertDialog dialog = new AlertDialog.Builder(mActivity)
             .setTitle(R.string.title_open_hyperlink)
             .setMessage(displayUri)
-            .setPositiveButton(R.string.action_open_hyperlink, (d, which) -> onHyperlinkClick(displayUri))
+            .setPositiveButton(R.string.action_open_hyperlink, (d, which) -> openHyperlink(displayUri))
             .setNeutralButton(com.termux.shared.R.string.action_copy, (d, which) ->
                 ShareUtils.copyTextToClipboard(mActivity, displayUri))
             .setNegativeButton(android.R.string.cancel, null)

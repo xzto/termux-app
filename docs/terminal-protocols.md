@@ -7,7 +7,7 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 | Ghostty backend viewport/renderer | Supported | Rendering, viewport and column widths come from libghostty-vt. |
 | Kitty graphics | Supported | Direct RGB/RGBA/gray and embedded PNG; bounded storage, placement and animation. File, temp-file and shared-memory mediums are excluded. |
 | Kitty keyboard + xterm modifyOtherKeys | Supported | Both input encodings are handled. |
-| OSC 8 hyperlinks | Supported | http/https links; local `file://` requires strict confirmation; hover/long-press offers Copy/Open/Cancel. |
+| OSC 8 hyperlinks | Supported | http/https links; local `file://` requires strict confirmation; tap/click or long-press offers Copy/Open/Cancel. |
 | OSC 9 / OSC 777 notifications | Supported | Bounded display. |
 | OSC 99 notifications | Supported (subset) | Title/body/close only; queries, icons, buttons and sounds are ignored. |
 | OSC 9;4 progress | Supported | Progress state and value exposed. |

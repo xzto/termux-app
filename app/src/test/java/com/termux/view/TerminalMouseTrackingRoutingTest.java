@@ -31,17 +31,10 @@ public class TerminalMouseTrackingRoutingTest {
 
     private static final class RecordingClient extends TermuxTerminalViewClientBase {
         int singleTaps;
-        final List<String> hovered = new ArrayList<>();
 
         @Override
         public void onSingleTapUp(MotionEvent e) {
             singleTaps++;
-        }
-
-        @Override
-        public boolean onHyperlinkHover(String uri) {
-            hovered.add(uri);
-            return true;
         }
     }
 
@@ -243,12 +236,12 @@ public class TerminalMouseTrackingRoutingTest {
         tracking.hover(MotionEvent.ACTION_HOVER_MOVE, 45, 25);
         Assert.assertEquals(Arrays.asList("35:4:2:true:0", "35:5:2:true:0"),
             tracking.mouseEvents);
-        Assert.assertTrue(tracking.client.hovered.isEmpty());
 
         Harness idle = new Harness(false);
         idle.hover(MotionEvent.ACTION_HOVER_ENTER, 35, 25);
+        idle.hover(MotionEvent.ACTION_HOVER_MOVE, 45, 25);
         Assert.assertTrue(idle.mouseEvents.isEmpty());
-        Assert.assertEquals(Arrays.asList("https://example.com/link"), idle.client.hovered);
+        Assert.assertEquals(0, idle.client.singleTaps);
     }
 
     @Test

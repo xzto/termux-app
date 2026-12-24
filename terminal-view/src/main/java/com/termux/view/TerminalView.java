@@ -63,8 +63,6 @@ public final class TerminalView extends View {
     public TerminalEmulator mEmulator;
     /** Backend-neutral viewport of the displayed session, or null before initialization. */
     private TerminalViewport mViewport;
-    /** Last OSC 8 hyperlink URI reported for pointer hover, to avoid repeated prompts. */
-    private String mHoveredHyperlink;
     /** Cell metrics last sent to the session so font/typeface changes resize even if rows and columns match. */
     private int mLastCellWidth;
     private int mLastCellHeight;
@@ -347,7 +345,6 @@ public final class TerminalView extends View {
 
         mTermSession = session;
         mViewport = null;
-        mHoveredHyperlink = null;
         mEmulator = null;
         mCombiningAccent = 0;
         cancelRenderHoldTimeout();
@@ -791,39 +788,17 @@ public final class TerminalView extends View {
         }
     }
 
-    /** Overriding {@link View#onHoverEvent(MotionEvent)} for OSC 8 hyperlink hover prompts. */
+    /** Overriding {@link View#onHoverEvent(MotionEvent)} for mouse tracking hover motion. */
     @Override
     public boolean onHoverEvent(MotionEvent event) {
         TerminalViewport viewport = mViewport;
         int action = event.getAction();
-        if (action == MotionEvent.ACTION_HOVER_EXIT) {
-            mHoveredHyperlink = null;
-            return super.onHoverEvent(event);
-        }
         if (viewport != null && hasWindowFocus()
-            && (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE)) {
-            if (viewport.isMouseTrackingActive()) {
-                mHoveredHyperlink = null;
-                sendMouseEventCode(event, TerminalEmulator.MOUSE_NO_BUTTON_MOVED, true);
-            } else {
-                int[] columnAndRow = getColumnAndRow(event, true);
-                String hyperlink = viewport.getHyperlinkAt(columnAndRow[0], columnAndRow[1]);
-                if (hyperlink == null) {
-                    mHoveredHyperlink = null;
-                } else if (!hyperlink.equals(mHoveredHyperlink)) {
-                    mHoveredHyperlink = hyperlink;
-                    mClient.onHyperlinkHover(hyperlink);
-                }
-            }
+            && (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE)
+            && viewport.isMouseTrackingActive()) {
+            sendMouseEventCode(event, TerminalEmulator.MOUSE_NO_BUTTON_MOVED, true);
         }
         return super.onHoverEvent(event);
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasWindowFocus) {
-        super.onWindowFocusChanged(hasWindowFocus);
-        // A refocus may be the first hover after returning from another window.
-        mHoveredHyperlink = null;
     }
 
     /** Overriding {@link View#onGenericMotionEvent(MotionEvent)}. */
@@ -1304,7 +1279,6 @@ public final class TerminalView extends View {
             mLastCellWidth = cellWidth;
             mLastCellHeight = cellHeight;
             mViewport = mTermSession.getViewport();
-            mHoveredHyperlink = null;
             mEmulator = mTermSession.getEmulator();
             mClient.onEmulatorSet();
 
@@ -1820,7 +1794,6 @@ public final class TerminalView extends View {
         cancelRenderHoldTimeout();
         mRenderHoldGate.reset();
         clearGraphicsState();
-        mHoveredHyperlink = null;
         if (mClient != null) mClient.onTerminalViewDetached();
 
         if (mTextSelectionCursorController != null) {

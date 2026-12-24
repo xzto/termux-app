@@ -40,19 +40,29 @@ public class TermuxTerminalViewClientHyperlinkTest {
     }
 
     @Test
-    public void httpHyperlinkConfirmsWithNormalizedUriBeforeOpeningActionView() {
+    public void httpHyperlinkTapShowsActionsAndOpenConfirmsBeforeLaunching() {
         TermuxActivity activity = buildActivity();
         TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
 
         Assert.assertTrue(client.onHyperlinkClick("HTTPS://EXAMPLE.COM/path?q=1"));
-        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
-        Assert.assertNotNull(dialog);
+        AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(prompt);
         Assert.assertEquals("https://example.com/path?q=1",
-            Shadows.shadowOf(dialog).getMessage().toString());
-        Assert.assertNull("Must not launch before confirmation", shadowActivity.peekNextStartedActivity());
+            Shadows.shadowOf(prompt).getMessage().toString());
+        Assert.assertNull("Tap must not launch directly", shadowActivity.peekNextStartedActivity());
 
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertNull("Confirmation must be required after Open",
+            shadowActivity.peekNextStartedActivity());
+
+        AlertDialog confirm = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(confirm);
+        Assert.assertNotSame(prompt, confirm);
+        Assert.assertEquals("https://example.com/path?q=1",
+            Shadows.shadowOf(confirm).getMessage().toString());
+        confirm.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         Intent started = shadowActivity.getNextStartedActivity();
         Assert.assertNotNull(started);
@@ -68,11 +78,22 @@ public class TermuxTerminalViewClientHyperlinkTest {
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
 
         Assert.assertTrue(client.onHyperlinkClick("https://example.com/cancel"));
-        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
-        Assert.assertNotNull(dialog);
-        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(prompt);
+        prompt.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
-        Assert.assertNull("Cancel must not launch", shadowActivity.peekNextStartedActivity());
+        Assert.assertNull("Prompt cancel must not launch", shadowActivity.peekNextStartedActivity());
+
+        Assert.assertTrue(client.onHyperlinkClick("https://example.com/cancel"));
+        AlertDialog openPrompt = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(openPrompt);
+        openPrompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        AlertDialog confirm = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(confirm);
+        confirm.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertNull("Confirmation cancel must not launch", shadowActivity.peekNextStartedActivity());
     }
 
     @Test
@@ -132,6 +153,12 @@ public class TermuxTerminalViewClientHyperlinkTest {
         try {
             String uri = "file://" + target.getAbsolutePath().replace(" ", "%20");
             Assert.assertTrue(client.onHyperlinkClick(uri));
+            AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+            Assert.assertNotNull(prompt);
+            Assert.assertEquals(uri, Shadows.shadowOf(prompt).getMessage().toString());
+            prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
             AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
             Assert.assertNotNull(dialog);
             Assert.assertEquals(target.getCanonicalPath(), Shadows.shadowOf(dialog).getMessage().toString());
@@ -156,8 +183,14 @@ public class TermuxTerminalViewClientHyperlinkTest {
         try {
             String uri = "file://" + target.getAbsolutePath().replace(" ", "%20");
             Assert.assertTrue(client.onHyperlinkClick(uri));
+            AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+            Assert.assertNotNull(prompt);
+            prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
             AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
             Assert.assertNotNull(dialog);
+            Assert.assertEquals(target.getCanonicalPath(), Shadows.shadowOf(dialog).getMessage().toString());
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
 
@@ -195,6 +228,11 @@ public class TermuxTerminalViewClientHyperlinkTest {
         try {
             String uri = "file://" + target.getAbsolutePath().replace(" ", "%20");
             Assert.assertTrue(client.onHyperlinkClick(uri));
+            AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+            Assert.assertNotNull(prompt);
+            prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
             AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
             Assert.assertNotNull(dialog);
             Assert.assertEquals(target.getCanonicalPath(), Shadows.shadowOf(dialog).getMessage().toString());
@@ -221,12 +259,19 @@ public class TermuxTerminalViewClientHyperlinkTest {
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
 
         Assert.assertTrue(client.onHyperlinkClick("file:///etc/passwd"));
+        AlertDialog firstPrompt = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(firstPrompt);
+        firstPrompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         Assert.assertEquals("No app can open this link.", ShadowToast.getTextOfLatestToast());
+
         Assert.assertTrue(client.onHyperlinkClick(
             "file://" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/missing-osc8-target"));
+        AlertDialog secondPrompt = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(secondPrompt);
+        secondPrompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
         Assert.assertEquals("No app can open this link.", ShadowToast.getTextOfLatestToast());
-        Assert.assertNull(ShadowAlertDialog.getLatestAlertDialog());
         Assert.assertNull(shadowActivity.peekNextStartedActivity());
     }
 
@@ -257,7 +302,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
         TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
 
-        Assert.assertTrue(client.onHyperlinkHover("https://example.com/prompt-open"));
+        Assert.assertTrue(client.onHyperlinkClick("https://example.com/prompt-open"));
         AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
         Assert.assertNotNull(prompt);
         Assert.assertEquals("https://example.com/prompt-open",
@@ -299,7 +344,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
     }
 
     @Test
-    public void rejectedHoverAndLongPressPromptsNeverExposeRawUriOrClipboard() {
+    public void rejectedTapAndLongPressPromptsNeverExposeRawUriOrClipboard() {
         TermuxActivity activity = buildActivity();
         TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
         ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -312,7 +357,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
         };
         for (String uri : rejected) {
             Assert.assertTrue(uri, client.onHyperlinkLongPress(uri));
-            Assert.assertTrue(uri, client.onHyperlinkHover(uri));
+            Assert.assertTrue(uri, client.onHyperlinkClick(uri));
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             Assert.assertNull(uri, ShadowAlertDialog.getLatestAlertDialog());
             Assert.assertNull(uri, clipboard.getPrimaryClip());
@@ -333,7 +378,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
         client.onDestroy();
         Assert.assertFalse(dialog.isShowing());
 
-        Assert.assertTrue(client.onHyperlinkHover("https://example.com/detach"));
+        Assert.assertTrue(client.onHyperlinkClick("https://example.com/detach"));
         AlertDialog second = ShadowAlertDialog.getLatestAlertDialog();
         Assert.assertNotNull(second);
         client.onTerminalViewDetached();

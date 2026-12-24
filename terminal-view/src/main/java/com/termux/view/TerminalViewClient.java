@@ -47,15 +47,6 @@ public interface TerminalViewClient {
     }
 
     /**
-     * Called when a mouse or stylus hover enters a different OSC 8 hyperlink. The
-     * raw URI is untrusted and must be validated before use. Return true when the
-     * hover was handled.
-     */
-    default boolean onHyperlinkHover(String uri) {
-        return false;
-    }
-
-    /**
      * Called when the terminal view is detached from its window. Clients should
      * dismiss transient window-attached UI such as hyperlink prompts.
      */
