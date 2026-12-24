@@ -840,11 +840,39 @@ GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height)
             return NULL;
         }
     }
+    GhosttyResult mouse_encoder = ghostty_mouse_encoder_new(&vt->allocator, &vt->mouse_encoder);
+    if (mouse_encoder != GHOSTTY_SUCCESS && mouse_encoder != GHOSTTY_UNSUPPORTED) {
+        ghostty_key_event_free(vt->key_event);
+        ghostty_key_encoder_free(vt->key_encoder);
+        ghostty_terminal_free(vt->terminal);
+        ghostty_render_state_image_iterator_free(vt->image_iterator);
+        ghostty_render_state_free(vt->render_state);
+        free(vt);
+        return NULL;
+    }
+    if (mouse_encoder == GHOSTTY_SUCCESS) {
+        GhosttyResult mouse_event = ghostty_mouse_event_new(&vt->allocator, &vt->mouse_event);
+        if (mouse_event != GHOSTTY_SUCCESS) {
+            ghostty_mouse_encoder_free(vt->mouse_encoder);
+            vt->mouse_encoder = NULL;
+            if (mouse_event != GHOSTTY_UNSUPPORTED) {
+                ghostty_key_event_free(vt->key_event);
+                ghostty_key_encoder_free(vt->key_encoder);
+                ghostty_terminal_free(vt->terminal);
+                ghostty_render_state_image_iterator_free(vt->image_iterator);
+                ghostty_render_state_free(vt->render_state);
+                free(vt);
+                return NULL;
+            }
+        }
+    }
     return vt;
 }
 
 void vt_destroy(GhosttyVt *vt) {
     if (!vt) return;
+    ghostty_mouse_event_free(vt->mouse_event);
+    ghostty_mouse_encoder_free(vt->mouse_encoder);
     ghostty_key_event_free(vt->key_event);
     ghostty_key_encoder_free(vt->key_encoder);
     ghostty_terminal_free(vt->terminal);
@@ -1821,4 +1849,89 @@ int vt_encode_key(GhosttyVt *vt, const VtKeyInput *in, uint8_t **out, size_t *le
     // The event does not copy text; clear the pointer before returning.
     ghostty_key_event_set_utf8(event, (GhosttyString){0});
     return result;
+}
+
+static bool mouse_action(int32_t value, GhosttyMouseAction *out) {
+    switch (value) {
+    case VT_MOUSE_ACTION_PRESS: *out = GHOSTTY_MOUSE_ACTION_PRESS; return true;
+    case VT_MOUSE_ACTION_RELEASE: *out = GHOSTTY_MOUSE_ACTION_RELEASE; return true;
+    case VT_MOUSE_ACTION_MOTION: *out = GHOSTTY_MOUSE_ACTION_MOTION; return true;
+    default: return false;
+    }
+}
+
+static bool mouse_button(int32_t value, GhosttyMouseButton *out) {
+    switch (value) {
+    case VT_MOUSE_BUTTON_UNKNOWN: *out = GHOSTTY_MOUSE_BUTTON_UNKNOWN; return true;
+    case VT_MOUSE_BUTTON_LEFT: *out = GHOSTTY_MOUSE_BUTTON_LEFT; return true;
+    case VT_MOUSE_BUTTON_RIGHT: *out = GHOSTTY_MOUSE_BUTTON_RIGHT; return true;
+    case VT_MOUSE_BUTTON_MIDDLE: *out = GHOSTTY_MOUSE_BUTTON_MIDDLE; return true;
+    case VT_MOUSE_BUTTON_FOUR: *out = GHOSTTY_MOUSE_BUTTON_FOUR; return true;
+    case VT_MOUSE_BUTTON_FIVE: *out = GHOSTTY_MOUSE_BUTTON_FIVE; return true;
+    case VT_MOUSE_BUTTON_SIX: *out = GHOSTTY_MOUSE_BUTTON_SIX; return true;
+    case VT_MOUSE_BUTTON_SEVEN: *out = GHOSTTY_MOUSE_BUTTON_SEVEN; return true;
+    case VT_MOUSE_BUTTON_EIGHT: *out = GHOSTTY_MOUSE_BUTTON_EIGHT; return true;
+    case VT_MOUSE_BUTTON_NINE: *out = GHOSTTY_MOUSE_BUTTON_NINE; return true;
+    case VT_MOUSE_BUTTON_TEN: *out = GHOSTTY_MOUSE_BUTTON_TEN; return true;
+    case VT_MOUSE_BUTTON_ELEVEN: *out = GHOSTTY_MOUSE_BUTTON_ELEVEN; return true;
+    default: return false;
+    }
+}
+
+int vt_encode_mouse(GhosttyVt *vt, const VtMouseInput *in,
+                    uint8_t out[VT_MOUSE_OUTPUT_LIMIT], size_t *length) {
+    if (length) *length = 0;
+    if (!vt || !in || !out || !length) return -2;
+    if (!vt->mouse_encoder || !vt->mouse_event) return -1;
+    GhosttyMouseAction action;
+    GhosttyMouseButton button;
+    if (!mouse_action(in->action, &action) || !mouse_button(in->button, &button) ||
+        (in->mods & ~((1 << 10) - 1)))
+        return -2;
+    if (ghostty_mouse_encoder_set_from_terminal(vt->mouse_encoder, vt->terminal) != GHOSTTY_SUCCESS)
+        return -2;
+
+    int32_t columns = vt->size.columns;
+    int32_t rows = vt->size.rows;
+    int32_t column = in->column < 1 ? 1 : in->column > columns ? columns : in->column;
+    int32_t row = in->row < 1 ? 1 : in->row > rows ? rows : in->row;
+    uint32_t cell_width = vt->size.cell_width;
+    uint32_t cell_height = vt->size.cell_height;
+    GhosttyMouseEncoderSize size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+    size.screen_width = (uint32_t)columns * cell_width;
+    size.screen_height = (uint32_t)rows * cell_height;
+    size.cell_width = cell_width;
+    size.cell_height = cell_height;
+    if (ghostty_mouse_encoder_set(vt->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size) != GHOSTTY_SUCCESS)
+        return -2;
+    bool pressed = action == GHOSTTY_MOUSE_ACTION_PRESS ||
+        (action == GHOSTTY_MOUSE_ACTION_MOTION && button != GHOSTTY_MOUSE_BUTTON_UNKNOWN);
+    if (ghostty_mouse_encoder_set(vt->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed) != GHOSTTY_SUCCESS)
+        return -2;
+    bool track_last_cell = true;
+    if (ghostty_mouse_encoder_set(vt->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &track_last_cell) != GHOSTTY_SUCCESS)
+        return -2;
+
+    GhosttyMouseEvent event = vt->mouse_event;
+    GhosttyMousePosition position = {
+        .x = ((float)column - 0.5f) * (float)cell_width,
+        .y = ((float)row - 0.5f) * (float)cell_height,
+    };
+    if (ghostty_mouse_event_set_action(event, action) != GHOSTTY_SUCCESS ||
+        ghostty_mouse_event_set_mods(event, (GhosttyMods)in->mods) != GHOSTTY_SUCCESS ||
+        ghostty_mouse_event_set_position(event, position) != GHOSTTY_SUCCESS)
+        return -2;
+    GhosttyResult button_result = button == GHOSTTY_MOUSE_BUTTON_UNKNOWN
+        ? ghostty_mouse_event_clear_button(event)
+        : ghostty_mouse_event_set_button(event, button);
+    if (button_result != GHOSTTY_SUCCESS) return -2;
+
+    uint8_t buffer[VT_MOUSE_OUTPUT_LIMIT];
+    size_t written = 0;
+    GhosttyResult status = ghostty_mouse_encoder_encode(
+        vt->mouse_encoder, event, buffer, sizeof(buffer), &written);
+    if (status != GHOSTTY_SUCCESS || written > sizeof(buffer)) return -2;
+    if (written) memcpy(out, buffer, written);
+    *length = written;
+    return 0;
 }

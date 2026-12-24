@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
  * Drain replies after construction and each mutation. A mutation reporting failure
  * may already have consumed input or changed state; never replay it.
  */
-final class GhosttyVt implements AutoCloseable {
+final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     static {
         System.loadLibrary("termux-ghostty");
     }
@@ -58,6 +58,23 @@ final class GhosttyVt implements AutoCloseable {
     static final int MODE_SYNCHRONIZED_OUTPUT = 2026;
     static final int MODE_REPORT_COLOR_SCHEME = 2031;
     static final int MODE_IN_BAND_SIZE_REPORTS = 2048;
+
+    static final int MOUSE_ACTION_PRESS = 0;
+    static final int MOUSE_ACTION_RELEASE = 1;
+    static final int MOUSE_ACTION_MOTION = 2;
+
+    static final int MOUSE_BUTTON_UNKNOWN = 0;
+    static final int MOUSE_BUTTON_LEFT = 1;
+    static final int MOUSE_BUTTON_RIGHT = 2;
+    static final int MOUSE_BUTTON_MIDDLE = 3;
+    static final int MOUSE_BUTTON_FOUR = 4;
+    static final int MOUSE_BUTTON_FIVE = 5;
+    static final int MOUSE_BUTTON_SIX = 6;
+    static final int MOUSE_BUTTON_SEVEN = 7;
+    static final int MOUSE_BUTTON_EIGHT = 8;
+    static final int MOUSE_BUTTON_NINE = 9;
+    static final int MOUSE_BUTTON_TEN = 10;
+    static final int MOUSE_BUTTON_ELEVEN = 11;
 
     static final int NOTIFICATION_TITLE = 0;
     static final int NOTIFICATION_BODY = 1;
@@ -298,14 +315,14 @@ final class GhosttyVt implements AutoCloseable {
     }
 
     /** Effective foreground, background, cursor, then 256 palette entries; -1 when unset. */
-    synchronized int[] colors() {
+    public synchronized int[] colors() {
         int[] colors = nativeColors(requireOpen());
         if (colors == null) throw new IllegalStateException("VT color snapshot failed");
         return colors;
     }
 
     /** URI at a visible cell, or null when the cell has no link or is out of bounds. */
-    synchronized String hyperlink(int x, int y) {
+    public synchronized String hyperlink(int x, int y) {
         byte[] bytes = nativeHyperlink(requireOpen(), x, y);
         if (bytes == null || bytes.length == 0) return null;
         return new String(bytes, StandardCharsets.UTF_8);
@@ -317,14 +334,14 @@ final class GhosttyVt implements AutoCloseable {
         return words;
     }
 
-    synchronized int[] state() {
+    public synchronized int[] state() {
         int[] words = nativeState(requireOpen());
         if (words == null || words.length != STATE_WORD_COUNT)
             throw new IllegalStateException("VT state copy failed");
         return words;
     }
 
-    synchronized int[] copyRow(int externalRow) {
+    public synchronized int[] copyRow(int externalRow) {
         int[] words = nativeCopyRow(requireOpen(), externalRow);
         if (words == null)
             throw new IllegalStateException("VT row copy failed or row out of range");
@@ -370,13 +387,13 @@ final class GhosttyVt implements AutoCloseable {
             throw new IllegalStateException("VT viewport scroll failed");
     }
 
-    synchronized void setViewportRow(int row) {
+    public synchronized void setViewportRow(int row) {
         if (row < 0) throw new IllegalArgumentException("Viewport row must be non-negative");
         if (!nativeSetViewportRow(requireOpen(), row))
             throw new IllegalStateException("VT viewport row update failed");
     }
 
-    synchronized void clearScrollCounter() {
+    public synchronized void clearScrollCounter() {
         nativeClearScrollCounter(requireOpen());
     }
 
@@ -490,6 +507,19 @@ final class GhosttyVt implements AutoCloseable {
     }
 
     /**
+     * Encode one mouse event using the VT's current modes. Returns null when
+     * the encoder is unavailable or rejected the input, and an empty array when
+     * the event produces no output. Column and row are one-based and clamped.
+     */
+    public synchronized byte[] encodeMouse(int action, int button, int mods, int column, int row) {
+        if (action < MOUSE_ACTION_PRESS || action > MOUSE_ACTION_MOTION ||
+            button < MOUSE_BUTTON_UNKNOWN || button > MOUSE_BUTTON_ELEVEN ||
+            mods < 0 || mods > TerminalKeyEvent.MOD_MASK)
+            return null;
+        return nativeEncodeMouse(requireOpen(), action, button, mods, column, row);
+    }
+
+    /**
      * Encode one event using the VT's current modes. Returns null when the
      * encoder is unavailable or rejected the input, and an empty array when
      * the event produces no output.
@@ -550,6 +580,8 @@ final class GhosttyVt implements AutoCloseable {
     private static native boolean nativeKeyboardSupported(long handle);
     private static native byte[] nativeEncodeKey(long handle, int key, int action, int mods,
         int consumedMods, byte[] utf8, int unshiftedCodepoint, boolean composing);
+    private static native byte[] nativeEncodeMouse(long handle, int action, int button, int mods,
+        int column, int row);
     private static native int nativeNotificationCount(long handle);
     private static native byte[] nativeNotification(long handle, int index, int field);
     private static native void nativeClearNotifications(long handle);

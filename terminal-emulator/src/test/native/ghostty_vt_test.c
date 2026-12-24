@@ -2611,6 +2611,184 @@ static void test_focus_and_color_scheme(void) {
     vt_destroy(vt);
 }
 
+static int encode_mouse(GhosttyVt *vt, int32_t action, int32_t button, int32_t mods,
+                        int32_t column, int32_t row,
+                        uint8_t out[VT_MOUSE_OUTPUT_LIMIT], size_t *length) {
+    VtMouseInput input = {
+        .action = action,
+        .button = button,
+        .mods = mods,
+        .column = column,
+        .row = row,
+    };
+    *length = 0;
+    return vt_encode_mouse(vt, &input, out, length);
+}
+
+static void expect_mouse(GhosttyVt *vt, int32_t action, int32_t button, int32_t mods,
+                         int32_t column, int32_t row,
+                         const uint8_t *expected, size_t expected_len) {
+    uint8_t out[VT_MOUSE_OUTPUT_LIMIT];
+    size_t length = 0;
+    assert(encode_mouse(vt, action, button, mods, column, row, out, &length) == 0);
+    assert(length == expected_len);
+    if (length) assert(memcmp(out, expected, length) == 0);
+}
+
+static void expect_mouse_tracking(GhosttyVt *vt, bool active) {
+    VtState state;
+    assert(vt_get_state(vt, &state));
+    assert(((state.flags & VT_STATE_MOUSE_TRACKING) != 0) == active);
+}
+
+static void test_mouse_encoding(void) {
+    GhosttyVt *vt = vt_create_pixels(10, 4, 8, 16);
+    assert(vt != NULL);
+    expect_mouse_tracking(vt, false);
+
+    // Inactive tracking produces no bytes.
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 3, 2, NULL, 0);
+
+    feed(vt, "\033[?1000h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[M #\"", 6);
+    expect_mouse(vt, VT_MOUSE_ACTION_RELEASE, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[M##\"", 6);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT,
+                 (1 << 0) | (1 << 1), 3, 2,
+                 (const uint8_t *)"\033[M4#\"", 6);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_RIGHT, 0, 3, 2,
+                 (const uint8_t *)"\033[M\x22#\"", 6);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_MIDDLE, 0, 3, 2,
+                 (const uint8_t *)"\033[M\x21#\"", 6);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_FOUR, 0, 3, 2,
+                 (const uint8_t *)"\033[M\x60#\"", 6);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_FIVE, 0, 3, 2,
+                 (const uint8_t *)"\033[M\x61#\"", 6);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 0, 3, 2, NULL, 0);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 0, 0,
+                 (const uint8_t *)"\033[M !!", 6);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 99, 99,
+                 (const uint8_t *)"\033[M *$", 6);
+
+    feed(vt, "\033[?1006h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[<0;3;2M", 9);
+    expect_mouse(vt, VT_MOUSE_ACTION_RELEASE, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[<0;3;2m", 9);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 0, 4, 2, NULL, 0);
+
+    feed(vt, "\033[?1002h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 0, 4, 2,
+                 (const uint8_t *)"\033[<32;4;2M", 10);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 0, 4, 2, NULL, 0);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT,
+                 (1 << 0) | (1 << 2), 5, 2,
+                 (const uint8_t *)"\033[<44;5;2M", 10);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 1 << 1, 6, 2,
+                 (const uint8_t *)"\033[<48;6;2M", 10);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_RIGHT, 0, 3, 2,
+                 (const uint8_t *)"\033[<2;3;2M", 9);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_MIDDLE, 0, 3, 2,
+                 (const uint8_t *)"\033[<1;3;2M", 9);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_FOUR, 0, 1, 1,
+                 (const uint8_t *)"\033[<64;1;1M", 10);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_FIVE, 0, 1, 1,
+                 (const uint8_t *)"\033[<65;1;1M", 10);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_SIX, 0, 3, 2,
+                 (const uint8_t *)"\033[<66;3;2M", 10);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_NINE, 0, 3, 2,
+                 (const uint8_t *)"\033[<129;3;2M", 11);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 0, 0,
+                 (const uint8_t *)"\033[<0;1;1M", 9);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 99, 99,
+                 (const uint8_t *)"\033[<0;10;4M", 10);
+
+    // Any-event mode reports buttonless hover motion, also deduplicated per cell.
+    feed(vt, "\033[?1002l\033[?1003h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_UNKNOWN, 0, 3, 2,
+                 (const uint8_t *)"\033[<35;3;2M", 10);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_UNKNOWN, 0, 3, 2, NULL, 0);
+
+    // X10 tracking reports only left/middle/right presses and drops modifiers.
+    feed(vt, "\033[?1000l\033[?1002l\033[?1003l\033[?9h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 1, 3, 2,
+                 (const uint8_t *)"\033[<0;3;2M", 9);
+    expect_mouse(vt, VT_MOUSE_ACTION_RELEASE, VT_MOUSE_BUTTON_LEFT, 0, 3, 2, NULL, 0);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_RIGHT, 0, 3, 2,
+                 (const uint8_t *)"\033[<2;3;2M", 9);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_FOUR, 0, 3, 2, NULL, 0);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 0, 3, 2, NULL, 0);
+
+    // Inactive tracking drops events and reset restores the default modes.
+    feed(vt, "\033[?9l");
+    expect_mouse_tracking(vt, false);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 3, 2, NULL, 0);
+    feed(vt, "\033[?1000h\033[?1006h");
+    assert(vt_reset(vt));
+    expect_mouse_tracking(vt, false);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 3, 2, NULL, 0);
+
+    // Legacy transitions for UTF-8 and URxvt formats.
+    feed(vt, "\033[?1000h\033[?1005h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[M #\"", 6);
+    assert(vt_resize_pixels(vt, 300, 300, 8, 16));
+    const uint8_t utf8_large[] = {0x1b, '[', 'M', 32, 0xc4, 0x80, 33};
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 224, 1,
+                 utf8_large, sizeof(utf8_large));
+    assert(vt_resize_pixels(vt, 10, 4, 8, 16));
+    feed(vt, "\033[?1005l\033[?1015h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[32;3;2M", 9);
+    expect_mouse(vt, VT_MOUSE_ACTION_RELEASE, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[35;3;2M", 9);
+    feed(vt, "\033[?1015l\033[?1016h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_PRESS, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[<0;20;24M", 11);
+    // SGR-Pixels reports pixel positions, so same-cell motion is never deduplicated.
+    feed(vt, "\033[?1002h");
+    expect_mouse_tracking(vt, true);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[<32;20;24M", 12);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 0, 3, 2,
+                 (const uint8_t *)"\033[<32;20;24M", 12);
+    expect_mouse(vt, VT_MOUSE_ACTION_MOTION, VT_MOUSE_BUTTON_LEFT, 0, 4, 2,
+                 (const uint8_t *)"\033[<32;28;24M", 12);
+
+    // Validation and unsupported encoder paths return errors without output.
+    uint8_t out[VT_MOUSE_OUTPUT_LIMIT];
+    size_t length = 99;
+    VtMouseInput valid = {
+        .action = VT_MOUSE_ACTION_PRESS,
+        .button = VT_MOUSE_BUTTON_LEFT,
+        .column = 1,
+        .row = 1,
+    };
+    VtMouseInput invalid = valid;
+    invalid.action = 3;
+    assert(vt_encode_mouse(vt, &invalid, out, &length) == -2 && length == 0);
+    invalid = valid;
+    invalid.button = 12;
+    assert(vt_encode_mouse(vt, &invalid, out, &length) == -2 && length == 0);
+    invalid = valid;
+    invalid.mods = 1 << 10;
+    assert(vt_encode_mouse(vt, &invalid, out, &length) == -2 && length == 0);
+    assert(vt_encode_mouse(NULL, &valid, out, &length) == -2 && length == 0);
+    assert(vt_encode_mouse(vt, NULL, out, &length) == -2 && length == 0);
+    assert(vt_encode_mouse(vt, &valid, NULL, &length) == -2 && length == 0);
+    assert(vt_encode_mouse(vt, &valid, out, NULL) == -2);
+    vt_destroy(vt);
+}
+
 static void test_resize_request_and_2048(void) {
     GhosttyVt *vt = vt_create_pixels(10, 4, 9, 18);
     assert(vt);
@@ -2737,6 +2915,7 @@ int main(void) {
     test_progress_state();
     test_render_hold_and_modes();
     test_focus_and_color_scheme();
+    test_mouse_encoding();
     test_resize_request_and_2048();
     test_kitty_direct_and_fetch();
     test_kitty_storage_formats_and_caps();

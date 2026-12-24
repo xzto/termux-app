@@ -65,6 +65,31 @@ public class TerminalTest extends TerminalTestCase {
 		assertEquals("\033[<0;10;10m", mOutput.getOutputAndClear());
 	}
 
+	public void testMouseRightMiddleAndMotion() throws Exception {
+		withTerminalSized(10, 10);
+		enterString("\033[?1000h\033[?1002h\033[?1006h");
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_RIGHT_BUTTON, 3, 4, true);
+		assertEquals("\033[<2;3;4M", mOutput.getOutputAndClear());
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_RIGHT_BUTTON, 3, 4, false);
+		assertEquals("\033[<2;3;4m", mOutput.getOutputAndClear());
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_MIDDLE_BUTTON, 3, 4, true);
+		assertEquals("\033[<1;3;4M", mOutput.getOutputAndClear());
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_MIDDLE_BUTTON, 3, 4, false);
+		assertEquals("\033[<1;3;4m", mOutput.getOutputAndClear());
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_RIGHT_BUTTON_MOVED, 4, 4, true);
+		assertEquals("\033[<34;4;4M", mOutput.getOutputAndClear());
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_MIDDLE_BUTTON_MOVED, 4, 4, true);
+		assertEquals("\033[<33;4;4M", mOutput.getOutputAndClear());
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, 4, 4, true);
+		assertEquals("\033[<32;4;4M", mOutput.getOutputAndClear());
+		// Java backend has no mode 1003, so buttonless hover motion is dropped.
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_NO_BUTTON_MOVED, 4, 4, true);
+		assertEquals("", mOutput.getOutputAndClear());
+		enterString("\033[?1002l");
+		mTerminal.sendMouseEvent(TerminalEmulator.MOUSE_RIGHT_BUTTON_MOVED, 4, 4, true);
+		assertEquals("", mOutput.getOutputAndClear());
+	}
+
 	public void testNormalization() throws UnsupportedEncodingException {
 		// int lowerCaseN = 0x006E;
 		// int combiningTilde = 0x0303;

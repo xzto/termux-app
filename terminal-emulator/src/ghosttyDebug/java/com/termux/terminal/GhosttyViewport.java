@@ -11,6 +11,10 @@ import androidx.annotation.Nullable;
  */
 final class GhosttyViewport implements TerminalViewport {
 
+    interface MouseOutput {
+        void write(byte[] data, int offset, int count);
+    }
+
     private static final int STATE_COLUMNS = GhosttyVt.STATE_COLUMNS;
     private static final int STATE_ROWS = GhosttyVt.STATE_ROWS;
     private static final int STATE_HISTORY_ROWS = GhosttyVt.STATE_HISTORY_ROWS;
@@ -24,7 +28,8 @@ final class GhosttyViewport implements TerminalViewport {
     private static final int STATE_CURSOR_COLOR = GhosttyVt.STATE_CURSOR_COLOR;
     private static final int STATE_FLAGS = GhosttyVt.STATE_FLAGS;
 
-    private final GhosttyVt vt;
+    private final GhosttyViewportSource vt;
+    private final MouseOutput mouseOutput;
     private final TerminalColors colors = new TerminalColors();
     private int[] state;
     private boolean stateValid;
@@ -40,8 +45,13 @@ final class GhosttyViewport implements TerminalViewport {
     private boolean autoScrollDisabled;
 
     GhosttyViewport(GhosttyVt vt) {
+        this((GhosttyViewportSource) vt, null);
+    }
+
+    GhosttyViewport(GhosttyViewportSource vt, MouseOutput mouseOutput) {
         if (vt == null) throw new IllegalArgumentException("vt == null");
         this.vt = vt;
+        this.mouseOutput = mouseOutput;
     }
 
     /** Drop cached native state after the owning backend mutates the terminal. */
@@ -297,6 +307,10 @@ final class GhosttyViewport implements TerminalViewport {
     }
 
     @Override public synchronized boolean isMouseTrackingActive() {
+        // Ghostty exposes the raw OR of DECSET 9/1000/1002/1003 here, while the
+        // encoder follows the effective last-set mode. A stale mode left enabled
+        // after clearing the last-set mode can therefore keep routing active
+        // until every tracking mode is cleared.
         return (state()[STATE_FLAGS] & GhosttyVt.STATE_MOUSE_TRACKING) != 0;
     }
 
@@ -354,9 +368,68 @@ final class GhosttyViewport implements TerminalViewport {
     }
 
     @Override
-    public synchronized void sendMouseEvent(int button, int column, int row, boolean pressed) {
-        // shortcut: the bridge exposes only mouse-tracking presence, not protocol/encoding mode,
-        // so mouse reports are left to the native input follow-up instead of emitting wrong bytes.
+    public void sendMouseEvent(int button, int column, int row, boolean pressed) {
+        sendMouseEvent(button, column, row, pressed, 0);
+    }
+
+    @Override
+    public void sendMouseEvent(int button, int column, int row, boolean pressed, int modifiers) {
+        MouseOutput output = mouseOutput;
+        if (output == null) return;
+        byte[] encoded;
+        synchronized (this) {
+            if (frozen) return;
+            int action;
+            int mouseButton;
+            switch (button) {
+                case TerminalEmulator.MOUSE_LEFT_BUTTON:
+                    action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_LEFT;
+                    break;
+                case TerminalEmulator.MOUSE_MIDDLE_BUTTON:
+                    action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_MIDDLE;
+                    break;
+                case TerminalEmulator.MOUSE_RIGHT_BUTTON:
+                    action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_RIGHT;
+                    break;
+                case TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED:
+                    action = GhosttyVt.MOUSE_ACTION_MOTION;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_LEFT;
+                    break;
+                case TerminalEmulator.MOUSE_MIDDLE_BUTTON_MOVED:
+                    action = GhosttyVt.MOUSE_ACTION_MOTION;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_MIDDLE;
+                    break;
+                case TerminalEmulator.MOUSE_RIGHT_BUTTON_MOVED:
+                    action = GhosttyVt.MOUSE_ACTION_MOTION;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_RIGHT;
+                    break;
+                case TerminalEmulator.MOUSE_NO_BUTTON_MOVED:
+                    action = GhosttyVt.MOUSE_ACTION_MOTION;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_UNKNOWN;
+                    break;
+                case TerminalEmulator.MOUSE_WHEELUP_BUTTON:
+                    action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_FOUR;
+                    break;
+                case TerminalEmulator.MOUSE_WHEELDOWN_BUTTON:
+                    action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
+                    mouseButton = GhosttyVt.MOUSE_BUTTON_FIVE;
+                    break;
+                default:
+                    return;
+            }
+            try {
+                encoded = vt.encodeMouse(action, mouseButton,
+                    modifiers & TerminalKeyEvent.MOD_MASK, column, row);
+            } catch (RuntimeException closed) {
+                return;
+            }
+        }
+        if (encoded != null && encoded.length > 0)
+            output.write(encoded, 0, encoded.length);
     }
 
     @Override public synchronized TerminalBitmap getTerminalBitmap(long style) { return null; }

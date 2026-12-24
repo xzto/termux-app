@@ -45,7 +45,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         vt = new GhosttyVt(columns, rows, cellWidth, cellHeight);
         keyboardSupported = vt.keyboardSupported();
         this.output = output;
-        viewport = new GhosttyViewport(vt);
+        viewport = new GhosttyViewport(vt, this::writeMouseEvent);
         try {
             capture();
         } catch (RuntimeException | Error failure) {
@@ -268,6 +268,11 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         if (completed || closed) return new byte[0];
         return vt.encodeKey(event);
     }
+    private void writeMouseEvent(byte[] data, int offset, int count) {
+        if (completed || closed || output == null) return;
+        output.write(data, offset, count);
+    }
+
     @Override public TerminalViewport getViewport() { return viewport; }
     @Override public SessionFrame getFrame() { return frame; }
     @Override public TerminalGraphics getGraphics() { return this; }

@@ -361,6 +361,31 @@ Java_com_termux_terminal_GhosttyVt_nativeEncodeKey(
     return output;
 }
 
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeEncodeMouse(
+    JNIEnv *env, jclass cls, jlong handle, jint action, jint button, jint mods,
+    jint column, jint row) {
+    (void)cls;
+    if (action < VT_MOUSE_ACTION_PRESS || action > VT_MOUSE_ACTION_MOTION ||
+        button < VT_MOUSE_BUTTON_UNKNOWN || button > VT_MOUSE_BUTTON_ELEVEN ||
+        mods < 0 || mods > ((1 << 10) - 1))
+        return NULL;
+    VtMouseInput input = {
+        .action = action,
+        .button = button,
+        .mods = mods,
+        .column = column,
+        .row = row,
+    };
+    uint8_t output[VT_MOUSE_OUTPUT_LIMIT];
+    size_t length = 0;
+    if (vt_encode_mouse(owner(handle), &input, output, &length) != 0) return NULL;
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)length);
+    if (result && length)
+        (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (jbyte *)output);
+    return result;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeNotificationCount(JNIEnv *env, jclass cls, jlong handle) {
     (void)env;

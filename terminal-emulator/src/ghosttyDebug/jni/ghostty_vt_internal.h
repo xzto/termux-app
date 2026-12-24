@@ -26,6 +26,8 @@ struct GhosttyVt {
     GhosttyTerminal terminal;
     GhosttyKeyEncoder key_encoder;
     GhosttyKeyEvent key_event;
+    GhosttyMouseEncoder mouse_encoder;
+    GhosttyMouseEvent mouse_event;
     GhosttyRenderState render_state;
     GhosttyRenderStateImageIterator image_iterator;
     GhosttySizeReportSize size;

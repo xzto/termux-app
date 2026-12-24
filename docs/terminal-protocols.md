@@ -14,7 +14,7 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 | OSC 52 clipboard | Supported (default `c`) | Confirmation for writes; reads denied with empty reply; rate and size bounds. Non-`c` selections are planned. |
 | OSC 21 Kitty color | Supported | Handled internally. |
 | OSC 7 / OSC 1337 `CurrentDir` | Supported (capture only) | Parsed and captured; no app consumer yet. |
-| Mouse reporting modes + SGR | In progress | Native mouse encoder/SGR wiring underway; `XTSHIFTESCAPE` and legacy formats planned. |
+| Mouse reporting modes + SGR | Supported | Buttons, motion, wheel and modifiers across X10/UTF-8/SGR/URXVT/SGR-Pixels; right/middle/hover routed while tracking is active. `XTSHIFTESCAPE` is planned. |
 | OSC 22 pointer shape | Planned | Not current. |
 | OSC 5522 Kitty clipboard + mode 5522 paste | Planned | Clipboard by MIME and paste events. |
 | OSC 1337 `Copy` + non-`c` OSC 52 selections | Planned | Extension beyond the default clipboard selection. |

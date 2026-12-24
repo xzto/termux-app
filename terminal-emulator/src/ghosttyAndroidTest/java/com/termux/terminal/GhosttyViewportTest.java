@@ -1,5 +1,6 @@
 package com.termux.terminal;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 
 import junit.framework.TestCase;
@@ -232,6 +233,82 @@ public class GhosttyViewportTest extends TestCase {
         assertEquals(0, viewport.getScrollCounter());
         assertNotNull(viewport.getRow(0));
         assertNull(viewport.getRow(viewport.getRows()));
+    }
+
+    public void testMouseReportsModesModifiersLifecycleAndQuery() {
+        final ByteArrayOutputStream writes = new ByteArrayOutputStream();
+        TerminalOutput output = new TerminalOutput() {
+            @Override public void write(byte[] data, int offset, int count) {
+                writes.write(data, offset, count);
+            }
+            @Override public void titleChanged(String oldTitle, String newTitle) { }
+            @Override public void onCopyTextToClipboard(String text) { }
+            @Override public void onPasteTextFromClipboard() { }
+            @Override public void onBell() { }
+            @Override public void onColorsChanged() { }
+        };
+        SessionBackend backend = GhosttySessionBackend.FACTORY.create(output, 10, 4, 8, 16, 100, null);
+        TerminalViewport viewport = backend.getViewport();
+        String sgrPress = "\033[<20;2;2M";
+        String sgrRelease = "\033[<0;2;2m";
+        String sgrMotion = "\033[<32;3;1M";
+        String sgrWheel = "\033[<64;2;2M";
+        String sgrBounds = "\033[<0;1;1M";
+        String urxvtPress = "\033[32;2;2M";
+        feed(backend, "\033[?1000h\033[?1002h\033[?1006h");
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true,
+            TerminalKeyEvent.MOD_SHIFT | TerminalKeyEvent.MOD_CTRL);
+        assertEquals(sgrPress, new String(writes.toByteArray(), StandardCharsets.UTF_8));
+        writes.reset();
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, false);
+        assertEquals(sgrRelease, new String(writes.toByteArray(), StandardCharsets.UTF_8));
+        writes.reset();
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, 3, 1, true);
+        assertEquals(sgrMotion, new String(writes.toByteArray(), StandardCharsets.UTF_8));
+        writes.reset();
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_WHEELUP_BUTTON, 2, 2, true);
+        assertEquals(sgrWheel, new String(writes.toByteArray(), StandardCharsets.UTF_8));
+        writes.reset();
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 0, 0, true);
+        assertEquals(sgrBounds, new String(writes.toByteArray(), StandardCharsets.UTF_8));
+        writes.reset();
+
+        feed(backend, "\033[?1006l\033[?1015h");
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+        assertEquals(urxvtPress, new String(writes.toByteArray(), StandardCharsets.UTF_8));
+        writes.reset();
+        feed(backend, "\033[?1000l\033[?1002l");
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+        assertEquals(0, writes.size());
+
+        feed(backend, "\033[?1000h\033[?1006h");
+        backend.complete(0);
+        writes.reset();
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+        assertEquals(0, writes.size());
+        backend.close();
+        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+        assertEquals(0, writes.size());
+    }
+
+    public void testMouseEncodeAndClosed() {
+        GhosttyVt vt = new GhosttyVt(10, 4, 8, 16);
+        String modes = "\033[?1002h\033[?1006h";
+        byte[] modeBytes = modes.getBytes(StandardCharsets.UTF_8);
+        vt.feed(modeBytes, 0, modeBytes.length);
+        byte[] encoded = vt.encodeMouse(GhosttyVt.MOUSE_ACTION_PRESS,
+            GhosttyVt.MOUSE_BUTTON_LEFT, TerminalKeyEvent.MOD_ALT, 3, 2);
+        assertEquals("\033[<8;3;2M", new String(encoded, StandardCharsets.UTF_8));
+        byte[] motion = vt.encodeMouse(GhosttyVt.MOUSE_ACTION_MOTION,
+            GhosttyVt.MOUSE_BUTTON_LEFT, 0, 4, 2);
+        assertEquals("\033[<32;4;2M", new String(motion, StandardCharsets.UTF_8));
+        assertEquals(0, vt.encodeMouse(GhosttyVt.MOUSE_ACTION_MOTION,
+            GhosttyVt.MOUSE_BUTTON_LEFT, 0, 4, 2).length);
+        vt.close();
+        try {
+            vt.encodeMouse(GhosttyVt.MOUSE_ACTION_PRESS, GhosttyVt.MOUSE_BUTTON_LEFT, 0, 1, 1);
+            fail("expected closed encode to fail");
+        } catch (IllegalStateException expected) { }
     }
 
     public void testHyperlinkHitTestScrollAndReset() {

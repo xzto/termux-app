@@ -34,10 +34,16 @@ public final class TerminalEmulator implements TerminalViewport {
     /** Log unknown or unimplemented escape sequences received from the shell process. */
     private static final boolean LOG_ESCAPE_SEQUENCES = false;
 
+    /** X11 mouse button codes: left 0, middle 1, right 2. */
     public static final int MOUSE_LEFT_BUTTON = 0;
+    public static final int MOUSE_MIDDLE_BUTTON = 1;
+    public static final int MOUSE_RIGHT_BUTTON = 2;
 
-    /** Mouse moving while having left mouse button pressed. */
+    /** Motion event codes: left 32, middle 33, right 34, buttonless hover 35. */
     public static final int MOUSE_LEFT_BUTTON_MOVED = 32;
+    public static final int MOUSE_MIDDLE_BUTTON_MOVED = 33;
+    public static final int MOUSE_RIGHT_BUTTON_MOVED = 34;
+    public static final int MOUSE_NO_BUTTON_MOVED = 35;
     public static final int MOUSE_WHEELUP_BUTTON = 64;
     public static final int MOUSE_WHEELDOWN_BUTTON = 65;
 
@@ -557,8 +563,10 @@ public final class TerminalEmulator implements TerminalViewport {
         if (row < 1) row = 1;
         if (row > mRows) row = mRows;
 
-        if (mouseButton == MOUSE_LEFT_BUTTON_MOVED && !isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT)) {
-            // Do not send tracking.
+        boolean motion = mouseButton >= MOUSE_LEFT_BUTTON_MOVED && mouseButton <= MOUSE_NO_BUTTON_MOVED;
+        if (motion && (!isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT)
+            || mouseButton == MOUSE_NO_BUTTON_MOVED)) {
+            // Do not send tracking; this backend has no mode 1003 buttonless motion.
         } else if (isDecsetInternalBitSet(DECSET_BIT_MOUSE_PROTOCOL_SGR)) {
             mSession.write(String.format("\033[<%d;%d;%d" + (pressed ? 'M' : 'm'), mouseButton, column, row));
         } else {

@@ -90,6 +90,7 @@ typedef enum {
 #define VT_CLIPBOARD_OSC52_MAX_BYTES 87389u
 #define VT_FOCUS_OUTPUT_LIMIT 8u
 #define VT_COLOR_SCHEME_OUTPUT_LIMIT 16u
+#define VT_MOUSE_OUTPUT_LIMIT 128u
 #define VT_MODE_FOCUS_EVENT 1004u
 #define VT_MODE_SYNCHRONIZED_OUTPUT 2026u
 #define VT_MODE_REPORT_COLOR_SCHEME 2031u
@@ -249,5 +250,41 @@ bool vt_keyboard_supported(const GhosttyVt *vt);
 // 0 = bytes or no output, -1 = unsupported, -2 = error/oversize.
 // On success *out is malloc-owned; length 0 means no output and *out is NULL.
 int vt_encode_key(GhosttyVt *vt, const VtKeyInput *in, uint8_t **out, size_t *len);
+
+// Mouse action and button values match the pinned Ghostty C enums.
+typedef enum {
+    VT_MOUSE_ACTION_PRESS = 0,
+    VT_MOUSE_ACTION_RELEASE = 1,
+    VT_MOUSE_ACTION_MOTION = 2,
+} VtMouseAction;
+
+typedef enum {
+    VT_MOUSE_BUTTON_UNKNOWN = 0,
+    VT_MOUSE_BUTTON_LEFT = 1,
+    VT_MOUSE_BUTTON_RIGHT = 2,
+    VT_MOUSE_BUTTON_MIDDLE = 3,
+    VT_MOUSE_BUTTON_FOUR = 4,
+    VT_MOUSE_BUTTON_FIVE = 5,
+    VT_MOUSE_BUTTON_SIX = 6,
+    VT_MOUSE_BUTTON_SEVEN = 7,
+    VT_MOUSE_BUTTON_EIGHT = 8,
+    VT_MOUSE_BUTTON_NINE = 9,
+    VT_MOUSE_BUTTON_TEN = 10,
+    VT_MOUSE_BUTTON_ELEVEN = 11,
+} VtMouseButton;
+
+typedef struct {
+    int32_t action;
+    int32_t button;
+    int32_t mods;    // Ghostty modifier layout: shift 1, ctrl 2, alt 4, super 8, locks 16/32, sides 64..512.
+    int32_t column;  // One-based; clamped to the active grid before encoding.
+    int32_t row;
+} VtMouseInput;
+
+// 0 = bytes or no output, -1 = encoder unavailable, -2 = invalid input/oversize.
+// Reports only while the terminal's effective mouse tracking mode is active;
+// *length is 0 otherwise. Same-cell motion is deduplicated except for SGR-Pixels.
+int vt_encode_mouse(GhosttyVt *vt, const VtMouseInput *in,
+                    uint8_t out[VT_MOUSE_OUTPUT_LIMIT], size_t *length);
 
 #endif

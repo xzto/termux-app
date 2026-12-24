@@ -103,6 +103,8 @@ public final class TerminalView extends View {
     private int mMouseScrollStartX = -1, mMouseScrollStartY = -1;
     /** Keep track of the time when a touch event leading to sending mouse scroll events started. */
     private long mMouseStartDownTime = -1;
+    /** Mouse button currently held while reporting mouse tracking to the terminal, or -1. */
+    private int mMouseTrackingButton = -1;
 
     final Scroller mScroller;
 
@@ -208,7 +210,9 @@ public final class TerminalView extends View {
                     // This means that we never report moving with button press-events for touch input,
                     // since we cannot just start sending these events without a starting press event,
                     // which we do not do for touch input, only mouse in onTouchEvent().
-                    sendMouseEventCode(e, TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, true);
+                    int button = mouseButtonFromEvent(e);
+                    if (button == -1) button = mMouseTrackingButton;
+                    sendMouseEventCode(e, movedMouseButton(button), true);
                 } else {
                     scrolledWithFinger = true;
                     distanceY += mScrollRemainder;
@@ -639,6 +643,61 @@ public final class TerminalView extends View {
         return new int[] { column, row };
     }
 
+    private static int mapMouseButton(int buttonMask) {
+        if ((buttonMask & MotionEvent.BUTTON_PRIMARY) != 0) return TerminalEmulator.MOUSE_LEFT_BUTTON;
+        if ((buttonMask & MotionEvent.BUTTON_SECONDARY) != 0) return TerminalEmulator.MOUSE_RIGHT_BUTTON;
+        if ((buttonMask & MotionEvent.BUTTON_TERTIARY) != 0) return TerminalEmulator.MOUSE_MIDDLE_BUTTON;
+        return -1;
+    }
+
+    private static int mouseButtonFromEvent(MotionEvent event) {
+        int actionButton = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? event.getActionButton() : 0;
+        int button = mapMouseButton(actionButton);
+        return button != -1 ? button : mapMouseButton(event.getButtonState());
+    }
+
+    private static int movedMouseButton(int button) {
+        switch (button) {
+            case TerminalEmulator.MOUSE_RIGHT_BUTTON: return TerminalEmulator.MOUSE_RIGHT_BUTTON_MOVED;
+            case TerminalEmulator.MOUSE_MIDDLE_BUTTON: return TerminalEmulator.MOUSE_MIDDLE_BUTTON_MOVED;
+            case TerminalEmulator.MOUSE_LEFT_BUTTON: return TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED;
+            default: return TerminalEmulator.MOUSE_NO_BUTTON_MOVED;
+        }
+    }
+
+    private void sendMouseTrackingEvent(MotionEvent event) {
+        switch (event.getAction()) {
+            case MotionEvent.ACTION_DOWN: {
+                int button = mouseButtonFromEvent(event);
+                if (button == -1) button = TerminalEmulator.MOUSE_LEFT_BUTTON;
+                mMouseTrackingButton = button;
+                sendMouseEventCode(event, button, true);
+                break;
+            }
+            case MotionEvent.ACTION_UP: {
+                int button = mouseButtonFromEvent(event);
+                if (button == -1)
+                    button = mMouseTrackingButton != -1 ? mMouseTrackingButton : TerminalEmulator.MOUSE_LEFT_BUTTON;
+                mMouseTrackingButton = -1;
+                sendMouseEventCode(event, button, false);
+                break;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                int button = mouseButtonFromEvent(event);
+                if (button == -1) button = mMouseTrackingButton;
+                sendMouseEventCode(event, movedMouseButton(button), true);
+                break;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                if (mMouseTrackingButton != -1) {
+                    sendMouseEventCode(event, mMouseTrackingButton, false);
+                    mMouseTrackingButton = -1;
+                }
+                break;
+            }
+        }
+    }
+
     /** Send a single mouse event code to the terminal. */
     void sendMouseEventCode(MotionEvent e, int button, boolean pressed) {
         TerminalViewport viewport = mViewport;
@@ -656,7 +715,11 @@ public final class TerminalView extends View {
                 mMouseScrollStartY = y;
             }
         }
-        viewport.sendMouseEvent(button, x, y, pressed);
+        int modifiers = AndroidKeyEventAdapter.mapModifiers(e.getMetaState(),
+            mClient != null && mClient.readControlKey(),
+            mClient != null && mClient.readAltKey(),
+            mClient != null && mClient.readShiftKey());
+        viewport.sendMouseEvent(button, x, y, pressed, modifiers);
     }
 
     /** Perform a scroll, either from dragging the screen or by scrolling a mouse wheel. */
@@ -690,16 +753,18 @@ public final class TerminalView extends View {
         }
         if (viewport != null && hasWindowFocus()
             && (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE)) {
-            String hyperlink = null;
-            if (!viewport.isMouseTrackingActive()) {
-                int[] columnAndRow = getColumnAndRow(event, true);
-                hyperlink = viewport.getHyperlinkAt(columnAndRow[0], columnAndRow[1]);
-            }
-            if (hyperlink == null) {
+            if (viewport.isMouseTrackingActive()) {
                 mHoveredHyperlink = null;
-            } else if (!hyperlink.equals(mHoveredHyperlink)) {
-                mHoveredHyperlink = hyperlink;
-                mClient.onHyperlinkHover(hyperlink);
+                sendMouseEventCode(event, TerminalEmulator.MOUSE_NO_BUTTON_MOVED, true);
+            } else {
+                int[] columnAndRow = getColumnAndRow(event, true);
+                String hyperlink = viewport.getHyperlinkAt(columnAndRow[0], columnAndRow[1]);
+                if (hyperlink == null) {
+                    mHoveredHyperlink = null;
+                } else if (!hyperlink.equals(mHoveredHyperlink)) {
+                    mHoveredHyperlink = hyperlink;
+                    mClient.onHyperlinkHover(hyperlink);
+                }
             }
         }
         return super.onHoverEvent(event);
@@ -737,7 +802,9 @@ public final class TerminalView extends View {
             mGestureRecognizer.onTouchEvent(event);
             return true;
         } else if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
+            if (viewport.isMouseTrackingActive()) {
+                sendMouseTrackingEvent(event);
+            } else if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
                 if (action == MotionEvent.ACTION_DOWN) showContextMenu();
                 return true;
             } else if (event.isButtonPressed(MotionEvent.BUTTON_TERTIARY)) {
@@ -749,16 +816,6 @@ public final class TerminalView extends View {
                         CharSequence text = clipItem.coerceToText(getContext());
                         if (!TextUtils.isEmpty(text)) TerminalViewPaste.paste(mTermSession, viewport, text.toString());
                     }
-                }
-            } else if (viewport.isMouseTrackingActive()) { // BUTTON_PRIMARY.
-                switch (event.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                    case MotionEvent.ACTION_UP:
-                        sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON, event.getAction() == MotionEvent.ACTION_DOWN);
-                        break;
-                    case MotionEvent.ACTION_MOVE:
-                        sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, true);
-                        break;
                 }
             }
         }

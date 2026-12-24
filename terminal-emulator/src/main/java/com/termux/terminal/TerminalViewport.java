@@ -109,10 +109,19 @@ public interface TerminalViewport {
     // Interaction
 
     /**
-     * Send a mouse event. The button is one of the {@link TerminalEmulator} {@code MOUSE_*} constants;
-     * column and row are one-based terminal coordinates.
+     * Send a mouse event. The button is one of the {@link TerminalEmulator} {@code MOUSE_*}
+     * left/middle/right, motion or wheel constants; column and row are one-based terminal
+     * coordinates. Backends may ignore motion modes they do not implement.
      */
     void sendMouseEvent(int button, int column, int row, boolean pressed);
+
+    /**
+     * Send a mouse event with modifiers in the {@link TerminalKeyEvent} {@code MOD_*} layout.
+     * Backends without modifier reporting ignore them.
+     */
+    default void sendMouseEvent(int button, int column, int row, boolean pressed, int modifiers) {
+        sendMouseEvent(button, column, row, pressed);
+    }
 
     // Optional Java image hooks
 
