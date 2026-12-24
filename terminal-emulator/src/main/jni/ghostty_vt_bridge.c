@@ -1,16 +1,98 @@
 #include "ghostty_vt_bridge.h"
+#include "ghostty_vt_graphics.h"
+#include "ghostty_vt_internal.h"
 
 #include <ghostty/vt.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
-struct GhosttyVt {
-    GhosttyTerminal terminal;
-    GhosttySizeReportSize size;
-    uint8_t replies[VT_REPLY_LIMIT];
-    size_t used;
-    bool overflow;
+static bool allocation_size(size_t len, uint8_t alignment, size_t *out) {
+    if (!len || alignment >= sizeof(size_t) * 8) return false;
+    size_t align = (size_t)1 << alignment;
+    if (len > SIZE_MAX - sizeof(void *) ||
+        align > SIZE_MAX - len - sizeof(void *))
+        return false;
+    *out = len + align - 1 + sizeof(void *);
+    return true;
+}
+
+static void *aligned_block(uint8_t *raw, uint8_t alignment) {
+    size_t align = (size_t)1 << alignment;
+    uintptr_t base = (uintptr_t)raw + sizeof(void *);
+    uintptr_t aligned = (base + align - 1) & ~(uintptr_t)(align - 1);
+    ((void **)aligned)[-1] = raw;
+    return (void *)aligned;
+}
+
+static void *budget_alloc(void *ctx, size_t len, uint8_t alignment, uintptr_t ret_addr) {
+    (void)ret_addr;
+    VtAllocBudget *budget = ctx;
+    size_t total;
+    if (budget->used > budget->limit || len > budget->limit - budget->used ||
+        !allocation_size(len, alignment, &total))
+        return NULL;
+    uint8_t *raw = malloc(total);
+    if (!raw) return NULL;
+    budget->used += len;
+    return aligned_block(raw, alignment);
+}
+
+static bool budget_resize(void *ctx, void *memory, size_t memory_len,
+                          uint8_t alignment, size_t new_len, uintptr_t ret_addr) {
+    (void)ctx;
+    (void)memory;
+    (void)memory_len;
+    (void)alignment;
+    (void)new_len;
+    (void)ret_addr;
+    return false;
+}
+
+static void *budget_remap(void *ctx, void *memory, size_t memory_len,
+                          uint8_t alignment, size_t new_len, uintptr_t ret_addr) {
+    VtAllocBudget *budget = ctx;
+    if (!memory) return budget_alloc(ctx, new_len, alignment, ret_addr);
+    if (!new_len || memory_len > budget->used) return NULL;
+
+    // Reuse the existing block so growing near the cap does not count both
+    // the old and new sizes against the budget at the same time.
+    size_t base_used = budget->used - memory_len;
+    if (base_used > budget->limit || new_len > budget->limit - base_used)
+        return NULL;
+    size_t total;
+    if (!allocation_size(new_len, alignment, &total)) return NULL;
+    uint8_t *old_raw = ((void **)memory)[-1];
+    size_t old_offset = (size_t)((uintptr_t)memory - (uintptr_t)old_raw);
+    uint8_t *raw = realloc(old_raw, total);
+    if (!raw) return NULL;
+    size_t align = (size_t)1 << alignment;
+    uintptr_t base = (uintptr_t)raw + sizeof(void *);
+    uintptr_t aligned = (base + align - 1) & ~(uintptr_t)(align - 1);
+    if (old_offset != (size_t)(aligned - (uintptr_t)raw)) {
+        size_t copy = memory_len < new_len ? memory_len : new_len;
+        memmove((void *)aligned, raw + old_offset, copy);
+    }
+    ((void **)aligned)[-1] = raw;
+    budget->used = base_used + new_len;
+    return (void *)aligned;
+}
+
+static void budget_free(void *ctx, void *memory, size_t memory_len,
+                        uint8_t alignment, uintptr_t ret_addr) {
+    (void)alignment;
+    (void)ret_addr;
+    if (!memory) return;
+    VtAllocBudget *budget = ctx;
+    free(((void **)memory)[-1]);
+    budget->used = budget->used >= memory_len ? budget->used - memory_len : 0;
+}
+
+static const GhosttyAllocatorVtable budget_vtable = {
+    .alloc = budget_alloc,
+    .resize = budget_resize,
+    .remap = budget_remap,
+    .free = budget_free,
 };
 
 static bool valid_size(int cols, int rows) {
@@ -54,6 +136,9 @@ GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height)
     if (!valid_pixels(cols, rows, cell_width, cell_height)) return NULL;
     GhosttyVt *vt = calloc(1, sizeof(*vt));
     if (!vt) return NULL;
+    vt->budget.limit = VT_KITTY_ALLOC_LIMIT;
+    vt->allocator.ctx = &vt->budget;
+    vt->allocator.vtable = &budget_vtable;
     vt->size = (GhosttySizeReportSize){ .columns = cols, .rows = rows,
                                         .cell_width = cell_width, .cell_height = cell_height };
     if (!vt_reset(vt)) {
@@ -66,6 +151,8 @@ GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height)
 void vt_destroy(GhosttyVt *vt) {
     if (!vt) return;
     ghostty_terminal_free(vt->terminal);
+    ghostty_render_state_image_iterator_free(vt->image_iterator);
+    ghostty_render_state_free(vt->render_state);
     free(vt);
 }
 
@@ -89,30 +176,71 @@ bool vt_resize_pixels(GhosttyVt *vt, int cols, int rows, int cell_width, int cel
     return finish_batch(vt) && result == GHOSTTY_SUCCESS;
 }
 
+bool vt_scroll_viewport(GhosttyVt *vt, int32_t delta_rows) {
+    if (!vt) return false;
+    GhosttyTerminalScrollViewport behavior = {
+        .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA,
+        .value = { .delta = (intptr_t)delta_rows },
+    };
+    return ghostty_terminal_scroll_viewport(vt->terminal, behavior) == GHOSTTY_SUCCESS;
+}
+
 bool vt_reset(GhosttyVt *vt) {
     if (!vt) return false;
     // The pinned ghostty_terminal_reset resets the grid but not the stream
     // decoder. Build a fresh parser before releasing the old one. Both use
     // the stable owner as userdata, so queued replies survive the swap.
     GhosttySizeReportSize size = vt->size;
+    GhosttyRenderState next_state = vt->render_state;
+    GhosttyRenderStateImageIterator next_images = vt->image_iterator;
+    bool created_state = false, created_images = false;
+    if (!next_state) {
+        if (ghostty_render_state_new(&vt->allocator, &next_state) != GHOSTTY_SUCCESS)
+            return false;
+        created_state = true;
+    }
+    if (!next_images) {
+        if (ghostty_render_state_image_iterator_new(&vt->allocator, &next_images) != GHOSTTY_SUCCESS) {
+            if (created_state) ghostty_render_state_free(next_state);
+            return false;
+        }
+        created_images = true;
+    }
     GhosttyTerminal next;
-    if (ghostty_terminal_new(NULL, &next, size.columns, size.rows) != GHOSTTY_SUCCESS) return false;
     size_t pending = vt->used;
-    uint64_t image_limit = 0;
+    uint64_t image_limit = VT_KITTY_IMAGE_STORAGE_LIMIT;
+    size_t apc_limit = VT_KITTY_APC_MAX_BYTES;
+    if (ghostty_terminal_new(&vt->allocator, &next, size.columns, size.rows) != GHOSTTY_SUCCESS) {
+        if (created_images) ghostty_render_state_image_iterator_free(next_images);
+        if (created_state) ghostty_render_state_free(next_state);
+        return false;
+    }
     if (ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_USERDATA, vt) != GHOSTTY_SUCCESS ||
         ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_WRITE_PTY, capture) != GHOSTTY_SUCCESS ||
         ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_SIZE, report_size) != GHOSTTY_SUCCESS ||
         ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
                              &image_limit) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_APC_MAX_BYTES_KITTY,
+                             &apc_limit) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE,
+                             NULL) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+                             NULL) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM,
+                             NULL) != GHOSTTY_SUCCESS ||
         ghostty_terminal_resize(next, size.columns, size.rows, size.cell_width,
                                 size.cell_height) != GHOSTTY_SUCCESS || vt->overflow) {
         ghostty_terminal_free(next);
+        if (created_images) ghostty_render_state_image_iterator_free(next_images);
+        if (created_state) ghostty_render_state_free(next_state);
         vt->used = pending;
         vt->overflow = false;
         return false;
     }
     ghostty_terminal_free(vt->terminal);
     vt->terminal = next;
+    vt->render_state = next_state;
+    vt->image_iterator = next_images;
     return true;
 }
 

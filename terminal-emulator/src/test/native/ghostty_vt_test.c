@@ -1,7 +1,12 @@
 #include "ghostty_vt_bridge.h"
+#include "ghostty_vt_graphics.h"
+#include "ghostty_vt_internal.h"
+
+#include <ghostty/vt.h>
 
 #include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -242,6 +247,483 @@ static void test_invalid_dimensions(void) {
     vt_destroy(vt);
 }
 
+static void feed_bytes(GhosttyVt *vt, const void *data, size_t len) {
+    assert(vt_feed(vt, data, len));
+}
+
+static void feed_fixture(GhosttyVt *vt, const char *name) {
+    char path[1024];
+    int written = snprintf(path, sizeof(path), "%s/%s", VT_KITTY_FIXTURE_DIR, name);
+    assert(written > 0 && (size_t)written < sizeof(path));
+    FILE *file = fopen(path, "rb");
+    assert(file != NULL);
+    uint8_t data[8192];
+    size_t len = fread(data, 1, sizeof(data), file);
+    assert(!ferror(file) && len > 0 && len < sizeof(data));
+    fclose(file);
+    feed_bytes(vt, data, len);
+}
+
+static void test_kitty_direct_and_fetch(void) {
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    feed_fixture(vt, "kitty_rgb_2x2.apc");
+
+    VtGraphicsFrame frame;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1);
+    assert(frame.placements_generation != 0 && frame.storage_generation != 0);
+    assert(frame.next_animation_ms == -1);
+
+    VtImagePlacement *p = &frame.placements[0];
+    assert(p->protocol == GHOSTTY_IMAGE_PROTOCOL_KITTY);
+    assert(p->image_id == 1 && p->kitty_placement_id == 7);
+    assert(p->kitty_kind == GHOSTTY_RENDER_STATE_KITTY_PLACEMENT_KIND_FIXED);
+    assert(p->layer == GHOSTTY_IMAGE_LAYER_ABOVE_TEXT && p->z == 5);
+    assert(p->grid_cols == 2 && p->grid_rows == 1);
+    assert(p->pixel_width == 16 && p->pixel_height == 16);
+    assert(p->source_x == 0 && p->source_y == 0 && p->source_width == 2 && p->source_height == 2);
+    uint64_t generation = p->image_generation;
+    assert(generation != 0);
+
+    const uint8_t expected_rgb[] = {255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255};
+    VtImagePixels pixels;
+    assert(vt_graphics_fetch_image(vt, 1, generation, 0, &pixels));
+    assert(pixels.width == 2 && pixels.height == 2 && pixels.length == sizeof(expected_rgb));
+    assert(pixels.format == GHOSTTY_KITTY_IMAGE_FORMAT_RGB);
+    assert(pixels.generation == generation);
+    assert(memcmp(pixels.pixels, expected_rgb, sizeof(expected_rgb)) == 0);
+    vt_graphics_pixels_free(&pixels);
+    assert(vt_graphics_fetch_image(vt, 1, generation, sizeof(expected_rgb), &pixels));
+    vt_graphics_pixels_free(&pixels);
+    assert(!vt_graphics_fetch_image(vt, 1, generation + 1, 0, &pixels));
+    assert(!vt_graphics_fetch_image(vt, 1, generation, sizeof(expected_rgb) - 1, &pixels));
+    assert(!vt_graphics_fetch_image(vt, 2, generation, 0, &pixels));
+
+    uint64_t placements_generation = frame.placements_generation;
+    vt_graphics_frame_free(&frame);
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements_generation == placements_generation);
+    vt_graphics_frame_free(&frame);
+
+    feed(vt, "\033_Ga=d,d=I,i=1,q=2\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 0 && frame.placements_generation != placements_generation);
+    vt_graphics_frame_free(&frame);
+    assert(!vt_graphics_fetch_image(vt, 1, generation, 0, &pixels));
+
+    // Replacement under the same ID changes the generation.
+    feed(vt, "\033_Ga=T,f=32,i=4,s=1,v=1,q=2;/wAA/w==\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 4);
+    uint64_t replacement_generation = frame.placements[0].image_generation;
+    assert(vt_graphics_fetch_image(vt, 4, replacement_generation, 0, &pixels));
+    assert(pixels.format == GHOSTTY_KITTY_IMAGE_FORMAT_RGBA && pixels.length == 4);
+    assert(memcmp(pixels.pixels, (uint8_t[]){255, 0, 0, 255}, 4) == 0);
+    vt_graphics_pixels_free(&pixels);
+    vt_graphics_frame_free(&frame);
+
+    feed(vt, "\033_Ga=T,f=32,i=4,s=1,v=1,q=2;AAD//w==\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1);
+    uint64_t replaced = frame.placements[0].image_generation;
+    assert(replaced != replacement_generation);
+    assert(vt_graphics_fetch_image(vt, 4, replaced, 0, &pixels));
+    assert(memcmp(pixels.pixels, (uint8_t[]){0, 0, 255, 255}, 4) == 0);
+    vt_graphics_pixels_free(&pixels);
+    vt_graphics_frame_free(&frame);
+
+    feed(vt, "\033_Ga=d,d=A,q=2\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 0);
+    vt_graphics_frame_free(&frame);
+    assert(!vt_graphics_fetch_image(vt, 4, replaced, 0, &pixels));
+    vt_destroy(vt);
+}
+
+static void test_kitty_storage_formats_and_caps(void) {
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    feed_fixture(vt, "kitty_rgb_2x2_zlib.apc");
+    VtGraphicsFrame frame;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 2);
+    VtImagePixels pixels;
+    assert(vt_graphics_fetch_image(vt, 2, frame.placements[0].image_generation, 0, &pixels));
+    const uint8_t expected_rgb[] = {255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255};
+    assert(pixels.length == sizeof(expected_rgb));
+    assert(memcmp(pixels.pixels, expected_rgb, sizeof(expected_rgb)) == 0);
+    vt_graphics_pixels_free(&pixels);
+    vt_graphics_frame_free(&frame);
+
+    // Chunked direct RGBA.
+    feed(vt, "\033_Ga=T,f=32,i=4,s=1,v=1,m=1,q=2;/wAA\033\\");
+    feed(vt, "\033_Gm=0,i=4,q=2;/w==\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 2);
+    size_t found = 0;
+    for (size_t i = 0; i < frame.placement_count; i++) {
+        if (frame.placements[i].image_id != 4) continue;
+        found++;
+        assert(vt_graphics_fetch_image(vt, 4, frame.placements[i].image_generation, 0, &pixels));
+        assert(pixels.format == GHOSTTY_KITTY_IMAGE_FORMAT_RGBA && pixels.length == 4);
+        assert(memcmp(pixels.pixels, (uint8_t[]){255, 0, 0, 255}, 4) == 0);
+        vt_graphics_pixels_free(&pixels);
+    }
+    assert(found == 1);
+    vt_graphics_frame_free(&frame);
+
+    // PNG is disabled by default: the image is rejected with an error reply.
+    feed_fixture(vt, "kitty_png_1x1.apc");
+    assert(vt_reply_count(vt) > 0);
+    uint8_t reply[VT_REPLY_LIMIT];
+    size_t reply_len = vt_drain(vt, reply);
+    assert(reply_len >= 4 && reply[0] == 0x1b && reply[1] == '_' && reply[2] == 'G');
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 2);
+    for (size_t i = 0; i < frame.placement_count; i++)
+        assert(frame.placements[i].image_id != 9);
+    vt_graphics_frame_free(&frame);
+
+    // A 4097 pixel wide direct image is stored but rejected by the read cap.
+    char wide[16384 + 64];
+    int prefix = snprintf(wide, sizeof(wide), "\033_Ga=T,f=24,i=10,s=4097,v=1,q=2;");
+    assert(prefix > 0);
+    memset(wide + prefix, 'A', 4097u * 4u);
+    memcpy(wide + prefix + 4097u * 4u, "\033\\", 2);
+    size_t wide_len = (size_t)prefix + 4097u * 4u + 2;
+    feed_bytes(vt, wide, wide_len);
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    bool saw_wide = false;
+    for (size_t i = 0; i < frame.placement_count; i++) {
+        if (frame.placements[i].image_id != 10) continue;
+        saw_wide = true;
+        assert(!vt_graphics_fetch_image(vt, 10, frame.placements[i].image_generation, 0, &pixels));
+    }
+    assert(saw_wide);
+    vt_graphics_frame_free(&frame);
+
+    // Oversized APC is discarded; the stored images stay intact.
+    size_t apc_len = (size_t)prefix + 70000u + 2;
+    char *huge = malloc(apc_len);
+    assert(huge != NULL);
+    memcpy(huge, wide, (size_t)prefix);
+    memset(huge + prefix, 'A', 70000u);
+    memcpy(huge + prefix + 70000u, "\033\\", 2);
+    feed_bytes(vt, huge, apc_len);
+    free(huge);
+    feed(vt, "\033_Ga=T,f=24,i=11,s=1,v=1,q=2;/wAA\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    bool saw_recovered = false;
+    for (size_t i = 0; i < frame.placement_count; i++) {
+        assert(frame.placements[i].image_id == 2 || frame.placements[i].image_id == 4 ||
+               frame.placements[i].image_id == 10 || frame.placements[i].image_id == 11);
+        if (frame.placements[i].image_id != 11) continue;
+        saw_recovered = true;
+        assert(vt_graphics_fetch_image(vt, 11, frame.placements[i].image_generation, 0, &pixels));
+        assert(pixels.length == 3);
+        vt_graphics_pixels_free(&pixels);
+    }
+    assert(saw_recovered);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+
+    // Chunked loading is capped by the per-screen storage limit. Each 45 KiB
+    // chunk is valid, but the load never completes: pending data is abandoned
+    // cleanly once it would pass the 8 MiB limit, and the parser recovers.
+    vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    size_t raw = 44 * 1024;
+    size_t b64 = ((raw + 2) / 3) * 4;
+    char *chunk = malloc(b64 + 128);
+    assert(chunk != NULL);
+    int chunk_prefix = snprintf(chunk, 128,
+                                "\033_Ga=T,f=32,i=50,s=1024,v=11,m=1,q=2;");
+    assert(chunk_prefix > 0);
+    memset(chunk + chunk_prefix, 'A', b64);
+    memcpy(chunk + chunk_prefix + b64, "\033\\", 2);
+    for (int i = 0; i < 190; i++)
+        feed_bytes(vt, chunk, (size_t)chunk_prefix + b64 + 2);
+    free(chunk);
+    assert(vt->budget.used <= VT_KITTY_ALLOC_LIMIT);
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 0);
+    vt_graphics_frame_free(&frame);
+    assert(!vt_graphics_fetch_image(vt, 50, 1, 0, &pixels));
+    feed(vt, "\033_Ga=d,d=A,q=2\033\\");
+    feed(vt, "\033_Ga=T,f=24,i=51,s=1,v=1,q=2;/wAA\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 51);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+}
+
+static void test_kitty_allocator_budget(void) {
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    assert(vt->budget.used > 0 && vt->budget.used <= VT_KITTY_ALLOC_LIMIT);
+    VtGraphicsFrame frame;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    vt_graphics_frame_free(&frame);
+    feed(vt, "\033_Ga=T,f=24,i=1,s=1,v=1,q=2;/wAA\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1);
+    uint64_t generation = frame.placements[0].image_generation;
+    vt_graphics_frame_free(&frame);
+
+    // With no budget headroom, allocations fail cleanly and the previous
+    // terminal state remains usable.
+    size_t limit = vt->budget.limit;
+    size_t used = vt->budget.used;
+    vt->budget.limit = used;
+    feed(vt, "\033_Ga=T,f=32,i=2,s=1,v=1,q=2;AAD//w==\033\\");
+    assert(vt->budget.used <= used);
+    assert(!vt_reset(vt));
+    assert(vt->budget.used <= used);
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1);
+    VtImagePixels pixels;
+    assert(vt_graphics_fetch_image(vt, 1, generation, 0, &pixels));
+    vt_graphics_pixels_free(&pixels);
+    vt_graphics_frame_free(&frame);
+
+    vt->budget.limit = limit;
+    feed(vt, "\033_Ga=T,f=32,i=2,s=1,v=1,q=2;AAD//w==\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 2);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+}
+
+static void test_kitty_media_and_queries(void) {
+    GhosttyVt *vt = vt_create_pixels(10, 4, 8, 16);
+    assert(vt != NULL);
+    feed(vt, "\033_Ga=T,f=24,i=1,s=1,v=1,q=0;/wAA\033\\");
+    expect_reply(vt, "\033_Gi=1;OK\033\\");
+    feed(vt, "\033_Ga=q,f=24,i=1,s=1,v=1,q=0;/wAA\033\\");
+    expect_reply(vt, "\033_Gi=1;OK\033\\");
+    feed(vt, "\033_Ga=T,f=24,i=2,s=1,v=1,q=1,t=f;/etc/passwd\033\\");
+    expect_reply(vt, "\033_Gi=2;EINVAL: unsupported medium\033\\");
+    feed(vt, "\033_Ga=T,f=24,i=3,s=1,v=1,q=1,t=s;/nonexistent\033\\");
+    expect_reply(vt, "\033_Gi=3;EINVAL: unsupported medium\033\\");
+    feed(vt, "\033_Ga=T,f=24,i=4,s=1,v=1,q=1,t=t;/tmp/nonexistent\033\\");
+    expect_reply(vt, "\033_Gi=4;EINVAL: unsupported medium\033\\");
+    VtGraphicsFrame frame;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 1);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+}
+
+static void test_kitty_geometry_validation(void) {
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    VtGraphicsFrame frame;
+    feed(vt, "\033_Ga=T,f=24,i=1,s=2,v=2,c=4294967295,r=4294967295,q=2;/wAAAP8AAAD/////\033\\");
+    assert(!vt_graphics_prepare(vt, 0, &frame));
+    feed(vt, "\033_Ga=d,d=I,i=1,q=2\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 0);
+    vt_graphics_frame_free(&frame);
+
+    // A saturated row count is also rejected rather than truncated.
+    feed(vt, "\033_Ga=T,f=24,i=2,s=1,v=1,c=1,r=4294967295,q=2;/wAA\033\\");
+    assert(!vt_graphics_prepare(vt, 0, &frame));
+    feed(vt, "\033_Ga=d,d=I,i=2,q=2\033\\");
+    feed(vt, "\033_Ga=T,f=24,i=3,s=1,v=1,q=2;/wAA\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 3);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+}
+
+static void test_kitty_placement_cap(void) {
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    char sequence[128];
+    VtGraphicsFrame frame;
+    for (int i = 1; i <= 2048; i++) {
+        int n = snprintf(sequence, sizeof(sequence),
+                         "\033[1;1H\033_Ga=T,f=32,i=%d,s=1,v=1,q=2;/wAA/w==\033\\", i);
+        assert(n > 0 && (size_t)n < sizeof(sequence));
+        feed_bytes(vt, sequence, (size_t)n);
+    }
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 2048);
+    vt_graphics_frame_free(&frame);
+
+    int n = snprintf(sequence, sizeof(sequence),
+                     "\033[1;1H\033_Ga=T,f=32,i=2049,s=1,v=1,q=2;/wAA/w==\033\\");
+    assert(n > 0 && (size_t)n < sizeof(sequence));
+    feed_bytes(vt, sequence, (size_t)n);
+    assert(!vt_graphics_prepare(vt, 0, &frame));
+    feed(vt, "\033_Ga=d,d=I,i=1,q=2\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 2048);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+}
+
+static void test_kitty_storage_eviction(void) {
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    feed_fixture(vt, "kitty_rgba_1200x1200_zlib.apc");
+    VtGraphicsFrame frame;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 20);
+    VtImagePlacement first = frame.placements[0];
+    vt_graphics_frame_free(&frame);
+    VtImagePixels pixels;
+    assert(vt_graphics_fetch_image(vt, 20, first.image_generation, 0, &pixels));
+    assert(pixels.width == 1200 && pixels.height == 1200);
+    assert(pixels.length == 1200u * 1200u * 4u);
+    assert(pixels.pixels[0] == 0 && pixels.pixels[pixels.length - 1] == 0);
+    vt_graphics_pixels_free(&pixels);
+
+    feed_fixture(vt, "kitty_rgba_1200x1200_zlib_2.apc");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 21);
+    VtImagePlacement second = frame.placements[0];
+    vt_graphics_frame_free(&frame);
+    assert(!vt_graphics_fetch_image(vt, 20, first.image_generation, 0, &pixels));
+    assert(vt_graphics_fetch_image(vt, 21, second.image_generation, 0, &pixels));
+    assert(pixels.length == 1200u * 1200u * 4u);
+    vt_graphics_pixels_free(&pixels);
+    vt_destroy(vt);
+}
+
+static void test_kitty_screens_scroll_resize_and_reset(void) {
+    GhosttyVt *vt = vt_create_pixels(10, 4, 8, 16);
+    assert(vt != NULL);
+    feed(vt, "\033[2;1H");
+    feed(vt, "\033_Ga=T,f=24,i=1,s=2,v=2,c=1,r=2,q=2;/wAAAP8AAAD/////\033\\");
+    VtGraphicsFrame frame;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1);
+    assert(frame.placements[0].viewport_col == 0 && frame.placements[0].viewport_row == 1);
+    uint64_t generation = frame.placements[0].image_generation;
+    vt_graphics_frame_free(&frame);
+
+    // Two scrolls move the two-row placement to viewport row -1.
+    feed(vt, "\033[4;1H\n\n");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].viewport_row == -1);
+    vt_graphics_frame_free(&frame);
+
+    // Native viewport scrolling changes placement rows without touching storage.
+    assert(vt_scroll_viewport(vt, -1));
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].viewport_row == 0);
+    assert(frame.placements[0].image_generation == generation);
+    vt_graphics_frame_free(&frame);
+
+    // Cell metric resize updates placement pixel dimensions.
+    assert(vt_resize_pixels(vt, 10, 4, 10, 20));
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1);
+    assert(frame.placements[0].pixel_width == 10 && frame.placements[0].pixel_height == 40);
+    vt_graphics_frame_free(&frame);
+
+    // Alternate screen has its own storage and does not see the primary image.
+    feed(vt, "\033[?1049h");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 0);
+    vt_graphics_frame_free(&frame);
+    VtImagePixels pixels;
+    assert(!vt_graphics_fetch_image(vt, 1, generation, 0, &pixels));
+    feed(vt, "\033_Ga=T,f=32,i=2,s=1,v=1,q=2;AP8A/w==\033\\");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 2);
+    vt_graphics_frame_free(&frame);
+    feed(vt, "\033[?1049l");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 1);
+    vt_graphics_frame_free(&frame);
+
+    // Explicit reset clears storage and cached render state.
+    assert(vt_reset(vt));
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 0);
+    vt_graphics_frame_free(&frame);
+    assert(!vt_graphics_fetch_image(vt, 1, generation, 0, &pixels));
+    vt_destroy(vt);
+}
+
+static void test_kitty_animation(void) {
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    feed(vt, "\033_Ga=T,f=32,i=3,s=1,v=1,q=2;/wAA/w==\033\\");
+    feed(vt, "\033_Ga=f,f=32,i=3,s=1,v=1,z=40,q=2;AAD//w==\033\\");
+    feed(vt, "\033_Ga=a,i=3,r=1,z=30,q=2\033\\");
+    feed(vt, "\033_Ga=a,i=3,s=3,q=2\033\\");
+
+    VtGraphicsFrame frame;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.next_animation_ms == 30);
+    uint64_t generation = frame.placements[0].image_generation;
+    vt_graphics_frame_free(&frame);
+
+    assert(vt_graphics_prepare(vt, 30, &frame));
+    assert(frame.placement_count == 1 && frame.next_animation_ms == 70);
+    assert(frame.placements[0].image_generation != generation);
+    uint64_t next_generation = frame.placements[0].image_generation;
+    vt_graphics_frame_free(&frame);
+
+    VtImagePixels pixels;
+    assert(vt_graphics_fetch_image(vt, 3, next_generation, 0, &pixels));
+    assert(pixels.length == 4);
+    assert(memcmp(pixels.pixels, (uint8_t[]){0, 0, 255, 255}, 4) == 0);
+    vt_graphics_pixels_free(&pixels);
+
+    feed(vt, "\033_Ga=a,i=3,s=1,q=2\033\\");
+    assert(vt_graphics_prepare(vt, 70, &frame));
+    assert(frame.next_animation_ms == -1);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+}
+
+static void test_kitty_placements_kinds(void) {
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    // Fixed placement p=7, then a relative placement whose parent is p=7 of image 1.
+    feed(vt, "\033_Ga=T,f=32,i=1,s=1,v=1,p=7,c=1,r=1,q=2;/wAA/w==\033\\");
+    feed(vt, "\033_Ga=t,f=32,i=2,s=1,v=1,q=2;AAD//w==\033\\");
+    feed(vt, "\033_Ga=p,i=2,p=8,P=1,Q=7,c=1,r=1,q=2\033\\");
+    feed(vt, "\033_Ga=p,i=2,p=9,P=2,Q=8,c=1,r=1,q=2\033\\");
+    VtGraphicsFrame frame;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 3);
+    bool saw_fixed = false, saw_relative = false, saw_chain = false;
+    for (size_t i = 0; i < frame.placement_count; i++) {
+        VtImagePlacement *p = &frame.placements[i];
+        if (p->image_id == 1 && p->kitty_placement_id == 7 &&
+            p->kitty_kind == GHOSTTY_RENDER_STATE_KITTY_PLACEMENT_KIND_FIXED)
+            saw_fixed = true;
+        if (p->image_id == 2 && p->kitty_placement_id == 8 &&
+            p->kitty_kind == GHOSTTY_RENDER_STATE_KITTY_PLACEMENT_KIND_RELATIVE)
+            saw_relative = true;
+        if (p->image_id == 2 && p->kitty_placement_id == 9 &&
+            p->kitty_kind == GHOSTTY_RENDER_STATE_KITTY_PLACEMENT_KIND_RELATIVE)
+            saw_chain = true;
+    }
+    assert(saw_fixed && saw_relative && saw_chain);
+    vt_graphics_frame_free(&frame);
+
+    // Virtual placement with placeholder cells in the next row.
+    feed(vt, "\033_Ga=T,U=1,f=32,i=3,s=1,v=1,c=2,r=1,q=2;AP8A/w==\033\\");
+    feed(vt, "\r\n\033[38;5;3m\xf4\x8e\xbb\xae\xcc\x85\xcc\x85\xf4\x8e\xbb\xae\xcc\x85\xcc\x8d\033[39m");
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    bool saw_virtual = false;
+    for (size_t i = 0; i < frame.placement_count; i++) {
+        VtImagePlacement *p = &frame.placements[i];
+        if (p->image_id == 3 && p->kitty_kind == GHOSTTY_RENDER_STATE_KITTY_PLACEMENT_KIND_VIRTUAL)
+            saw_virtual = true;
+    }
+    assert(saw_virtual);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+}
+
 int main(void) {
     test_invalid_dimensions();
     test_session_operations();
@@ -249,5 +731,15 @@ int main(void) {
     test_content_and_snapshot();
     test_replies_and_instances();
     test_alternate_screen();
+    test_kitty_direct_and_fetch();
+    test_kitty_storage_formats_and_caps();
+    test_kitty_allocator_budget();
+    test_kitty_media_and_queries();
+    test_kitty_geometry_validation();
+    test_kitty_placement_cap();
+    test_kitty_storage_eviction();
+    test_kitty_screens_scroll_resize_and_reset();
+    test_kitty_animation();
+    test_kitty_placements_kinds();
     return 0;
 }

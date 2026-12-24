@@ -15,6 +15,7 @@ GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height)
 void vt_destroy(GhosttyVt *vt);
 bool vt_resize(GhosttyVt *vt, int cols, int rows);
 bool vt_resize_pixels(GhosttyVt *vt, int cols, int rows, int cell_width, int cell_height);
+bool vt_scroll_viewport(GhosttyVt *vt, int32_t delta_rows);
 // Explicit reset replaces the parser, retaining geometry and pending replies.
 // On failure the previous terminal remains usable. In-stream RIS is unchanged.
 bool vt_reset(GhosttyVt *vt);

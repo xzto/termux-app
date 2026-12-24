@@ -59,7 +59,9 @@ if [[ $mode == host || $mode == all ]]; then
     host="$WORK/host"
     build_vt "$host"
     cc -std=c11 -Wall -Wextra -Werror -I"$host/include" -I"$ROOT/terminal-emulator/src/main/jni" \
+        -DVT_KITTY_FIXTURE_DIR="\"$ROOT/terminal-emulator/src/test/native/fixtures\"" \
         "$ROOT/terminal-emulator/src/main/jni/ghostty_vt_bridge.c" \
+        "$ROOT/terminal-emulator/src/main/jni/ghostty_vt_graphics.c" \
         "$ROOT/terminal-emulator/src/test/native/ghostty_vt_test.c" \
         "$host/lib/libghostty-vt.a" -lm -lpthread -ldl -o "$host/ghostty_vt_test"
     "$host/ghostty_vt_test"
@@ -99,6 +101,7 @@ if [[ $mode == android || $mode == all ]]; then
         -Wl,--exclude-libs,ALL -Wl,-z,defs -Wl,-z,max-page-size=16384 -Wl,-soname,libtermux-ghostty.so \
         -I"$WORK/$abi/include" -I"$ROOT/terminal-emulator/src/main/jni" \
         "$ROOT/terminal-emulator/src/main/jni/ghostty_vt_bridge.c" \
+        "$ROOT/terminal-emulator/src/main/jni/ghostty_vt_graphics.c" \
         "$ROOT/terminal-emulator/src/ghosttyAndroidTest/jni/ghostty_vt_jni.c" \
         "$WORK/$abi/lib/libghostty-vt.a" -lm -ldl -llog \
         -o "$WORK/jniLibs/$abi/libtermux-ghostty.so"
