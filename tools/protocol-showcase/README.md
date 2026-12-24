@@ -6,9 +6,11 @@ sequences (no ncurses, no external runtime files). Every showcase can be run
 individually from a menu and returns to the menu with all test modes cleaned up,
 or the menu can run all showcases in sequence.
 
-The program is intentionally standalone: all test images (direct RGB, direct
-RGBA and a valid RGBA PNG generated with stored-deflate zlib + CRC32 + Adler32)
-are produced in memory at runtime.
+The program is intentionally standalone: all test images are generated or
+embedded in memory (direct RGB, direct RGBA, a valid RGBA PNG built at runtime
+with stored-deflate zlib + CRC32 + Adler32, an embedded 48x48 real-cat PNG,
+and a direct RGBA real-cat fixture expanded from the same quantized palette
+map). No external runtime files or network access are used.
 
 ## Protocols covered (19 showcases)
 
@@ -17,7 +19,7 @@ are produced in memory at runtime.
 | 1 | `basic` | SGR attributes, 16/256/24-bit colors, DECSCUSR cursor shapes, DECSC/DECRC, CPR (`CSI 6 n`) and primary DA (`CSI c`) queries |
 | 2 | `osc8` | OSC 8 hyperlinks, id parameter, close sequence and plain text after close |
 | 3 | `title_palette` | OSC 0/2 title, OSC 4 palette query/set/reset (104), OSC 10/11/12 color queries |
-| 4 | `kitty_graphics` | Kitty graphics query (`a=q`), chunked transmit-only (`a=t`) direct RGB (`f=24`) and RGBA (`f=32`), embedded valid PNG (`f=100`), placement (`a=p`), selective delete (`a=d,d=i`) and delete-all (`a=d,d=a`) |
+| 4 | `kitty_graphics` | Kitty graphics query (`a=q`), chunked transmit-only (`a=t`) direct RGB (`f=24`), RGBA (`f=32`) and PNG (`f=100`) fixtures plus real cat PNG and direct RGBA cat, placement (`a=p`), selective delete (`a=d,d=i`) and delete-all (`a=d,d=a`) |
 | 5 | `kitty_keyboard` | Kitty keyboard flag query (`CSI ? u`), push flags 31 (`CSI > 31 u`), CSI u key reporting, pop (`CSI < u`) |
 | 6 | `notify` | OSC 9 text notification and OSC 777 `notify;title;body` |
 | 7 | `osc99` | Kitty OSC 99 desktop notification: single-line and chunked title/body |
@@ -106,7 +108,7 @@ pushed (`CSI < u`); cleanup tracks the push and also pops them if interrupted.
 
 Showcase 4 demonstrates selective delete (`a=d,d=i,i=101`) and delete-all
 (`a=d,d=a`), sent only when that showcase runs. If a run transmitted any of its
-image IDs (101-103), cleanup also frees exactly those IDs (`a=d,d=I,i=<id>,q=2`), so an
+image IDs (101-105), cleanup also frees exactly those IDs (`a=d,d=I,i=<id>,q=2`), so an
 interrupted graphics test leaves no image data behind without deleting unrelated
 images on ordinary exit.
 
@@ -128,6 +130,12 @@ Menu`; custom palette entries and the previous title are not preserved.
 
 - the generated 16x12 RGBA PNG (signature, IHDR, every chunk CRC32, stored
   deflate header and Adler32 checksum);
+- the embedded 48x48 real cat PNG (signature, IHDR, every chunk CRC32,
+  IEND, dimensions and bounded size);
+- the direct 48x48 RGBA cat fixture (palette map expands to varied opaque
+  pixels within bounds);
+- the cat graphics showcase emits the cat PNG/direct RGBA transmit, placement
+  and delete-all tokens;
 - base64 encode/decode roundtrip with the clipboard fixture string;
 - the cleanup sequence contains the cursor style/visibility, mode reset, and
   clear-screen + home-cursor tokens;
@@ -177,6 +185,15 @@ implementations and test programs:
   <https://gitlab.freedesktop.org/terminal-wg/specifications>. License: CC0
   1.0 unless overridden in individual files. Reference only.
 
+**Cat test photo:** the 48x48 cat PNG and direct RGBA fixture in
+`src/cat_images.h` are derived from Pexels photo 2071882 by Wojciech Kumpicki,
+<https://www.pexels.com/photo/2071882/>, used under the Pexels License
+(<https://www.pexels.com/license/>). The image was cropped to the cat's face
+at `(250,250)-(1750,1750)`, resized to 48x48 and quantized to 60 colors; no
+other third-party images were copied. `scripts/gen_cat_images.py`
+(standard-library Python only) holds the quantized pixel map and regenerates
+the embedded header.
+
 Any original code in this directory is provided under the repository's GPLv3-only
 license (see the top-level `LICENSE.md`).
 
@@ -188,8 +205,9 @@ license (see the top-level `LICENSE.md`).
 - Support and exact behavior for kitty graphics, OSC 99, color scheme 2031,
   in-band resize 2048, progress, notifications and clipboard depend on the
   terminal emulator and its permission policy.
-- `--self-test` validates the PNG container/stream and generated protocol
-  tokens, not pixel-level rendering or terminal-side interpretation.
+- `--self-test` validates the PNG containers (embedded cat PNG structurally),
+  direct RGBA fixture and generated protocol tokens, not pixel-level rendering
+  or terminal-side interpretation.
 - The menu assumes a terminal at least 24 rows tall to display all rows plus
   the footer without scrolling; rows, help and footer text are clipped inside
   the terminal width on narrower windows, leaving the final column unused.

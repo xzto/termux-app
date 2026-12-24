@@ -5,6 +5,7 @@ CPPFLAGS += -D_POSIX_C_SOURCE=200809L
 LDFLAGS ?=
 BIN = protocol-showcase
 SRC = src/protocol_showcase.c
+CAT_HDR = src/cat_images.h
 
 ANDROID_NDK ?= $(or $(ANDROID_NDK_HOME),$(ANDROID_HOME)/ndk/29.0.14206865,$(HOME)/opt/android-build/android-sdk/ndk/29.0.14206865)
 NDK_BIN = $(ANDROID_NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin
@@ -14,7 +15,7 @@ ANDROID_API ?= 24
 
 all: $(BIN)
 
-$(BIN): $(SRC)
+$(BIN): $(SRC) $(CAT_HDR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -o $@ $(SRC) $(LDFLAGS)
 
 test: $(BIN)

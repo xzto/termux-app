@@ -19,6 +19,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "cat_images.h"
+
 #define ESC "\033"
 #define CSI ESC "["
 #define OSC ESC "]"
@@ -30,7 +32,7 @@ static int g_interactive = 0;
 static int g_have_termios = 0;
 static struct termios g_orig_termios;
 static volatile sig_atomic_t g_stop = 0;
-static unsigned g_graphics_ids; /* bits 0..2: image ids 101..103 uploaded by this run */
+static unsigned g_graphics_ids; /* bits 0..4: image ids 101..105 uploaded by this run */
 static int g_kitty_flags_pushed = 0;
 static int g_final_cleanup_done = 0;
 
@@ -230,7 +232,7 @@ static void cleanup_sequences(void)
 
     g_graphics_ids = 0;
     kitty_pop_flags();
-    for (id = 0; id < 3; id++) {
+    for (id = 0; id < 5; id++) {
         if (mask & (1u << id))
             emitf(ESC "_Ga=d,d=I,i=%d,q=2" ST, 101 + id);
     }
@@ -568,6 +570,84 @@ static int validate_png(const uint8_t *d, size_t n, int *w_out, int *h_out)
     return 1;
 }
 
+/* Structural validation for compressed embedded PNG fixtures. */
+static int validate_png_container(const uint8_t *d, size_t n, int *w_out, int *h_out)
+{
+    static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    size_t pos = 8;
+    int saw_ihdr = 0, saw_idat = 0, saw_iend = 0, w = 0, h = 0;
+
+    if (n < 8 || memcmp(d, sig, 8) != 0)
+        return 0;
+    while (pos + 12 <= n) {
+        uint32_t len = get_be32(d + pos);
+        uint32_t want;
+        const uint8_t *data;
+        if ((size_t)len > n - pos - 12)
+            return 0;
+        data = d + pos + 8;
+        want = crc32_update(0xFFFFFFFFu, d + pos + 4, 4 + len) ^ 0xFFFFFFFFu;
+        if (want != get_be32(d + pos + 8 + len))
+            return 0;
+        if (memcmp(d + pos + 4, "IHDR", 4) == 0) {
+            if (len != 13 || saw_ihdr)
+                return 0;
+            w = (int)get_be32(data);
+            h = (int)get_be32(data + 4);
+            if (w <= 0 || h <= 0 || data[8] != 8 || data[9] != 6 ||
+                data[10] != 0 || data[11] != 0 || data[12] != 0)
+                return 0;
+            saw_ihdr = 1;
+        } else if (memcmp(d + pos + 4, "IDAT", 4) == 0) {
+            saw_idat = 1;
+        } else if (memcmp(d + pos + 4, "IEND", 4) == 0) {
+            if (len != 0)
+                return 0;
+            saw_iend = 1;
+            pos += 12;
+            break;
+        }
+        pos += 12 + len;
+    }
+    if (!saw_ihdr || !saw_idat || !saw_iend || pos != n)
+        return 0;
+    if (w_out)
+        *w_out = w;
+    if (h_out)
+        *h_out = h;
+    return 1;
+}
+
+/* Expand the embedded real-cat map into direct RGBA bytes. */
+static int build_direct_cat(uint8_t *out, size_t cap, int *w_out, int *h_out)
+{
+    enum { W = CAT_DIRECT_WIDTH, H = CAT_DIRECT_HEIGHT };
+    int x, y;
+
+    if (cap < (size_t)W * H * 4)
+        return 0;
+    for (y = 0; y < H; y++) {
+        const char *row = CAT_DIRECT_MAP[y];
+        if (!row || strlen(row) != W)
+            return 0;
+        for (x = 0; x < W; x++) {
+            const char *p = strchr(CAT_DIRECT_PALETTE_CHARS, row[x]);
+            uint32_t v;
+            size_t i = ((size_t)y * W + (size_t)x) * 4;
+            if (!p)
+                return 0;
+            v = CAT_DIRECT_PALETTE_RGBA[(size_t)(p - CAT_DIRECT_PALETTE_CHARS)];
+            out[i] = (uint8_t)(v >> 24);
+            out[i + 1] = (uint8_t)(v >> 16);
+            out[i + 2] = (uint8_t)(v >> 8);
+            out[i + 3] = (uint8_t)v;
+        }
+    }
+    *w_out = W;
+    *h_out = H;
+    return 1;
+}
+
 static char *b64_alloc(const uint8_t *data, size_t len)
 {
     size_t cap = 4 * ((len + 2) / 3) + 1;
@@ -730,9 +810,12 @@ static void show_graphics(void)
     uint8_t rgb[W * H * 3];
     uint8_t rgba[W * H * 4];
     uint8_t png[4096];
+    uint8_t cat_rgba[CAT_DIRECT_WIDTH * CAT_DIRECT_HEIGHT * 4];
     size_t png_len = 0;
-    int png_w = 0, png_h = 0;
+    int png_w = 0, png_h = 0, cat_w = 0, cat_h = 0;
     int x, y;
+    int have_cat = build_direct_cat(cat_rgba, sizeof cat_rgba, &cat_w, &cat_h) &&
+                   cat_w == CAT_DIRECT_WIDTH && cat_h == CAT_DIRECT_HEIGHT;
 
     for (y = 0; y < H; y++) {
         for (x = 0; x < W; x++) {
@@ -748,11 +831,11 @@ static void show_graphics(void)
         }
     }
 
-    showcase_begin("04 Kitty graphics: RGB/RGBA/PNG, chunked, placement, query, delete",
-                   "query reply, three images, selective delete then delete-all");
+    showcase_begin("04 Kitty graphics: RGB/RGBA/PNG/cats, chunked, placement, query, delete",
+                   "reply, 5 images (2 cats), selective + delete-all");
 
-    emit("1) Query terminal support (a=q, i=105):\r\n");
-    emit(ESC "_Gi=105,s=1,v=1,a=q,t=d,f=24;AAAA" ST);
+    emit("1) Query terminal support (a=q, i=106):\r\n");
+    emit(ESC "_Gi=106,s=1,v=1,a=q,t=d,f=24;AAAA" ST);
     if (g_interactive) {
         unsigned char buf[512];
         size_t n = collect_input(buf, sizeof buf, 500, 120);
@@ -765,32 +848,46 @@ static void show_graphics(void)
     if (g_stop)
         return;
 
-    emit("2) Transmitting direct RGB (chunked), direct RGBA (chunked), and embedded generated PNG...\r\n");
+    emit("2) Transmitting RGB, RGBA, generated PNG, cat PNG and direct RGBA cat (chunked)...\r\n");
     g_graphics_ids |= 1u;
     kitty_send("a=t,f=24,s=16,v=12,i=101,q=2", rgb, sizeof rgb, 192);
-    emit(ESC "[5;3H");
+    emit(ESC "[10;3H");
     emit(ESC "_Ga=p,i=101,p=1,c=8,r=4,q=2" ST);
 
     g_graphics_ids |= 2u;
     kitty_send("a=t,f=32,s=16,v=12,i=102,q=2", rgba, sizeof rgba, 192);
-    emit(ESC "[5;14H");
+    emit(ESC "[10;14H");
     emit(ESC "_Ga=p,i=102,p=1,c=8,r=4,q=2" ST);
 
     if (build_png(png, sizeof png, &png_len, &png_w, &png_h)) {
         g_graphics_ids |= 4u;
         kitty_send("a=t,f=100,i=103,q=2", png, png_len, 192);
-        emit(ESC "[5;25H");
+        emit(ESC "[10;25H");
         emit(ESC "_Ga=p,i=103,p=1,c=8,r=4,q=2" ST);
     }
-    emit(ESC "[10;3Hdirect RGB chunks   ");
-    emit(ESC "[10;14HDirect RGBA (alpha) ");
-    emit(ESC "[10;25HEmbedded PNG 16x12");
-    emit(ESC "[12;1H");
-    wait_key("PASS if three images are visible: RGB gradient, alpha checker, generated PNG.\r\nPress any key to delete image 101 only...");
+
+    g_graphics_ids |= 8u;
+    kitty_send("a=t,f=100,i=104,q=2", CAT_PNG_BYTES, sizeof CAT_PNG_BYTES, 192);
+    emit(ESC "[10;35H");
+    emit(ESC "_Ga=p,i=104,p=1,c=12,r=6,q=2" ST);
+
+    if (have_cat) {
+        g_graphics_ids |= 16u;
+        kitty_send("a=t,f=32,s=48,v=48,i=105,q=2", cat_rgba, sizeof cat_rgba, 192);
+        emit(ESC "[10;48H");
+        emit(ESC "_Ga=p,i=105,p=1,c=12,r=6,q=2" ST);
+    }
+    emit(ESC "[17;3HRGB 101");
+    emit(ESC "[17;14HRGBA 102");
+    emit(ESC "[17;25HPNG 103");
+    emit(ESC "[17;35HCat PNG 104");
+    emit(ESC "[17;48HCat RGBA 105");
+    emit(ESC "[19;1H");
+    wait_key("PASS if five images are visible: RGB gradient, alpha checker, generated PNG, cat PNG and direct RGBA cat.\r\nPress any key to delete image 101 only...");
     if (g_stop)
         return;
     emit(ESC "_Ga=d,d=i,i=101,q=2" ST);
-    wait_key("PASS if RGB image vanished and RGBA/PNG remain. Press any key to delete all...");
+    wait_key("PASS if RGB image vanished and RGBA/PNG/cat images remain. Press any key to delete all...");
     if (g_stop)
         return;
     emit(ESC "_Ga=d,d=a,q=2" ST);
@@ -1328,7 +1425,7 @@ static const Showcase SHOWCASES[] = {
     {"basic", "Basic colors, attributes, cursor, CPR/DA", ESC "[48;2;", show_basic},
     {"osc8", "OSC 8 hyperlinks", OSC "8;;https://", show_osc8},
     {"title_palette", "Title/palette/color OSCs", OSC "4;1;rgb:ff/00/00", show_title_palette},
-    {"kitty_graphics", "Kitty graphics RGB/RGBA/PNG", ESC "_Ga=t,f=24", show_graphics},
+    {"kitty_graphics", "Kitty graphics RGB/RGBA/PNG/cats", ESC "_Ga=t,f=24", show_graphics},
     {"kitty_keyboard", "Kitty keyboard query/CSI u", CSI ">31u", show_keyboard},
     {"notify", "Notifications OSC 9/777", OSC "777;notify;", show_notify},
     {"osc99", "OSC 99 desktop notifications", OSC "99;i=showcase1:d=0;", show_osc99},
@@ -1659,6 +1756,56 @@ static int self_test(void)
     }
 
     {
+        int cw = 0, ch = 0;
+        if (!validate_png_container(CAT_PNG_BYTES, sizeof CAT_PNG_BYTES, &cw, &ch)) {
+            printf("FAIL cat png: invalid embedded PNG container\n");
+            failures++;
+        } else if (cw != CAT_PNG_WIDTH || ch != CAT_PNG_HEIGHT ||
+                   cw > 64 || ch > 64 || sizeof CAT_PNG_BYTES > 4096) {
+            printf("FAIL cat png: unexpected size (%dx%d, %zu bytes)\n",
+                   cw, ch, sizeof CAT_PNG_BYTES);
+            failures++;
+        } else {
+            printf("PASS cat png: valid 48x48 RGBA PNG, %zu bytes, chunk CRC ok\n",
+                   sizeof CAT_PNG_BYTES);
+        }
+    }
+
+    {
+        uint8_t cat_rgba[CAT_DIRECT_WIDTH * CAT_DIRECT_HEIGHT * 4];
+        int cw = 0, ch = 0;
+        int ok = build_direct_cat(cat_rgba, sizeof cat_rgba, &cw, &ch);
+        int transparent = 0, opaque = 0;
+        uint32_t first = 0;
+        int varied = 0;
+
+        if (ok) {
+            for (i = 0; i < sizeof cat_rgba; i += 4) {
+                uint32_t px = ((uint32_t)cat_rgba[i] << 24) |
+                              ((uint32_t)cat_rgba[i + 1] << 16) |
+                              ((uint32_t)cat_rgba[i + 2] << 8) |
+                              (uint32_t)cat_rgba[i + 3];
+                if (cat_rgba[i + 3] == 0)
+                    transparent = 1;
+                if (cat_rgba[i + 3] == 255)
+                    opaque = 1;
+                if (i == 0)
+                    first = px;
+                else if (px != first)
+                    varied = 1;
+            }
+        }
+        if (!ok || cw != CAT_DIRECT_WIDTH || ch != CAT_DIRECT_HEIGHT ||
+            cw > 64 || ch > 64 || transparent || !opaque || !varied) {
+            printf("FAIL cat rgba: build_direct_cat failed or empty fixture\n");
+            failures++;
+        } else {
+            printf("PASS cat rgba: valid 48x48 direct RGBA, %zu bytes, photo map ok\n",
+                   sizeof cat_rgba);
+        }
+    }
+
+    {
         static const char known[] = "showcase-clipboard";
         char enc[64];
         uint8_t dec[64];
@@ -1718,6 +1865,31 @@ static int self_test(void)
             failures++;
         } else {
             printf("PASS menu: 19 rows fit 65 columns (max selected %zu)\n", max_row);
+        }
+    }
+
+    {
+        static const char *tokens[] = {
+            ESC "_Ga=t,f=100,i=104", ESC "_Ga=p,i=104,p=1,c=12,r=6",
+            ESC "_Ga=t,f=32,s=48,v=48,i=105", ESC "_Ga=p,i=105,p=1,c=12,r=6",
+            ESC "_Ga=d,d=a,q=2"
+        };
+        size_t len = 0, j;
+        char *buf = render_showcase(3, &len);
+        int ok = buf != NULL;
+
+        if (ok) {
+            for (j = 0; j < sizeof tokens / sizeof tokens[0]; j++) {
+                if (!buf_contains((const unsigned char *)buf, len, tokens[j]))
+                    ok = 0;
+            }
+        }
+        free(buf);
+        if (!ok) {
+            printf("FAIL cat graphics: missing cat transmit/place/delete tokens\n");
+            failures++;
+        } else {
+            printf("PASS cat graphics: cat PNG + direct RGBA transmit/place/delete tokens present\n");
         }
     }
 
