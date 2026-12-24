@@ -374,6 +374,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         super.onWindowFocusChanged(hasFocus);
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onWindowFocusChanged(hasFocus);
+        if (mTermuxTerminalSessionActivityClient != null)
+            mTermuxTerminalSessionActivityClient.onWindowFocusChanged(hasFocus);
     }
 
     @Override

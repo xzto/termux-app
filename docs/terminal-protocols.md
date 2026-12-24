@@ -19,9 +19,9 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 | OSC 5522 Kitty clipboard + mode 5522 paste | Planned | Clipboard by MIME and paste events. |
 | OSC 1337 `Copy` + non-`c` OSC 52 selections | Planned | Extension beyond the default clipboard selection. |
 | Paste safety, native paste API, mode 2004 | Planned | Native paste flow and bracketed paste. |
-| Focus reporting (1004) | Planned | Not yet wired. |
+| Focus reporting (1004) | Supported | CSI I/O emitted only for the active/current running session while mode 1004 is enabled; window focus loss/background clears state, and Java/default sessions no-op. |
 | Synchronized output (2026) | Supported | `CSI ? 2026 h/l` coalesces redraws; 500 ms max hold; reset, RIS, exit and background wake. Java/default sessions ignore it. |
-| Color scheme (2031 / CSI ? 996) | Planned | Includes Termux palette/color query push. |
+| Color scheme (2031 / CSI ? 996) | Supported | App dark/light scheme and Termux palette/fg/bg/cursor pushed to Ghostty; CSI ? 996 queries and unsolicited mode 2031 reports use bounded FIFO replies, and OSC 4/10/11/12 queries match the Termux theme. |
 | Resize window (2048) | Planned (opt-in) | Requires opt-in. |
 | OSC 133 semantic prompt marks | Planned | Prompt boundary integration. |
 | OSC 7501 program status | Planned | Program status reporting. |

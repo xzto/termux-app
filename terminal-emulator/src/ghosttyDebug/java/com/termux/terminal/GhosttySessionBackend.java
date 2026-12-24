@@ -238,6 +238,36 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     }
 
     @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
+
+    @Override public synchronized void setColorScheme(boolean dark) {
+        if (completed || closed) return;
+        vt.setColorScheme(true, dark);
+    }
+
+    @Override public synchronized void setColors(int[] colors) {
+        if (completed || closed) return;
+        if (colors == null || colors.length != TextStyle.NUM_INDEXED_COLORS)
+            throw new IllegalArgumentException("colors must have " + TextStyle.NUM_INDEXED_COLORS + " entries");
+        int[] palette = new int[GhosttyVt.PALETTE_SIZE];
+        System.arraycopy(colors, 0, palette, 0, palette.length);
+        mutate(() -> {
+            vt.setPalette(palette);
+            vt.setColor(GhosttyVt.COLOR_FOREGROUND, colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            vt.setColor(GhosttyVt.COLOR_BACKGROUND, colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            vt.setColor(GhosttyVt.COLOR_CURSOR, colors[TextStyle.COLOR_INDEX_CURSOR]);
+        });
+    }
+
+    @Override public synchronized byte[] encodeColorScheme() {
+        if (completed || closed) return null;
+        return vt.encodeColorScheme();
+    }
+
+    @Override public synchronized byte[] encodeFocus(boolean gained) {
+        if (completed || closed) return null;
+        return vt.encodeFocus(gained);
+    }
+
     @Override public String getTitle() { return title; }
     @Override public TerminalProgress getProgress() { return progress; }
     @Override public boolean isRenderHeld() { return renderHeld && !completed && !closed; }

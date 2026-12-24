@@ -65,6 +65,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     }
 
     private final List<PendingClipboardPrompt> mClipboardPrompts = new ArrayList<>();
+    private boolean mWindowFocused;
 
     private static final String LOG_TAG = "TermuxTerminalSessionActivityClient";
 
@@ -90,6 +91,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (mActivity.getTermuxService() != null) {
             mActivity.getTermuxService().refreshTerminalNotificationPolicy();
             mActivity.getTermuxService().refreshTerminalClipboardPolicy();
+            mActivity.getTermuxService().refreshTerminalColorScheme();
             setCurrentSession(getCurrentStoredSessionOrLast());
             termuxSessionListNotifyUpdated();
         }
@@ -124,6 +126,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         // Store current session in shared preferences so that it can be restored later in
         // {@link #onStart} if needed.
         setCurrentStoredSession();
+        mWindowFocused = false;
+        syncCurrentSessionFocus();
 
         // Release mBellSoundPool resources, specially to prevent exceptions like the following to be thrown
         // java.util.concurrent.TimeoutException: android.media.SoundPool.finalize() timed out after 10 seconds
@@ -140,6 +144,17 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     public void onReloadActivityStyling() {
         // Set terminal fonts and colors
         checkForFontAndColors();
+    }
+
+    public void onWindowFocusChanged(boolean hasFocus) {
+        mWindowFocused = hasFocus;
+        syncCurrentSessionFocus();
+    }
+
+    private void syncCurrentSessionFocus() {
+        TerminalSession session = mActivity.getCurrentSession();
+        if (session != null)
+            session.setWindowFocused(mWindowFocused && mActivity.isVisible());
     }
 
 
@@ -367,7 +382,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     @Override
     public boolean isSessionFocused(@NonNull TerminalSession session) {
-        return isSessionVisible(session) && mActivity.hasWindowFocus();
+        return isSessionVisible(session) && mWindowFocused;
     }
 
     @Override
@@ -474,10 +489,14 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     public void setCurrentSession(TerminalSession session) {
         if (session == null) return;
 
+        TerminalSession previous = mActivity.getCurrentSession();
         if (mActivity.getTerminalView().attachSession(session)) {
             // notify about switched session if not already displaying the session
             notifyOfSessionChange();
         }
+        if (previous != null && previous != session)
+            previous.setWindowFocused(false);
+        syncCurrentSessionFocus();
 
         // We call the following even when the session is already being displayed since config may
         // be stale, like current session not selected or scrolled to.
@@ -642,6 +661,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         TermuxService service = mActivity.getTermuxService();
         if (service == null || session == null) return;
 
+        session.setWindowFocused(false);
         int index = service.removeTermuxSession(session);
 
         int size = service.getTermuxSessionsSize();
@@ -717,6 +737,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             if (colors != null) {
                 colors.reset();
             }
+            TermuxService service = mActivity.getTermuxService();
+            if (service != null) service.refreshTerminalColorScheme();
             updateBackgroundColor();
 
             final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;

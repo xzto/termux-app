@@ -42,6 +42,8 @@ import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
 import com.termux.shared.logger.Logger;
+import com.termux.shared.theme.NightMode;
+import com.termux.shared.theme.ThemeUtils;
 import com.termux.shared.notification.NotificationUtils;
 import com.termux.shared.android.PermissionUtils;
 import com.termux.shared.data.DataUtils;
@@ -49,6 +51,7 @@ import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.shared.shell.command.ExecutionCommand.Runner;
 import com.termux.shared.shell.command.ExecutionCommand.ShellCreateMode;
 import com.termux.terminal.SessionBackendFactory;
+import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
@@ -648,6 +651,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         mShellManager.mTermuxSessions.add(newTermuxSession);
         applyTerminalNotificationPolicy(newTermuxSession.getTerminalSession());
         applyTerminalClipboardPolicy(newTermuxSession.getTerminalSession());
+        applyTerminalColorScheme(newTermuxSession.getTerminalSession());
 
         // Remove the execution command from the pending plugin execution commands list since it has
         // now been processed
@@ -833,6 +837,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             mShellManager.mTermuxSessions.get(i).getTerminalSession().updateTerminalSessionClient(mTermuxTerminalSessionActivityClient);
         refreshTerminalNotificationPolicy();
         refreshTerminalClipboardPolicy();
+        refreshTerminalColorScheme();
     }
 
     /** Apply the current opt-in terminal notification setting to every live session. */
@@ -845,6 +850,18 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     public synchronized void refreshTerminalClipboardPolicy() {
         for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
             applyTerminalClipboardPolicy(mShellManager.mTermuxSessions.get(i).getTerminalSession());
+    }
+
+    /** Push the current app dark/light scheme and Termux palette to every live session. */
+    public synchronized void refreshTerminalColorScheme() {
+        for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
+            applyTerminalColorScheme(mShellManager.mTermuxSessions.get(i).getTerminalSession());
+    }
+
+    private void applyTerminalColorScheme(TerminalSession session) {
+        if (session == null) return;
+        session.setTerminalColors(TerminalColors.COLOR_SCHEME.mDefaultColors);
+        session.setColorScheme(ThemeUtils.shouldEnableDarkTheme(this, NightMode.getAppNightMode().getName()));
     }
 
     private void applyTerminalNotificationPolicy(TerminalSession session) {
@@ -865,6 +882,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     public synchronized void unsetTermuxTerminalSessionClient() {
         for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++) {
             TerminalSession session = mShellManager.mTermuxSessions.get(i).getTerminalSession();
+            session.setWindowFocused(false);
             session.cancelPendingClipboardRequests();
             session.updateTerminalSessionClient(mTermuxTerminalSessionServiceClient);
         }

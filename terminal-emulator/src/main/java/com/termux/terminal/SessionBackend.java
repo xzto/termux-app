@@ -91,6 +91,18 @@ interface SessionBackend extends AutoCloseable {
     /** True once after a reset event that clears queued or partial OSC 52 state. */
     default boolean takeClipboardReset() { return false; }
 
+    /** Updates the host dark/light color scheme; the default Java backend does nothing. */
+    default void setColorScheme(boolean dark) { }
+
+    /** Pushes 256 palette colors followed by foreground, background and cursor; default no-op. */
+    default void setColors(int[] colors) { }
+
+    /** Encodes CSI ? 997;1/2 n when mode 2031 is enabled and a scheme is set, else null. */
+    default byte[] encodeColorScheme() { return null; }
+
+    /** Encodes CSI I/O when focus reporting (mode 1004) is enabled, else null. */
+    default byte[] encodeFocus(boolean gained) { return null; }
+
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 

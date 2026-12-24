@@ -14,6 +14,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -65,6 +66,11 @@ public final class TerminalSession extends TerminalOutput {
     private final TerminalProtocolPolicy mProtocolPolicy = new TerminalProtocolPolicy();
     private final Thread mMainThread = Thread.currentThread();
     private boolean mNotificationPosted;
+    private boolean mWindowFocused;
+    private boolean mColorSchemeKnown;
+    private boolean mDarkColorScheme;
+    private boolean mTerminalColorsKnown;
+    private final int[] mTerminalColors = new int[TextStyle.NUM_INDEXED_COLORS];
 
     /**
      * A queue written to from a separate thread when the process outputs, and read by main thread to process by
@@ -200,6 +206,13 @@ public final class TerminalSession extends TerminalOutput {
             mEmulator = backend.getEmulator();
         } else {
             mLastTitle = null;
+            clearFocusState();
+            try {
+                applyInitialColorConfig(backend);
+            } catch (RuntimeException | Error failure) {
+                closeBackendOnStartupFailure(failure);
+                throw failure;
+            }
         }
 
         int[] processId = new int[1];
@@ -526,7 +539,9 @@ public final class TerminalSession extends TerminalOutput {
             if (mLegacyJava) {
                 mBackend.reset();
             } else {
+                // Host focus state survives a terminal reset so a later focus loss still reports.
                 mutateBackend(() -> mBackend.reset());
+                reapplyColorConfig();
             }
         } finally {
             clearRenderHeld();
@@ -535,6 +550,73 @@ public final class TerminalSession extends TerminalOutput {
             cancelPendingClipboardRequests();
         }
         notifyScreenUpdate();
+    }
+
+    /**
+     * Update window focus for this session. Focus reporting (mode 1004) is emitted only
+     * for the host's current running session; the default Java backend ignores it.
+     */
+    public void setWindowFocused(boolean focused) {
+        if (mWindowFocused == focused) return;
+        mWindowFocused = focused;
+        if (mLegacyJava || mBackend == null || mBackendClosed || mProcessExitHandled || mShellPid <= 0)
+            return;
+        // Backend encodes nothing when mode 1004 is off, so focus-out never needs a prior focus-in.
+        byte[] encoded = mBackend.encodeFocus(focused);
+        if (encoded != null && encoded.length > 0) sendProtocolReply(encoded, "focus");
+    }
+
+    /** Set the app dark/light color scheme and report mode 2031 changes to the running shell. */
+    public void setColorScheme(boolean dark) {
+        boolean changed = !mColorSchemeKnown || mDarkColorScheme != dark;
+        mColorSchemeKnown = true;
+        mDarkColorScheme = dark;
+        if (!changed || mLegacyJava || mBackend == null || mBackendClosed || mProcessExitHandled)
+            return;
+        mutateBackend(() -> mBackend.setColorScheme(dark));
+        byte[] encoded = mBackend.encodeColorScheme();
+        if (encoded != null && encoded.length > 0) sendProtocolReply(encoded, "color scheme");
+    }
+
+    /**
+     * Push Termux default colors: 256 palette entries followed by foreground, background
+     * and cursor. The default Java backend ignores them.
+     */
+    public void setTerminalColors(int[] colors) {
+        if (colors == null || colors.length != TextStyle.NUM_INDEXED_COLORS)
+            throw new IllegalArgumentException("colors must have " + TextStyle.NUM_INDEXED_COLORS + " entries");
+        if (mTerminalColorsKnown && Arrays.equals(mTerminalColors, colors)) return;
+        System.arraycopy(colors, 0, mTerminalColors, 0, TextStyle.NUM_INDEXED_COLORS);
+        mTerminalColorsKnown = true;
+        if (mLegacyJava || mBackend == null || mBackendClosed || mProcessExitHandled) return;
+        int[] copy = mTerminalColors.clone();
+        mutateBackend(() -> mBackend.setColors(copy));
+    }
+
+    private void applyInitialColorConfig(SessionBackend backend) {
+        if (!mTerminalColorsKnown) {
+            System.arraycopy(TerminalColors.COLOR_SCHEME.mDefaultColors, 0,
+                mTerminalColors, 0, TextStyle.NUM_INDEXED_COLORS);
+            mTerminalColorsKnown = true;
+        }
+        backend.setColors(mTerminalColors.clone());
+        if (mColorSchemeKnown) backend.setColorScheme(mDarkColorScheme);
+    }
+
+    private void reapplyColorConfig() {
+        if (mLegacyJava || mBackend == null || mBackendClosed || mProcessExitHandled) return;
+        if (mTerminalColorsKnown) {
+            int[] copy = mTerminalColors.clone();
+            mutateBackend(() -> mBackend.setColors(copy));
+        }
+        if (mColorSchemeKnown) {
+            boolean dark = mDarkColorScheme;
+            mutateBackend(() -> mBackend.setColorScheme(dark));
+        }
+    }
+
+    private void clearFocusState() {
+        mWindowFocused = false;
     }
 
     /** Finish this terminal session by sending SIGKILL to the shell. */
@@ -705,16 +787,23 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     private void sendClipboardReply(byte[] reply) {
-        if (reply == null || reply.length == 0) return;
-        if (mBackendClosed || mProcessExitHandled || mShellPid <= 0 || mOutboundSink == null) return;
+        sendProtocolReply(reply, "OSC 52");
+    }
+
+    /** Queue a whole bounded host reply after pending parser replies, dropping it whole when full. */
+    private boolean sendProtocolReply(byte[] reply, String description) {
+        if (reply == null || reply.length == 0) return false;
+        if (mBackendClosed || mProcessExitHandled || mShellPid <= 0 || mOutboundSink == null) return false;
         OutboundSink sink = mOutboundSink;
-        // Make room from staged bytes first, then accept the whole reply or drop it whole.
+        // Make room from staged bytes first, then drain pending parser replies ahead of this reply.
         mOutboundBuffer.flush(sink::offer);
+        drainReplies();
         if (!mOutboundBuffer.offer(reply, 0, reply.length)) {
-            Logger.logWarn(mClient, LOG_TAG, "Dropped OSC 52 reply: outbound staging buffer full");
-            return;
+            Logger.logWarn(mClient, LOG_TAG, "Dropped " + description + " reply: outbound staging buffer full");
+            return false;
         }
         mOutboundBuffer.flush(sink::offer);
+        return true;
     }
 
     private void deliverNotification(TerminalNotification notification) {
@@ -740,11 +829,20 @@ public final class TerminalSession extends TerminalOutput {
     /** Moves pending replies toward the PTY; returns how many bytes left the backend. */
     private int drainReplies() {
         PtyTransport transport = mTransport;
-        if (mLegacyJava || transport == null) {
+        OutboundSink sink = null;
+        if (transport != null) sink = transport::offer;
+        else if (!mLegacyJava) sink = mOutboundSink;
+        if (mLegacyJava || sink == null) {
             // No live transport: drain bounded replies explicitly so native memory
             // stays bounded; replies are discarded only after the process exited.
             int drained = 0;
-            if (!mLegacyJava) {
+            if (mLegacyJava) {
+                byte[] replies = mBackend.drainReplies();
+                if (replies != null && replies.length > 0) {
+                    drained = replies.length;
+                    sendOutbound(replies, 0, replies.length);
+                }
+            } else {
                 while (true) {
                     byte[] replies = mBackend.drainReplies(OUTBOUND_STAGE_LIMIT);
                     if (replies == null || replies.length == 0) break;
@@ -752,17 +850,12 @@ public final class TerminalSession extends TerminalOutput {
                     Logger.logWarn(mClient, LOG_TAG,
                         "Dropped " + replies.length + " terminal replies after transport closed");
                 }
-            } else {
-                byte[] replies = mBackend.drainReplies();
-                if (replies != null && replies.length > 0) {
-                    drained = replies.length;
-                    sendOutbound(replies, 0, replies.length);
-                }
             }
             return drained;
         }
         int drained = 0;
         while (true) {
+            mOutboundBuffer.flush(sink::offer);
             int room = mOutboundBuffer.remainingCapacity();
             if (room <= 0) break;
             byte[] replies = mBackend.drainReplies(room);
@@ -770,7 +863,7 @@ public final class TerminalSession extends TerminalOutput {
             if (!mOutboundBuffer.offer(replies, 0, replies.length))
                 throw new IllegalStateException("Terminal reply staging buffer overflow");
             drained += replies.length;
-            mOutboundBuffer.flush(transport);
+            mOutboundBuffer.flush(sink::offer);
         }
         return drained;
     }
@@ -782,6 +875,7 @@ public final class TerminalSession extends TerminalOutput {
                 mBackend.close();
             } finally {
                 clearRenderHeld();
+                clearFocusState();
                 clearProgress();
                 clearNotifications();
                 cancelPendingClipboardRequests();
@@ -798,6 +892,7 @@ public final class TerminalSession extends TerminalOutput {
             failure.addSuppressed(closeFailure);
         } finally {
             clearRenderHeld();
+            clearFocusState();
             clearProgress();
             clearNotifications();
             cancelPendingClipboardRequests();
@@ -835,7 +930,7 @@ public final class TerminalSession extends TerminalOutput {
 
     @Override
     public void onColorsChanged() {
-        mClient.onColorsChanged(this);
+        if (mClient != null) mClient.onColorsChanged(this);
     }
 
     public int getPid() {
