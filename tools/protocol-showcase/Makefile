@@ -7,7 +7,8 @@ BIN = protocol-showcase
 SRC = src/protocol_showcase.c
 CAT_HDR = src/cat_images.h
 
-ANDROID_NDK ?= $(or $(ANDROID_NDK_HOME),$(ANDROID_HOME)/ndk/29.0.14206865,$(HOME)/opt/android-build/android-sdk/ndk/29.0.14206865)
+NDK_VERSION := 29.0.14206865
+ANDROID_NDK ?= $(or $(firstword $(wildcard $(ANDROID_NDK_HOME) $(ANDROID_HOME)/ndk/$(NDK_VERSION) $(HOME)/opt/android-build/android-sdk/ndk/$(NDK_VERSION))),$(HOME)/opt/android-build/android-sdk/ndk/$(NDK_VERSION))
 NDK_BIN = $(ANDROID_NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin
 ANDROID_API ?= 24
 
