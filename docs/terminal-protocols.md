@@ -1,0 +1,37 @@
+# Terminal protocols and features
+
+This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty backend in Termux. Each session has one active parser; bytes are never mirrored into a second emulator. Host-side features are bounded and opt-in, escape sequences never auto-open files or URLs or trigger network side effects. Ghostty sessions use Termux-specific environment values (`TERM=xterm-termux-ghostty`, `TERM_PROGRAM=termux-ghostty`, `COLORTERM=truecolor`); there is no Ghostty branding or `TERM=xterm-ghostty`.
+
+| Protocol/feature | Status | Short note |
+| --- | --- | --- |
+| Ghostty backend viewport/renderer | Supported | Rendering, viewport and column widths come from libghostty-vt. |
+| Kitty graphics | Supported | Direct RGB/RGBA/gray and embedded PNG; bounded storage, placement and animation. File, temp-file and shared-memory mediums are excluded. |
+| Kitty keyboard + xterm modifyOtherKeys | Supported | Both input encodings are handled. |
+| OSC 8 hyperlinks | Supported | http/https links; local `file://` requires strict confirmation; hover/long-press offers Copy/Open/Cancel. |
+| OSC 9 / OSC 777 notifications | Supported | Bounded display. |
+| OSC 99 notifications | Supported (subset) | Title/body/close only; queries, icons, buttons and sounds are ignored. |
+| OSC 9;4 progress | Supported | Progress state and value exposed. |
+| OSC 52 clipboard | Supported (default `c`) | Confirmation for writes; reads denied with empty reply; rate and size bounds. Non-`c` selections are planned. |
+| OSC 21 Kitty color | Supported | Handled internally. |
+| OSC 7 / OSC 1337 `CurrentDir` | Supported (capture only) | Parsed and captured; no app consumer yet. |
+| Mouse reporting modes + SGR | In progress | Native mouse encoder/SGR wiring underway; `XTSHIFTESCAPE` and legacy formats planned. |
+| OSC 22 pointer shape | Planned | Not current. |
+| OSC 5522 Kitty clipboard + mode 5522 paste | Planned | Clipboard by MIME and paste events. |
+| OSC 1337 `Copy` + non-`c` OSC 52 selections | Planned | Extension beyond the default clipboard selection. |
+| Paste safety, native paste API, mode 2004 | Planned | Native paste flow and bracketed paste. |
+| Focus reporting (1004) | Planned | Not yet wired. |
+| Synchronized output (2026) | Planned | Not yet wired. |
+| Color scheme (2031 / CSI ? 996) | Planned | Includes Termux palette/color query push. |
+| Resize window (2048) | Planned (opt-in) | Requires opt-in. |
+| OSC 133 semantic prompt marks | Planned | Prompt boundary integration. |
+| OSC 7501 program status | Planned | Program status reporting. |
+| `XTGETTCAP TN` | Planned | Termcap name query. |
+| Identity/query callbacks (`XTVERSION`, DA, ENQ) | Planned (optional) | Optional query responses. |
+| Sixel / iTerm2 inline images | Not supported | Not required and not provided by libghostty-vt. |
+| Kitty graphics file/temp-file/SHM mediums | Excluded (security) | Only direct RGB/RGBA/gray and embedded PNG. |
+| OSC 66 text sizing | Not supported | Excluded. |
+| OSC 3008 hierarchical context | Not supported | Excluded. |
+| OSC 72 drag-and-drop | Not supported | Excluded. |
+| Other OSC 1337 commands | Not supported | `File`, `MultipartFile`, `SetMark`, `SetColors`, `SetProfile` ignored by the pinned libghostty. |
+| Win32 input mode (9001) | Not applicable | Not applicable on Android. |
+| Title report (`CSI 21 t`), XT checksum, glyph protocol | Disabled | Kept disabled by default for security. |
