@@ -76,6 +76,9 @@ interface SessionBackend extends AutoCloseable {
     /** Latest bounded OSC 9;4 progress; clears on reset, completion and close. */
     default TerminalProgress getProgress() { return TerminalProgress.NONE; }
 
+    /** True while synchronized output (mode 2026) requests redraw deferral; Java never holds. */
+    default boolean isRenderHeld() { return false; }
+
     /** Notifications emitted since the last call; the default Java backend emits none. */
     default List<TerminalNotification> takeNotifications() { return Collections.emptyList(); }
 

@@ -61,6 +61,7 @@ public final class TerminalSession extends TerminalOutput {
     private boolean mReaped;
     private String mLastTitle;
     private TerminalProgress mProgress = TerminalProgress.NONE;
+    private boolean mRenderHeld;
     private final TerminalProtocolPolicy mProtocolPolicy = new TerminalProtocolPolicy();
     private final Thread mMainThread = Thread.currentThread();
     private boolean mNotificationPosted;
@@ -193,6 +194,7 @@ public final class TerminalSession extends TerminalOutput {
             mProcessExitHandled = false;
         }
         mProgress = TerminalProgress.NONE;
+        mRenderHeld = false;
         mNotificationPosted = false;
         if (mLegacyJava) {
             mEmulator = backend.getEmulator();
@@ -390,6 +392,11 @@ public final class TerminalSession extends TerminalOutput {
         return mProgress;
     }
 
+    /** True while synchronized output (mode 2026) requests redraw deferral; false for Java. */
+    public boolean isRenderHeld() {
+        return mRenderHeld;
+    }
+
     /** Clear only the session progress view, notifying the client once if it changed; backend state is untouched. */
     public void clearProgress() {
         if (mProgress.equals(TerminalProgress.NONE)) return;
@@ -522,6 +529,7 @@ public final class TerminalSession extends TerminalOutput {
                 mutateBackend(() -> mBackend.reset());
             }
         } finally {
+            clearRenderHeld();
             clearProgress();
             clearNotifications();
             cancelPendingClipboardRequests();
@@ -616,12 +624,29 @@ public final class TerminalSession extends TerminalOutput {
                     try {
                         syncNotifications();
                     } finally {
-                        syncClipboard();
+                        try {
+                            syncClipboard();
+                        } finally {
+                            syncRenderHeld();
+                        }
                     }
                 }
             }
         }
         return drained;
+    }
+
+    private void syncRenderHeld() {
+        boolean held = !mLegacyJava && !mBackendClosed && mBackend != null && mBackend.isRenderHeld();
+        if (held == mRenderHeld) return;
+        mRenderHeld = held;
+        if (mClient != null) mClient.onRenderHoldChanged(this, held);
+    }
+
+    private void clearRenderHeld() {
+        if (!mRenderHeld) return;
+        mRenderHeld = false;
+        if (mClient != null) mClient.onRenderHoldChanged(this, false);
     }
 
     private void syncProgress() {
@@ -756,6 +781,7 @@ public final class TerminalSession extends TerminalOutput {
             try {
                 mBackend.close();
             } finally {
+                clearRenderHeld();
                 clearProgress();
                 clearNotifications();
                 cancelPendingClipboardRequests();
@@ -771,6 +797,7 @@ public final class TerminalSession extends TerminalOutput {
         } catch (RuntimeException | Error closeFailure) {
             failure.addSuppressed(closeFailure);
         } finally {
+            clearRenderHeld();
             clearProgress();
             clearNotifications();
             cancelPendingClipboardRequests();

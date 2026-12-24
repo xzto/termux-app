@@ -37,6 +37,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     private long lastGraphicsNowMs = -1L;
     private String title;
     private TerminalProgress progress = TerminalProgress.NONE;
+    private boolean renderHeld;
     private boolean completed;
     private boolean closed;
 
@@ -138,6 +139,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     }
 
     private synchronized void capture() {
+        renderHeld = vt.renderHeld();
         // Retain the latest readable copy of each, even if the other copy fails.
         try {
             SessionFrame nextFrame = new SessionFrame(vt.snapshot());
@@ -238,6 +240,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
     @Override public String getTitle() { return title; }
     @Override public TerminalProgress getProgress() { return progress; }
+    @Override public boolean isRenderHeld() { return renderHeld && !completed && !closed; }
     @Override public synchronized List<TerminalNotification> takeNotifications() {
         if (pendingNotifications.isEmpty()) return Collections.emptyList();
         List<TerminalNotification> copy = new ArrayList<>(pendingNotifications);
@@ -315,6 +318,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             feed(text, text.length);
         } finally {
             completed = true;
+            renderHeld = false;
             progress = TerminalProgress.NONE;
             synchronized (this) {
                 notificationAssembler.clear();
@@ -329,6 +333,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         // Keep the display readable after the native handle is released.
         viewport.freeze();
         closed = true;
+        renderHeld = false;
         progress = TerminalProgress.NONE;
         notificationAssembler.clear();
         pendingNotifications.clear();

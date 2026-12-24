@@ -63,6 +63,9 @@ public interface TerminalSessionClient {
 
     default void onProgressChanged(@NonNull TerminalSession session) { }
 
+    /** Synchronized output (mode 2026) hold started or ended on the main thread. */
+    default void onRenderHoldChanged(@NonNull TerminalSession session, boolean held) { }
+
     void onTerminalCursorStateChange(boolean state);
 
     void setTerminalShellPid(@NonNull TerminalSession session, int pid);

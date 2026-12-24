@@ -81,6 +81,15 @@ public final class TerminalView extends View {
     private boolean mCursorInvisibleIgnoreOnce;
     private long mScheduledGraphicsAnimationMs = -1L;
     private long mFiredGraphicsAnimationMs = -1L;
+    private final RenderHoldGate mRenderHoldGate = new RenderHoldGate();
+    private boolean mRenderHoldTimeoutScheduled;
+    private final Runnable mRenderHoldTimeoutRunnable = new Runnable() {
+        @Override
+        public void run() {
+            mRenderHoldTimeoutScheduled = false;
+            if (mRenderHoldGate.expire(SystemClock.uptimeMillis())) invalidateNow();
+        }
+    };
     private final Runnable mGraphicsAnimationRunnable = new Runnable() {
         @Override
         public void run() {
@@ -341,6 +350,12 @@ public final class TerminalView extends View {
         mHoveredHyperlink = null;
         mEmulator = null;
         mCombiningAccent = 0;
+        cancelRenderHoldTimeout();
+        mRenderHoldGate.reset();
+        if (session != null && session.isRenderHeld()) {
+            mRenderHoldGate.setHeld(true, SystemClock.uptimeMillis());
+            scheduleRenderHoldTimeout();
+        }
         clearGraphicsState();
         mKeyEventAdapter = new AndroidKeyEventAdapter();
 
@@ -589,6 +604,40 @@ public final class TerminalView extends View {
         mScheduledGraphicsAnimationMs = -1L;
         mFiredGraphicsAnimationMs = -1L;
         if (mRenderer != null) mRenderer.clearGraphics();
+    }
+
+    private void scheduleRenderHoldTimeout() {
+        removeCallbacks(mRenderHoldTimeoutRunnable);
+        long delay = mRenderHoldGate.timeoutDelayMs(SystemClock.uptimeMillis());
+        mRenderHoldTimeoutScheduled = delay >= 0L;
+        if (mRenderHoldTimeoutScheduled) postDelayed(mRenderHoldTimeoutRunnable, delay);
+    }
+
+    private void cancelRenderHoldTimeout() {
+        removeCallbacks(mRenderHoldTimeoutRunnable);
+        mRenderHoldTimeoutScheduled = false;
+    }
+
+    private void invalidateNow() {
+        super.invalidate();
+    }
+
+    /** Apply a synchronized-output (mode 2026) hold transition from the current session. */
+    public void onRenderHoldChanged(boolean held) {
+        boolean wake = mRenderHoldGate.setHeld(held, SystemClock.uptimeMillis());
+        if (mRenderHoldGate.isDeferring()) {
+            scheduleRenderHoldTimeout();
+        } else {
+            cancelRenderHoldTimeout();
+            if (wake) invalidateNow();
+        }
+    }
+
+    /** Force a held redraw awake, e.g. when the hosting activity stops or the view is reset. */
+    public void wakeRenderHold() {
+        boolean wake = mRenderHoldGate.wake();
+        cancelRenderHoldTimeout();
+        if (wake) invalidateNow();
     }
 
     private void scheduleGraphicsAnimation(GraphicsFrame frame, long nowMs) {
@@ -1282,7 +1331,27 @@ public final class TerminalView extends View {
     }
 
     @Override
+    public void invalidate() {
+        RenderHoldGate gate = mRenderHoldGate;
+        if (gate != null) {
+            if (gate.deferRedraw(SystemClock.uptimeMillis())) {
+                if (!mRenderHoldTimeoutScheduled) scheduleRenderHoldTimeout();
+                return;
+            }
+            if (!gate.isDeferring() && mRenderHoldTimeoutScheduled)
+                cancelRenderHoldTimeout();
+        }
+        super.invalidate();
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
+        if (mRenderHoldGate.shouldSkipDraw(SystemClock.uptimeMillis())) {
+            if (!mRenderHoldTimeoutScheduled) scheduleRenderHoldTimeout();
+            return;
+        }
+        if (mRenderHoldTimeoutScheduled) cancelRenderHoldTimeout();
+        mRenderHoldGate.onDrawStarted();
         if (mViewport == null) {
             canvas.drawColor(0XFF000000);
         } else {
@@ -1748,6 +1817,8 @@ public final class TerminalView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        cancelRenderHoldTimeout();
+        mRenderHoldGate.reset();
         clearGraphicsState();
         mHoveredHyperlink = null;
         if (mClient != null) mClient.onTerminalViewDetached();

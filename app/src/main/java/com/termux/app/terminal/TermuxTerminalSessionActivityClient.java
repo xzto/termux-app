@@ -32,6 +32,7 @@ import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
+import com.termux.view.TerminalView;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -109,6 +110,14 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     }
 
     /**
+     * Should be called when mActivity.onPause() is called
+     */
+    public void onPause() {
+        TerminalView view = mActivity.getTerminalView();
+        if (view != null) view.wakeRenderHold();
+    }
+
+    /**
      * Should be called when mActivity.onStop() is called
      */
     public void onStop() {
@@ -122,6 +131,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         // Related: https://stackoverflow.com/a/28708351/14686958
         releaseBellSoundPool();
         cancelClipboardPromptsOnBackground();
+        onPause();
     }
 
     /**
@@ -139,6 +149,13 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (!mActivity.isVisible()) return;
 
         if (mActivity.getCurrentSession() == changedSession) mActivity.getTerminalView().onScreenUpdated();
+    }
+
+    @Override
+    public void onRenderHoldChanged(@NonNull TerminalSession changedSession, boolean held) {
+        if (mActivity.getCurrentSession() != changedSession) return;
+        TerminalView view = mActivity.getTerminalView();
+        if (view != null) view.onRenderHoldChanged(held);
     }
 
     @Override

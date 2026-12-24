@@ -20,7 +20,7 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 | OSC 1337 `Copy` + non-`c` OSC 52 selections | Planned | Extension beyond the default clipboard selection. |
 | Paste safety, native paste API, mode 2004 | Planned | Native paste flow and bracketed paste. |
 | Focus reporting (1004) | Planned | Not yet wired. |
-| Synchronized output (2026) | Planned | Not yet wired. |
+| Synchronized output (2026) | Supported | `CSI ? 2026 h/l` coalesces redraws; 500 ms max hold; reset, RIS, exit and background wake. Java/default sessions ignore it. |
 | Color scheme (2031 / CSI ? 996) | Planned | Includes Termux palette/color query push. |
 | Resize window (2048) | Planned (opt-in) | Requires opt-in. |
 | OSC 133 semantic prompt marks | Planned | Prompt boundary integration. |
