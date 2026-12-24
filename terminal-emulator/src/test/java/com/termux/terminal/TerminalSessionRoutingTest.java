@@ -95,6 +95,7 @@ public class TerminalSessionRoutingTest extends TestCase {
             @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
             @Override public String getTitle() { return "RETAINED"; }
             @Override public TerminalEmulator getEmulator() { return null; }
+            @Override public TerminalViewport getViewport() { return null; }
             @Override public SessionFrame getFrame() { return frame; }
             @Override public byte[] drainReplies() { return new byte[0]; }
             @Override public void complete(int exitStatus) { }
@@ -148,6 +149,7 @@ public class TerminalSessionRoutingTest extends TestCase {
             }
             @Override public String getTitle() { return title; }
             @Override public TerminalEmulator getEmulator() { return null; }
+            @Override public TerminalViewport getViewport() { return null; }
             @Override public SessionFrame getFrame() { return frame; }
             @Override public byte[] drainReplies() {
                 drains.incrementAndGet();

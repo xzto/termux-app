@@ -4,9 +4,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.termux.shared.file.FileUtils;
-import com.termux.terminal.TerminalBuffer;
-import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalSession;
+import com.termux.terminal.TerminalViewport;
 
 import java.lang.reflect.Field;
 
@@ -52,18 +51,15 @@ public class ShellUtils {
     public static String getTerminalSessionTranscriptText(TerminalSession terminalSession, boolean linesJoined, boolean trim) {
         if (terminalSession == null) return null;
 
-        TerminalEmulator terminalEmulator = terminalSession.getEmulator();
-        if (terminalEmulator == null) return null;
-
-        TerminalBuffer terminalBuffer = terminalEmulator.getScreen();
-        if (terminalBuffer == null) return null;
+        TerminalViewport viewport = terminalSession.getViewport();
+        if (viewport == null) return null;
 
         String transcriptText;
 
         if (linesJoined)
-            transcriptText = terminalBuffer.getTranscriptTextWithFullLinesJoined();
+            transcriptText = viewport.getTranscriptTextWithFullLinesJoined();
         else
-            transcriptText = terminalBuffer.getTranscriptTextWithoutJoinedLines();
+            transcriptText = viewport.getTranscriptTextWithoutJoinedLines();
 
         if (transcriptText == null) return null;
 

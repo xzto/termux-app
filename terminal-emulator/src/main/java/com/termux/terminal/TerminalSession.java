@@ -338,6 +338,11 @@ public final class TerminalSession extends TerminalOutput {
         return (mBackend == null) ? null : mBackend.getEmulator();
     }
 
+    /** Backend-neutral viewport; null before initialization. */
+    public TerminalViewport getViewport() {
+        return (mBackend == null) ? null : mBackend.getViewport();
+    }
+
     /** Package-private adapter access to the retained frame; null before init and for Java. */
     SessionFrame getFrame() {
         return (mBackend == null) ? null : mBackend.getFrame();

@@ -1,5 +1,6 @@
 package com.termux.terminal;
 
+import android.graphics.Rect;
 import android.util.Base64;
 
 import java.nio.charset.StandardCharsets;
@@ -28,7 +29,7 @@ import java.util.Stack;
  * html - document for konsole - accessible!</li>
  * </ul>
  */
-public final class TerminalEmulator {
+public final class TerminalEmulator implements TerminalViewport {
 
     /** Log unknown or unimplemented escape sequences received from the shell process. */
     private static final boolean LOG_ESCAPE_SEQUENCES = false;
@@ -3521,8 +3522,80 @@ public final class TerminalEmulator {
         mITermImage = null;
     }
 
+    @Override
     public String getSelectedText(int x1, int y1, int x2, int y2) {
         return mScreen.getSelectedText(x1, y1, x2, y2);
+    }
+
+    @Override
+    public String getSelectedText(int x1, int y1, int x2, int y2, boolean joinBackLines) {
+        return mScreen.getSelectedText(x1, y1, x2, y2, joinBackLines);
+    }
+
+    @Override
+    public String getSelectedText(int x1, int y1, int x2, int y2, boolean joinBackLines, boolean joinFullLines) {
+        return mScreen.getSelectedText(x1, y1, x2, y2, joinBackLines, joinFullLines);
+    }
+
+    @Override
+    public String getTranscriptTextWithoutJoinedLines() {
+        return mScreen.getTranscriptTextWithoutJoinedLines();
+    }
+
+    @Override
+    public String getTranscriptTextWithFullLinesJoined() {
+        return mScreen.getTranscriptTextWithFullLinesJoined();
+    }
+
+    @Override
+    public String getWordAtLocation(int x, int y) {
+        return mScreen.getWordAtLocation(x, y);
+    }
+
+    @Override
+    public int getActiveTranscriptRows() {
+        return mScreen.getActiveTranscriptRows();
+    }
+
+    @Override
+    public int getActiveRows() {
+        return mScreen.getActiveRows();
+    }
+
+    @Override
+    public TerminalCellRow getRow(int externalRow) {
+        if (externalRow < -getActiveTranscriptRows() || externalRow >= mRows) return null;
+        return mScreen.allocateFullLineIfNecessary(mScreen.externalToInternalRow(externalRow));
+    }
+
+    @Override
+    public TerminalColors getColors() {
+        return mColors;
+    }
+
+    @Override
+    public boolean isBracketedPasteMode() {
+        return isDecsetInternalBitSet(DECSET_BIT_BRACKETED_PASTE_MODE);
+    }
+
+    @Override
+    public TerminalBitmap getTerminalBitmap(long style) {
+        return mScreen.getTerminalBitmap(style);
+    }
+
+    @Override
+    public Rect getSixelRect(long style) {
+        return mScreen.getSixelRect(style);
+    }
+
+    @Override
+    public Rect getSixelRect(long style, TerminalBitmap terminalBitmap) {
+        return mScreen.getSixelRect(style, terminalBitmap);
+    }
+
+    @Override
+    public void setSixelRect(long style, TerminalBitmap terminalBitmap, Rect rect) {
+        mScreen.setSixelRect(style, terminalBitmap, rect);
     }
 
     /** Get the terminal session's title (null if not set). */

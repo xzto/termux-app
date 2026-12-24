@@ -74,6 +74,7 @@ final class GhosttySessionBackend implements SessionBackend {
     @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
     @Override public String getTitle() { return title; }
     @Override public TerminalEmulator getEmulator() { return null; }
+    @Override public TerminalViewport getViewport() { return null; }
     @Override public SessionFrame getFrame() { return frame; }
     @Override public byte[] drainReplies() { return closed ? new byte[0] : vt.drainReplies(); }
 

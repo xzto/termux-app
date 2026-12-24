@@ -7,7 +7,7 @@ import java.util.Arrays;
  * <p>
  * The text in the row is stored in a char[] array, {@link #mText}, for quick access during rendering.
  */
-public final class TerminalRow {
+public final class TerminalRow implements TerminalCellRow {
 
     private static final float SPARE_CAPACITY_FACTOR = 1.5f;
 
@@ -86,8 +86,19 @@ public final class TerminalRow {
         }
     }
 
+    @Override
     public int getSpaceUsed() {
         return mSpaceUsed;
+    }
+
+    @Override
+    public char[] getText() {
+        return mText;
+    }
+
+    @Override
+    public boolean isLineWrapped() {
+        return mLineWrap;
     }
 
     /** Note that the column may end of second half of wide character. */
@@ -284,6 +295,7 @@ public final class TerminalRow {
         return true;
     }
 
+    @Override
     public final long getStyle(int column) {
         return mStyle[column];
     }

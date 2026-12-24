@@ -33,6 +33,9 @@ interface SessionBackend extends AutoCloseable {
     /** Java selection returns its live emulator; other selections return null. */
     TerminalEmulator getEmulator();
 
+    /** Backend-neutral viewport for rendering, selection and transcript consumers. */
+    TerminalViewport getViewport();
+
     /**
      * Native selections return an owned active-grid snapshot; Java returns null without
      * copying its screen. A native adapter must retain its latest frame and title on

@@ -31,6 +31,7 @@ final class JavaSessionBackend implements SessionBackend {
 
     @Override public String getTitle() { return emulator.getTitle(); }
     @Override public TerminalEmulator getEmulator() { return emulator; }
+    @Override public TerminalViewport getViewport() { return emulator; }
     @Override public SessionFrame getFrame() { return null; }
     @Override public byte[] drainReplies() { return NO_REPLIES; }
 
