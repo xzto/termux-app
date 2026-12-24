@@ -77,7 +77,7 @@ public class GhosttyVtSmokeTest extends TestCase {
             assertEquals(-1, frame[cell(frame, 0, 0) + 4]);
             assertEquals(-1, frame[cell(frame, 0, 0) + 5]);
             text(b.snapshot(), 0, 0, 'Y');
-            byte[] requests = new byte[4 * 700];
+            byte[] requests = new byte[4 * 700 + 1];
             for (int i = 0; i < 700; i++) {
                 requests[i * 4] = 27;
                 requests[i * 4 + 1] = '[';
@@ -103,12 +103,16 @@ public class GhosttyVtSmokeTest extends TestCase {
             assertEquals(expected.length, reply.length);
             for (int i = 0; i < expected.length; i++) assertEquals(expected[i], reply[i]);
             assertEquals(0, a.drainReplies().length);
+            requests[requests.length - 1] = 'Y';
             try {
                 a.feed(requests, 0, requests.length);
                 fail("expected reply overflow");
             } catch (IllegalStateException expectedOverflow) {
                 assertEquals(0, a.drainReplies().length);
             }
+            frame = a.snapshot();
+            text(frame, 1, 0, 'Y');
+            assertEquals(2, frame[2]);
         }
     }
 
@@ -124,13 +128,100 @@ public class GhosttyVtSmokeTest extends TestCase {
         }
     }
 
+    private static void reply(GhosttyVt vt, String expected) {
+        assertEquals(expected, new String(vt.drainReplies(), StandardCharsets.UTF_8));
+    }
+
+    public void testSessionOperations() {
+        String savedTitle;
+        String savedDirectory;
+        try (GhosttyVt a = new GhosttyVt(10, 4, 9, 18);
+             GhosttyVt b = new GhosttyVt(10, 4, 7, 13)) {
+            reply(a, "");
+            feed(a, "\033[?2048h");
+            reply(a, "\033[48;4;10;72;90t");
+            a.resize(12, 5, 11, 19);
+            reply(a, "\033[48;5;12;95;132t");
+            reply(b, "");
+            b.resize(10, 4, 7, 15);
+            reply(b, "");
+            feed(b, "\033[14t");
+            reply(b, "\033[4;60;70t");
+            byte[] queries = new byte[682 * 4];
+            for (int i = 0; i < 682; i++) {
+                queries[4 * i] = 27;
+                queries[4 * i + 1] = '[';
+                queries[4 * i + 2] = '6';
+                queries[4 * i + 3] = 'n';
+            }
+            a.feed(queries, 0, queries.length);
+            try {
+                a.resize(13, 6, 10, 20);
+                fail("expected resize reply overflow");
+            } catch (IllegalStateException expected) { }
+            reply(a, "");
+            assertEquals(13, a.snapshot()[0]);
+            assertEquals(6, a.snapshot()[1]);
+            feed(a, "\033[14t\033[16t\033[18t");
+            reply(a, "\033[4;120;130t\033[6;20;10t\033[8;6;13t");
+            a.resize(12, 5, 11, 19);
+            reply(a, "\033[48;5;12;95;132t");
+            feed(a, "\033]2;h\u00e9llo\ud83d\ude80\033\\\033]7;file://host/tmp\033\\X");
+            savedTitle = a.title();
+            savedDirectory = a.workingDirectory();
+            assertEquals("h\u00e9llo\ud83d\ude80", savedTitle);
+            assertEquals("file://host/tmp", savedDirectory);
+            assertEquals("", b.title());
+            feed(a, "\033[6n\033]2;unfinished");
+            a.reset();
+            reply(a, "\033[1;2R");
+            feed(a, "\033[14t\033[16t");
+            reply(a, "\033[4;95;132t\033[6;19;11t");
+            assertEquals("", a.title());
+            assertEquals("", a.workingDirectory());
+            int[] frame = a.snapshot();
+            assertEquals(12, frame[0]);
+            assertEquals(5, frame[1]);
+            assertEquals(0, frame[2]);
+            assertEquals(0, frame[3]);
+            text(frame, 0, 0);
+            a.feed(new byte[] {(byte) 0xe4, (byte) 0xb8}, 0, 2);
+            a.reset();
+            feed(a, "Z");
+            text(a.snapshot(), 0, 0, 'Z');
+        }
+        assertEquals("h\u00e9llo\ud83d\ude80", savedTitle);
+        assertEquals("file://host/tmp", savedDirectory);
+    }
+
+    public void testTitleByteLimit() {
+        try (GhosttyVt vt = new GhosttyVt(10, 4)) {
+            StringBuilder prefix = new StringBuilder();
+            for (int i = 0; i < 1023; i++) prefix.append('x');
+            feed(vt, "\033]2;" + prefix + "\u00e9\033\\");
+            assertEquals(prefix + "\ufffd", vt.title());
+        }
+    }
+
     public void testBoundsAndClose() {
         try {
             new GhosttyVt(0, 4);
             fail("expected invalid dimensions");
         } catch (IllegalArgumentException expected) { }
+        try {
+            new GhosttyVt(10, 4, 0, 16);
+            fail("expected invalid pixels");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            new GhosttyVt(10, 4, Integer.MAX_VALUE, 16);
+            fail("expected pixel overflow");
+        } catch (IllegalArgumentException expected) { }
         GhosttyVt vt = new GhosttyVt(10, 4);
         try {
+            try {
+                vt.resize(10, 4, 8, 0);
+                fail("expected invalid pixels");
+            } catch (IllegalArgumentException expected) { }
             try {
                 vt.resize(10, 0);
                 fail("expected invalid dimensions");
@@ -166,6 +257,18 @@ public class GhosttyVtSmokeTest extends TestCase {
         } catch (IllegalStateException expected) { }
         try {
             vt.drainReplies();
+            fail("expected closed instance");
+        } catch (IllegalStateException expected) { }
+        try {
+            vt.reset();
+            fail("expected closed instance");
+        } catch (IllegalStateException expected) { }
+        try {
+            vt.title();
+            fail("expected closed instance");
+        } catch (IllegalStateException expected) { }
+        try {
+            vt.workingDirectory();
             fail("expected closed instance");
         } catch (IllegalStateException expected) { }
     }

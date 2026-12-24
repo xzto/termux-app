@@ -1,11 +1,13 @@
 #include "ghostty_vt_bridge.h"
 
 #include <ghostty/vt.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 struct GhosttyVt {
     GhosttyTerminal terminal;
+    GhosttySizeReportSize size;
     uint8_t replies[VT_REPLY_LIMIT];
     size_t used;
     bool overflow;
@@ -13,6 +15,19 @@ struct GhosttyVt {
 
 static bool valid_size(int cols, int rows) {
     return cols > 0 && cols <= 512 && rows > 0 && rows <= 512;
+}
+
+static bool valid_pixels(int cols, int rows, int width, int height) {
+    return valid_size(cols, rows) && width > 0 && height > 0 &&
+           width <= INT_MAX / cols && height <= INT_MAX / rows;
+}
+
+// XTWINOPS and enabling mode 2048 query the embedder, not the last resize.
+static bool report_size(GhosttyTerminal terminal, void *userdata, GhosttySizeReportSize *out) {
+    (void)terminal;
+    const GhosttyVt *vt = userdata;
+    *out = vt->size;
+    return true;
 }
 
 static void capture(GhosttyTerminal terminal, void *userdata, const uint8_t *data, size_t len) {
@@ -32,20 +47,17 @@ static bool finish_batch(GhosttyVt *vt) {
 }
 
 GhosttyVt *vt_create(int cols, int rows) {
-    if (!valid_size(cols, rows)) return NULL;
+    return vt_create_pixels(cols, rows, 8, 16);
+}
+
+GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height) {
+    if (!valid_pixels(cols, rows, cell_width, cell_height)) return NULL;
     GhosttyVt *vt = calloc(1, sizeof(*vt));
     if (!vt) return NULL;
-    if (ghostty_terminal_new(NULL, &vt->terminal, cols, rows) != GHOSTTY_SUCCESS) {
+    vt->size = (GhosttySizeReportSize){ .columns = cols, .rows = rows,
+                                        .cell_width = cell_width, .cell_height = cell_height };
+    if (!vt_reset(vt)) {
         free(vt);
-        return NULL;
-    }
-    // No image consumer in the smoke harness.
-    uint64_t image_limit = 0;
-    if (ghostty_terminal_set(vt->terminal, GHOSTTY_TERMINAL_OPT_USERDATA, vt) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(vt->terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, capture) != GHOSTTY_SUCCESS ||
-        ghostty_terminal_set(vt->terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
-                             &image_limit) != GHOSTTY_SUCCESS) {
-        vt_destroy(vt);
         return NULL;
     }
     return vt;
@@ -64,12 +76,69 @@ bool vt_feed(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
 }
 
 bool vt_resize(GhosttyVt *vt, int cols, int rows) {
-    if (!vt || !valid_size(cols, rows)) return false;
-    GhosttyResult result = ghostty_terminal_resize(vt->terminal, cols, rows, 8, 16);
+    return vt_resize_pixels(vt, cols, rows, 8, 16);
+}
+
+bool vt_resize_pixels(GhosttyVt *vt, int cols, int rows, int cell_width, int cell_height) {
+    if (!vt || !valid_pixels(cols, rows, cell_width, cell_height)) return false;
+    GhosttyResult result = ghostty_terminal_resize(vt->terminal, cols, rows, cell_width, cell_height);
+    // A successful resize takes effect even if its reply overflows the batch.
+    if (result == GHOSTTY_SUCCESS)
+        vt->size = (GhosttySizeReportSize){ .columns = cols, .rows = rows,
+                                            .cell_width = cell_width, .cell_height = cell_height };
     return finish_batch(vt) && result == GHOSTTY_SUCCESS;
 }
 
+bool vt_reset(GhosttyVt *vt) {
+    if (!vt) return false;
+    // The pinned ghostty_terminal_reset resets the grid but not the stream
+    // decoder. Build a fresh parser before releasing the old one. Both use
+    // the stable owner as userdata, so queued replies survive the swap.
+    GhosttySizeReportSize size = vt->size;
+    GhosttyTerminal next;
+    if (ghostty_terminal_new(NULL, &next, size.columns, size.rows) != GHOSTTY_SUCCESS) return false;
+    size_t pending = vt->used;
+    uint64_t image_limit = 0;
+    if (ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_USERDATA, vt) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_WRITE_PTY, capture) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_SIZE, report_size) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_set(next, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                             &image_limit) != GHOSTTY_SUCCESS ||
+        ghostty_terminal_resize(next, size.columns, size.rows, size.cell_width,
+                                size.cell_height) != GHOSTTY_SUCCESS || vt->overflow) {
+        ghostty_terminal_free(next);
+        vt->used = pending;
+        vt->overflow = false;
+        return false;
+    }
+    ghostty_terminal_free(vt->terminal);
+    vt->terminal = next;
+    return true;
+}
+
+uint8_t *vt_copy_metadata(GhosttyVt *vt, VtMetadata field, size_t *length) {
+    if (!vt || !length || (field != VT_METADATA_TITLE && field != VT_METADATA_PWD)) return NULL;
+    *length = 0;
+    GhosttyString value;
+    GhosttyTerminalData key = field == VT_METADATA_TITLE ? GHOSTTY_TERMINAL_DATA_TITLE : GHOSTTY_TERMINAL_DATA_PWD;
+    // Match the pinned stream handler's OSC byte limits before allocating.
+    size_t limit = field == VT_METADATA_TITLE ? 1024 : 4096;
+    if (ghostty_terminal_get(vt->terminal, key, &value) != GHOSTTY_SUCCESS ||
+        value.len > limit || (value.len && !value.ptr)) return NULL;
+    uint8_t *copy = malloc(value.len + 1);
+    if (!copy) return NULL;
+    if (value.len) memcpy(copy, value.ptr, value.len);
+    copy[value.len] = 0;
+    *length = value.len;
+    return copy;
+}
+
+size_t vt_reply_count(const GhosttyVt *vt) {
+    return vt ? vt->used : 0;
+}
+
 size_t vt_drain(GhosttyVt *vt, uint8_t out[VT_REPLY_LIMIT]) {
+    if (!vt || !out) return 0;
     size_t len = vt->used;
     memcpy(out, vt->replies, len);
     vt->used = 0;

@@ -1,0 +1,65 @@
+package com.termux.terminal;
+
+import java.nio.charset.StandardCharsets;
+
+/**
+ * One parser, owned and called serially by the session's main thread. The selected
+ * factory is fixed before subprocess creation; never feed another parser in parallel.
+ * Completion or close ends process input, not display ownership. Only the session
+ * owns the PTY and sends the single onSessionFinished callback.
+ */
+interface SessionBackend extends AutoCloseable {
+    /** Consume the first length bytes synchronously; throw IllegalStateException after complete or close. */
+    void feed(byte[] bytes, int length);
+
+    /**
+     * Accept pixel-only changes as well as grid changes. After complete or close,
+     * reflow the live Java emulator or leave the retained native frame unchanged.
+     */
+    void resize(int columns, int rows, int cellWidthPixels, int cellHeightPixels);
+
+    /** After complete or close, reset Java as usual or leave the retained native frame unchanged. */
+    void reset();
+
+    /** Rebinding remains safe after complete or close. */
+    void updateTerminalSessionClient(TerminalSessionClient client);
+
+    /**
+     * Current title, null if unset. Java reports changes directly via TerminalOutput;
+     * for native selections the session compares titles after draining replies.
+     */
+    String getTitle();
+
+    /** Java selection returns its live emulator; other selections return null. */
+    TerminalEmulator getEmulator();
+
+    /**
+     * Native selections return an owned active-grid snapshot; Java returns null without
+     * copying its screen. A native adapter must retain its latest frame and title on
+     * completion or close, before releasing native state, for post-exit reads.
+     */
+    SessionFrame getFrame();
+
+    /**
+     * Transfer all pending parser replies, in order, exactly once. Drain after factory
+     * creation and each feed, resize, reset and complete, before the next operation.
+     * Java replies already go directly to TerminalOutput, so its drain is always empty.
+     * Native replies use only this path. Return an empty array if empty or closed.
+     * A native overflow is a fatal operation failure after consumption, never a retry.
+     */
+    byte[] drainReplies();
+
+    /** Append completionText(exitStatus) after final output. No-op if already completed or closed. */
+    void complete(int exitStatus);
+
+    /** Release resources once, even on early abort without completion. Retain display and title. */
+    @Override
+    void close();
+
+    static byte[] completionText(int exitStatus) {
+        String text = "\r\n[Process completed";
+        if (exitStatus > 0) text += " (code " + exitStatus + ")";
+        else if (exitStatus < 0) text += " (signal " + (-(long) exitStatus) + ")";
+        return (text + " - press Enter]").getBytes(StandardCharsets.UTF_8);
+    }
+}

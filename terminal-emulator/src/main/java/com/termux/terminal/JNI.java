@@ -38,4 +38,12 @@ final class JNI {
     /** Close a file descriptor through the close(2) system call. */
     public static native void close(int fileDescriptor);
 
+    /**
+     * Set O_NONBLOCK on a file descriptor using fcntl(2).
+     * Kept in JNI because Os.fcntlInt is only public from API 30.
+     *
+     * @return 0 on success, or the positive errno value on failure.
+     */
+    public static native int setNonBlocking(int fileDescriptor);
+
 }

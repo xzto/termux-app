@@ -1,4 +1,5 @@
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
 #include <signal.h>
@@ -215,4 +216,25 @@ JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_waitFor(JNIEnv* TERMUX_UNUSE
 JNIEXPORT void JNICALL Java_com_termux_terminal_JNI_close(JNIEnv* TERMUX_UNUSED(env), jclass TERMUX_UNUSED(clazz), jint fileDescriptor)
 {
     close(fileDescriptor);
+}
+
+JNIEXPORT jint JNICALL Java_com_termux_terminal_JNI_setNonBlocking(JNIEnv* TERMUX_UNUSED(env), jclass TERMUX_UNUSED(clazz), jint fileDescriptor)
+{
+    int flags;
+    do {
+        flags = fcntl(fileDescriptor, F_GETFL);
+    } while (flags == -1 && errno == EINTR);
+    if (flags == -1) {
+        int error = errno;
+        return error != 0 ? error : EIO;
+    }
+    int result;
+    do {
+        result = fcntl(fileDescriptor, F_SETFL, flags | O_NONBLOCK);
+    } while (result == -1 && errno == EINTR);
+    if (result == -1) {
+        int error = errno;
+        return error != 0 ? error : EIO;
+    }
+    return 0;
 }

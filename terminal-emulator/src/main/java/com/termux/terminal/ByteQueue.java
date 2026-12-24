@@ -1,7 +1,9 @@
 package com.termux.terminal;
 
-/** A circular byte buffer allowing one producer and one consumer thread. */
+/** A synchronized circular byte buffer. */
 final class ByteQueue {
+
+    enum OfferResult { ACCEPTED, FULL, CLOSED }
 
     private final byte[] mBuffer;
     private int mHead;
@@ -14,7 +16,7 @@ final class ByteQueue {
 
     public synchronized void close() {
         mOpen = false;
-        notify();
+        notifyAll();
     }
 
     public synchronized int read(byte[] buffer, boolean block) {
@@ -47,20 +49,35 @@ final class ByteQueue {
             offset += bytesToCopy;
             totalRead += bytesToCopy;
         }
-        if (wasFull) notify();
+        if (wasFull) notifyAll();
         return totalRead;
     }
 
+    boolean tryWrite(byte[] bytes) {
+        return offer(bytes, 0, bytes.length) == OfferResult.ACCEPTED;
+    }
+
+    /** Copy an entire slice without waiting for space, or leave the queue unchanged. */
+    synchronized OfferResult offer(byte[] bytes, int offset, int count) {
+        if (offset < 0 || count < 0 || offset > bytes.length - count) {
+            throw new IndexOutOfBoundsException("Invalid byte slice");
+        }
+        if (!mOpen) return OfferResult.CLOSED;
+        if (count > mBuffer.length - mStoredBytes) return OfferResult.FULL;
+        if (count > 0) appendLocked(bytes, offset, count);
+        return OfferResult.ACCEPTED;
+    }
+
     /**
-     * Attempt to write the specified portion of the provided buffer to the queue.
-     * <p/>
-     * Returns whether the output was totally written, false if it was closed before.
+     * Stream the entire slice, waiting for space as needed. Unlike offer, a blocking write
+     * can release the monitor between chunks. Returns false if closed before completion.
      */
     public boolean write(byte[] buffer, int offset, int lengthToWrite) {
-        if (lengthToWrite + offset > buffer.length) {
-            throw new IllegalArgumentException("length + offset > buffer.length");
-        } else if (lengthToWrite <= 0) {
+        if (lengthToWrite <= 0) {
             throw new IllegalArgumentException("length <= 0");
+        }
+        if (offset < 0 || offset > buffer.length - lengthToWrite) {
+            throw new IllegalArgumentException("Invalid byte slice");
         }
 
         final int bufferLength = mBuffer.length;
@@ -75,34 +92,26 @@ final class ByteQueue {
                     }
                 }
                 if (!mOpen) return false;
-                final boolean wasEmpty = mStoredBytes == 0;
-                int bytesToWriteBeforeWaiting = Math.min(lengthToWrite, bufferLength - mStoredBytes);
-                lengthToWrite -= bytesToWriteBeforeWaiting;
-
-                while (bytesToWriteBeforeWaiting > 0) {
-                    int tail = mHead + mStoredBytes;
-                    int oneRun;
-                    if (tail >= bufferLength) {
-                        // Buffer: [.............]
-                        // ________________H_______T
-                        // =>
-                        // Buffer: [.............]
-                        // ___________T____H
-                        // onRun= _____----_
-                        tail = tail - bufferLength;
-                        oneRun = mHead - tail;
-                    } else {
-                        oneRun = bufferLength - tail;
-                    }
-                    int bytesToCopy = Math.min(oneRun, bytesToWriteBeforeWaiting);
-                    System.arraycopy(buffer, offset, mBuffer, tail, bytesToCopy);
-                    offset += bytesToCopy;
-                    bytesToWriteBeforeWaiting -= bytesToCopy;
-                    mStoredBytes += bytesToCopy;
-                }
-                if (wasEmpty) notify();
+                int count = Math.min(lengthToWrite, bufferLength - mStoredBytes);
+                appendLocked(buffer, offset, count);
+                offset += count;
+                lengthToWrite -= count;
             }
         }
         return true;
+    }
+
+    /** Caller holds the monitor and has checked that the non-empty slice fits. */
+    private void appendLocked(byte[] bytes, int offset, int count) {
+        int toEnd = mBuffer.length - mHead;
+        int tail = mStoredBytes >= toEnd ? mStoredBytes - toEnd : mHead + mStoredBytes;
+        int first = Math.min(count, mBuffer.length - tail);
+        System.arraycopy(bytes, offset, mBuffer, tail, first);
+        if (first < count) {
+            System.arraycopy(bytes, offset + first, mBuffer, 0, count - first);
+        }
+        boolean wasEmpty = mStoredBytes == 0;
+        mStoredBytes += count;
+        if (wasEmpty) notifyAll();
     }
 }

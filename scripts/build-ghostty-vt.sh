@@ -51,7 +51,7 @@ fi
 build_vt() {
     local prefix=$1
     shift
-    (cd "$SOURCE" && "$ZIG" build -Demit-lib-vt --release=safe -Dsimd=false "$@" --prefix "$prefix")
+    (cd "$SOURCE" && "$ZIG" build -Demit-lib-vt --release=safe -Dsimd=true "$@" --prefix "$prefix")
     [[ -f $prefix/include/ghostty/vt.h && -f $prefix/lib/libghostty-vt.a ]] || fail "missing VT artifacts in $prefix"
 }
 
@@ -76,39 +76,64 @@ if [[ $mode == android || $mode == all ]]; then
     grep -Eq "^[[:space:]]*Pkg\\.Revision[[:space:]]*=[[:space:]]*${NDK_VERSION//./\\.}[[:space:]]*$" "$ANDROID_NDK_HOME/source.properties" || fail 'incorrect NDK revision'
     readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
     [[ -x $readelf ]] || fail 'NDK llvm-readelf not found'
-    build_vt "$WORK/arm64-v8a" -Dtarget=aarch64-linux-android.29
-    clang="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+    abi=${GHOSTTY_VT_ABI:-arm64-v8a}
+    case $abi in
+        arm64-v8a)
+            zig_target=aarch64-linux-android.29
+            clang_triple=aarch64-linux-android29
+            elf_machine=AArch64
+            ;;
+        x86_64)
+            zig_target=x86_64-linux-android.29
+            clang_triple=x86_64-linux-android29
+            elf_machine='Advanced Micro Devices X86-64'
+            ;;
+        *) fail "unsupported GHOSTTY_VT_ABI: $abi (use arm64-v8a or x86_64)" ;;
+    esac
+    build_vt "$WORK/$abi" -Dtarget="$zig_target"
+    clang="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${clang_triple}-clang"
     [[ -x $clang ]] || fail 'NDK Android API 29 clang not found'
-    mkdir -p "$WORK/jniLibs/arm64-v8a"
+    rm -rf "$WORK/jniLibs"
+    mkdir -p "$WORK/jniLibs/$abi"
     "$clang" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -fvisibility=hidden \
         -Wl,--exclude-libs,ALL -Wl,-z,defs -Wl,-z,max-page-size=16384 -Wl,-soname,libtermux-ghostty.so \
-        -I"$WORK/arm64-v8a/include" -I"$ROOT/terminal-emulator/src/main/jni" \
+        -I"$WORK/$abi/include" -I"$ROOT/terminal-emulator/src/main/jni" \
         "$ROOT/terminal-emulator/src/main/jni/ghostty_vt_bridge.c" \
         "$ROOT/terminal-emulator/src/ghosttyAndroidTest/jni/ghostty_vt_jni.c" \
-        "$WORK/arm64-v8a/lib/libghostty-vt.a" -lm -ldl -llog \
-        -o "$WORK/jniLibs/arm64-v8a/libtermux-ghostty.so"
-    (cd "$ROOT" && unset JITPACK_NDK_VERSION && ./gradlew -PghosttyVt=true :terminal-emulator:assembleDebugAndroidTest)
+        "$WORK/$abi/lib/libghostty-vt.a" -lm -ldl -llog \
+        -o "$WORK/jniLibs/$abi/libtermux-ghostty.so"
+    (cd "$ROOT" && unset JITPACK_NDK_VERSION && ./gradlew -PghosttyVt=true -PghosttyVtAbi="$abi" :terminal-emulator:assembleDebugAndroidTest)
     apk_dir="$ROOT/terminal-emulator/build/outputs/apk/androidTest/debug"
     mapfile -t apks < <(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print)
     [[ ${#apks[@]} -eq 1 ]] || fail 'expected exactly one debug androidTest APK'
     tmp=$(mktemp -d)
     trap 'rm -rf -- "$tmp"' EXIT
     unzip -Z1 "${apks[0]}" > "$tmp/entries"
-    grep -Fxq 'lib/arm64-v8a/libtermux-ghostty.so' "$tmp/entries" || fail 'APK missing libtermux-ghostty.so'
-    if grep '^lib/' "$tmp/entries" | grep -Ev '^lib/($|arm64-v8a/($|[^/]+\.so$))' >/dev/null; then
+    for name in libtermux.so libtermux-ghostty.so; do
+        grep -Fxq "lib/$abi/$name" "$tmp/entries" || fail "APK missing $name"
+    done
+    if grep '^lib/' "$tmp/entries" | grep -Ev "^lib/($|${abi}/($|[^/]+\.so$))" >/dev/null; then
         fail 'APK contains unexpected native library paths or ABIs'
     fi
-    unzip -q "${apks[0]}" 'lib/arm64-v8a/*.so' -d "$tmp"
-    "$readelf" --dyn-syms -W "$tmp/lib/arm64-v8a/libtermux-ghostty.so" > "$tmp/symbols"
+    unzip -q "${apks[0]}" "lib/$abi/*.so" -d "$tmp"
+    "$readelf" --dyn-syms -W "$tmp/lib/$abi/libtermux-ghostty.so" > "$tmp/symbols"
     awk '$4 == "FUNC" && $5 == "GLOBAL" && $6 == "DEFAULT" && $7 != "UND" { print $8 }' \
         "$tmp/symbols" > "$tmp/exports"
-    for method in Create Feed Resize Snapshot Drain Destroy; do
-        symbol="Java_com_termux_terminal_GhosttyVt_native$method"
-        grep -Fxq "$symbol" "$tmp/exports" || fail "missing JNI export: $symbol"
+    for method in Create Feed Resize Reset Metadata Snapshot Drain Destroy; do
+        printf 'Java_com_termux_terminal_GhosttyVt_native%s\n' "$method"
+    done | LC_ALL=C sort > "$tmp/expected-jni"
+    awk '/^Java_/' "$tmp/exports" | LC_ALL=C sort > "$tmp/actual-jni"
+    cmp -s "$tmp/expected-jni" "$tmp/actual-jni" || fail 'Ghostty JNI exports do not match expected methods'
+    "$readelf" --dyn-syms -W "$tmp/lib/$abi/libtermux.so" > "$tmp/termux-symbols"
+    awk '$4 == "FUNC" && $5 == "GLOBAL" && $6 == "DEFAULT" && $7 != "UND" { print $8 }' \
+        "$tmp/termux-symbols" > "$tmp/termux-exports"
+    for method in createSubprocess setPtyWindowSize setPtyUTF8Mode waitFor close setNonBlocking; do
+        symbol="Java_com_termux_terminal_JNI_$method"
+        grep -Fxq "$symbol" "$tmp/termux-exports" || fail "missing JNI export: $symbol"
     done
-    for lib in "$tmp"/lib/arm64-v8a/*.so; do
+    for lib in "$tmp/lib/$abi"/*.so; do
         "$readelf" -hW "$lib" > "$tmp/header"
-        grep -Eq 'Machine:[[:space:]]+AArch64[[:space:]]*$' "$tmp/header" || fail "not AArch64: $lib"
+        grep -Eq "Machine:[[:space:]]+${elf_machine}[[:space:]]*$" "$tmp/header" || fail "not ${elf_machine}: $lib"
         "$readelf" -lW "$lib" > "$tmp/program-headers"
         mapfile -t alignments < <(awk '$1 == "LOAD" {print $NF}' "$tmp/program-headers")
         [[ ${#alignments[@]} -gt 0 ]] || fail "no LOAD segments: $lib"
