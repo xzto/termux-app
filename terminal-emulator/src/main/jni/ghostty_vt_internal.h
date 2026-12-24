@@ -24,6 +24,8 @@ typedef struct {
 
 struct GhosttyVt {
     GhosttyTerminal terminal;
+    GhosttyKeyEncoder key_encoder;
+    GhosttyKeyEvent key_event;
     GhosttyRenderState render_state;
     GhosttyRenderStateImageIterator image_iterator;
     GhosttySizeReportSize size;
@@ -36,5 +38,7 @@ struct GhosttyVt {
     int32_t scroll_counter;
     VtEventProbe probe;
 };
+
+GhosttyKey vt_ghostty_key(uint8_t id);
 
 #endif

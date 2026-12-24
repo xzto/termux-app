@@ -6,6 +6,8 @@
 #include <stdint.h>
 
 #define VT_REPLY_LIMIT 4096
+#define VT_KEY_TEXT_LIMIT 256
+#define VT_KEY_OUTPUT_LIMIT 128
 
 // Scrollback is bounded below the 32 MiB allocator budget. Ghostty prunes at
 // page granularity, so the effective row count can rise above the line limit.
@@ -118,5 +120,29 @@ int32_t vt_scroll_counter(const GhosttyVt *vt);
 void vt_clear_scroll_counter(GhosttyVt *vt);
 // Clears and returns VT_EVENT_* bits accumulated since the last call.
 uint32_t vt_take_events(GhosttyVt *vt);
+
+// Native key action and input. Key IDs are TerminalKeyEvent.Key ordinals;
+// mods use the Ghostty modifier layout.
+typedef enum {
+    VT_KEY_ACTION_RELEASE = 0,
+    VT_KEY_ACTION_PRESS = 1,
+    VT_KEY_ACTION_REPEAT = 2,
+} VtKeyAction;
+
+typedef struct {
+    uint8_t key;
+    uint8_t action;
+    uint16_t mods;
+    uint16_t consumed_mods;
+    const uint8_t *utf8;
+    size_t utf8_len;
+    uint32_t unshifted_codepoint;
+    bool composing;
+} VtKeyInput;
+
+bool vt_keyboard_supported(const GhosttyVt *vt);
+// 0 = bytes or no output, -1 = unsupported, -2 = error/oversize.
+// On success *out is malloc-owned; length 0 means no output and *out is NULL.
+int vt_encode_key(GhosttyVt *vt, const VtKeyInput *in, uint8_t **out, size_t *len);
 
 #endif

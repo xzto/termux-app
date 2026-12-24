@@ -1,0 +1,55 @@
+# Curated key encoding vectors derived from Ghostty src/input/key_encode.zig
+# at commit 5123a918e0fcac363bbeeb8fbb906a72eaa7a6d8 (MIT, see ghostty-LICENSE.txt).
+# Columns (TAB separated):
+# name kitty_flags cursor_app keypad_app backarrow alt_esc modify_other key action mods consumed_mods utf8_hex unshifted composing expected_hex
+# utf8_hex/expected_hex use '-' for empty. Names follow TerminalKeyEvent.Key.
+legacy-enter	0	0	0	0	1	0	ENTER	PRESS	0	0	-	0	0	0d
+legacy-tab	0	0	0	0	1	0	TAB	PRESS	0	0	-	0	0	09
+legacy-backspace-decbkm-reset	0	0	0	0	1	0	BACKSPACE	PRESS	0	0	-	0	0	7f
+legacy-backspace-decbkm-set	0	0	0	1	1	0	BACKSPACE	PRESS	0	0	-	0	0	08
+legacy-arrow-up-normal	0	0	0	0	1	0	ARROW_UP	PRESS	0	0	-	0	0	1b5b41
+legacy-arrow-up-application	0	1	0	0	1	0	ARROW_UP	PRESS	0	0	-	0	0	1b4f41
+legacy-keypad-1-normal	0	0	0	0	1	0	NUMPAD_1	PRESS	0	0	31	0	0	31
+legacy-keypad-1-application	0	0	1	0	1	0	NUMPAD_1	PRESS	0	0	31	0	0	1b4f71
+legacy-alt-c	0	0	0	0	1	0	C	PRESS	4	0	63	0	0	1b63
+legacy-ctrl-c	0	0	0	0	1	0	C	PRESS	2	0	63	0	0	03
+legacy-ctrl-shift-backspace	0	0	0	0	1	0	BACKSPACE	PRESS	3	0	-	0	0	08
+legacy-ctrl-alt-shift-backspace	0	0	0	0	1	0	BACKSPACE	PRESS	7	0	-	0	0	1b08
+legacy-modify-other-ctrl-p	0	0	0	0	1	1	P	PRESS	2	0	70	0	0	1b5b32373b353b3131327e
+legacy-modify-other-alt-escape	0	0	0	0	1	1	ESCAPE	PRESS	4	0	-	0	0	1b5b32373b333b32377e
+legacy-ctrl-alt-c	0	0	0	0	1	0	C	PRESS	6	0	63	0	0	1b03
+legacy-ctrl-space	0	0	0	0	1	0	SPACE	PRESS	2	0	20	0	0	00
+legacy-f1-ctrl	0	0	0	0	1	0	F1	PRESS	2	0	-	0	0	1b5b313b3550
+legacy-alt-unicode	0	0	0	0	1	0	UNIDENTIFIED	PRESS	4	0	c3a9	233	0	1bc3a9
+legacy-dead-enter	0	0	0	0	1	0	ENTER	PRESS	0	0	41	13	0	41
+legacy-keypad-enter	0	0	0	0	1	0	NUMPAD_ENTER	PRESS	0	0	-	0	0	0d
+legacy-shift-arrow-up	0	0	0	0	1	0	ARROW_UP	PRESS	1	0	-	0	0	1b5b313b3241
+kitty-plain-text	1	0	0	0	0	0	A	PRESS	0	0	61626364	0	0	61626364
+kitty-repeat-disambiguate	1	0	0	0	0	0	A	REPEAT	0	0	61	0	0	61
+kitty-enter-disambiguate	1	0	0	0	0	0	ENTER	PRESS	0	0	-	0	0	0d
+kitty-backspace-decbkm-set	1	0	0	1	1	0	BACKSPACE	PRESS	0	0	-	0	0	7f
+kitty-release-enter-suppressed	3	0	0	0	0	0	ENTER	RELEASE	0	0	-	0	0	-
+kitty-report-all-enter-release	11	0	0	0	0	0	ENTER	RELEASE	0	0	-	0	0	1b5b31333b313a3375
+kitty-report-all-backspace-release	11	0	0	0	0	0	BACKSPACE	RELEASE	0	0	-	0	0	1b5b3132373b313a3375
+kitty-shift-backspace	1	0	0	0	0	0	BACKSPACE	PRESS	1	0	-	0	0	1b5b3132373b3275
+kitty-alt-backspace	1	0	0	0	0	0	BACKSPACE	PRESS	4	4	-	0	0	1b5b3132373b3375
+kitty-shift-enter	1	0	0	0	0	0	ENTER	PRESS	1	0	-	0	0	1b5b31333b3275
+kitty-shift-tab	1	0	0	0	0	0	TAB	PRESS	1	0	-	0	0	1b5b393b3275
+kitty-all-enter	31	0	0	0	0	0	ENTER	PRESS	0	0	-	0	0	1b5b313375
+kitty-all-ctrl	31	0	0	0	0	0	CONTROL_LEFT	PRESS	2	0	-	0	0	1b5b35373434323b3575
+kitty-all-ctrl-release	31	0	0	0	0	0	CONTROL_LEFT	RELEASE	2	0	-	0	0	1b5b35373434323b353a3375
+kitty-shift-a-alternates	5	0	0	0	0	0	A	PRESS	1	0	41	97	0	1b5b39373a36353b3275
+kitty-caps-j	29	0	0	0	0	0	J	PRESS	16	0	4a	106	0	1b5b3130363b36353b373475
+kitty-alternates-colon	29	0	0	0	0	0	SEMICOLON	PRESS	1	0	3a	59	0	1b5b35393a35383b323b353875
+kitty-ru-alternates	29	0	0	0	0	0	SEMICOLON	PRESS	0	0	d187	1095	0	1b5b313039353a3a35393b3b3130393575
+kitty-associated-ctrl-j	29	0	0	0	0	0	J	PRESS	2	0	6a	106	0	1b5b3130363b3575
+kitty-associated-shift-j	29	0	0	0	0	0	J	PRESS	1	0	4a	106	0	1b5b3130363a37343b323b373475
+kitty-associated-release-j	31	0	0	0	0	0	J	RELEASE	1	0	4a	106	0	1b5b3130363a37343b323a3375
+kitty-composing-shift	1	0	0	0	0	0	A	PRESS	1	0	-	0	1	-
+kitty-composing-alt-shift-left	9	0	0	0	0	0	SHIFT_LEFT	PRESS	1	0	-	0	1	1b5b35373434313b3275
+kitty-composed-text-report-all	31	0	0	0	0	0	UNIDENTIFIED	PRESS	0	0	c3bb	0	0	c3bb
+kitty-text-fallback-release	31	0	0	0	0	0	UNIDENTIFIED	RELEASE	1	0	21	0	0	-
+kitty-keypad-number	31	0	0	0	0	0	NUMPAD_1	PRESS	0	0	31	0	0	1b5b35373430303b3b343975
+kitty-backspace-decbkm-all	31	0	0	1	1	0	BACKSPACE	PRESS	0	0	-	0	0	1b5b31323775
+legacy-modify-other-ctrl-shift-h	0	0	0	0	1	1	H	PRESS	3	0	48	0	0	1b5b32373b363b37327e
+legacy-alt-digit-modify	0	0	0	0	1	1	DIGIT_8	PRESS	4	0	38	0	0	1b5b32373b333b35367e

@@ -94,6 +94,58 @@ Java_com_termux_terminal_GhosttyVt_nativeDrain(JNIEnv *env, jclass cls, jlong ha
     return result;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeKeyboardSupported(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    return vt_keyboard_supported(owner(handle)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeEncodeKey(
+    JNIEnv *env, jclass cls, jlong handle, jint key, jint action, jint mods,
+    jint consumed_mods, jbyteArray utf8, jint unshifted_codepoint, jboolean composing) {
+    (void)cls;
+    if (key < 0 || key > UINT8_MAX || action < 0 || action > VT_KEY_ACTION_REPEAT ||
+        mods < 0 || mods > UINT16_MAX || consumed_mods < 0 || consumed_mods > UINT16_MAX)
+        return NULL;
+    jsize utf8_len = utf8 ? (*env)->GetArrayLength(env, utf8) : 0;
+    if (utf8_len < 0 || utf8_len > VT_KEY_TEXT_LIMIT) return NULL;
+    uint8_t *copy = utf8_len ? malloc((size_t)utf8_len) : NULL;
+    if (utf8_len && !copy) {
+        jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (error) (*env)->ThrowNew(env, error, "VT key text allocation failed");
+        return NULL;
+    }
+    if (utf8_len) {
+        (*env)->GetByteArrayRegion(env, utf8, 0, utf8_len, (jbyte *)copy);
+        if ((*env)->ExceptionCheck(env)) {
+            free(copy);
+            return NULL;
+        }
+    }
+    VtKeyInput input = {
+        .key = (uint8_t)key,
+        .action = (uint8_t)action,
+        .mods = (uint16_t)mods,
+        .consumed_mods = (uint16_t)consumed_mods,
+        .utf8 = copy,
+        .utf8_len = (size_t)utf8_len,
+        .unshifted_codepoint = (uint32_t)unshifted_codepoint,
+        .composing = composing == JNI_TRUE,
+    };
+    uint8_t *encoded = NULL;
+    size_t encoded_len = 0;
+    int result = vt_encode_key(owner(handle), &input, &encoded, &encoded_len);
+    free(copy);
+    if (result != 0) return NULL;
+    jbyteArray output = (*env)->NewByteArray(env, (jsize)encoded_len);
+    if (output && encoded_len)
+        (*env)->SetByteArrayRegion(env, output, 0, (jsize)encoded_len, (jbyte *)encoded);
+    free(encoded);
+    return output;
+}
+
 JNIEXPORT void JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeDestroy(JNIEnv *env, jclass cls, jlong handle) {
     (void)env;
