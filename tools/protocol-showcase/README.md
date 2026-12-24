@@ -83,21 +83,26 @@ make test                           # --self-test + list/dump smoke checks
 ```
 
 Menu keys: `Up`/`Down` (or `k`/`j`) move, `Enter` runs the selected showcase,
-`a` runs all showcases in order, `q` or `Ctrl-C` exits. Each showcase waits for
-a key before returning to the menu.
+`a` runs all showcases in order, `?` or `h` shows help, `q`, `Q` or `Ctrl-C`
+exits. Each showcase waits for a key before returning to the menu. The menu
+hides the cursor while displayed, clips its rows/help/footer inside the terminal
+width (leaving the final column unused) so inverse-video padding cannot wrap
+into a cursor-like cell, and shows the result of the last run in its footer.
 
 `--dump` writes **raw** terminal control sequences, not escaped text. Redirect it
 to a file unless you intentionally want to send the stream to a terminal.
 
 ### Cleanup and safety
 
-On normal exit, `q`, `SIGINT`/`SIGTERM`/`SIGHUP`/`SIGQUIT`, the program emits a
-cleanup sequence that cancels any active test: reset SGR, show cursor, reset
-scroll region and autowrap/origin modes, leave alternate screen, disable mouse
-(1000/1002/1003/1005/1006/1015), bracketed paste (2004), focus reporting (1004),
-in-band resize (2048), color-scheme updates (2031), synchronized output (2026),
-reset keypad/cursor-key modes, and restore the original `termios`. Showcase 5
-pops the kitty keyboard flags it pushed (`CSI < u`).
+Cleanup runs after every showcase and on final exit (normal `q`/`Q`/`Ctrl-C` or
+`SIGINT`/`SIGTERM`/`SIGHUP`/`SIGQUIT`). It cancels any active test: reset SGR
+and cursor style (DECSCUSR `CSI 0 SP q`), show cursor, clear the screen and
+home the cursor, reset scroll region and autowrap/origin modes, leave alternate
+screen, disable mouse (1000/1002/1003/1005/1006/1015), bracketed paste (2004),
+focus reporting (1004), in-band resize (2048), color-scheme updates (2031),
+synchronized output (2026), reset keypad/cursor-key modes, and, on final exit,
+restore the original `termios`. Showcase 5 pops the Kitty keyboard flags it
+pushed (`CSI < u`); cleanup tracks the push and also pops them if interrupted.
 
 Showcase 4 demonstrates selective delete (`a=d,d=i,i=101`) and delete-all
 (`a=d,d=a`), sent only when that showcase runs. If a run transmitted any of its
@@ -124,6 +129,10 @@ Menu`; custom palette entries and the previous title are not preserved.
 - the generated 16x12 RGBA PNG (signature, IHDR, every chunk CRC32, stored
   deflate header and Adler32 checksum);
 - base64 encode/decode roundtrip with the clipboard fixture string;
+- the cleanup sequence contains the cursor style/visibility, mode reset, and
+  clear-screen + home-cursor tokens;
+- every menu row fits in 65 columns (the 66-column lab terminal) and contains no
+  escape sequences;
 - every showcase generator produces non-empty output containing its required
   protocol token and ending with the cleanup sequence.
 
@@ -181,6 +190,9 @@ license (see the top-level `LICENSE.md`).
   terminal emulator and its permission policy.
 - `--self-test` validates the PNG container/stream and generated protocol
   tokens, not pixel-level rendering or terminal-side interpretation.
-- The menu assumes a terminal at least 24 rows tall for showcase 18's scroll
-  region test; the region is clamped to the visible height on smaller windows,
-  and the size falls back to 24 rows if `TIOCGWINSZ` is unavailable.
+- The menu assumes a terminal at least 24 rows tall to display all rows plus
+  the footer without scrolling; rows, help and footer text are clipped inside
+  the terminal width on narrower windows, leaving the final column unused.
+  Showcase 18's scroll region is clamped to the visible height on smaller
+  windows, and the size falls back to 24 rows if
+  `TIOCGWINSZ` is unavailable.

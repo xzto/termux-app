@@ -31,14 +31,17 @@ static int g_have_termios = 0;
 static struct termios g_orig_termios;
 static volatile sig_atomic_t g_stop = 0;
 static unsigned g_graphics_ids; /* bits 0..2: image ids 101..103 uploaded by this run */
+static int g_kitty_flags_pushed = 0;
 static int g_final_cleanup_done = 0;
 
 /* Safe to send on every exit: leave alt screen, disable input modes,
- * clear scroll region/SGR, show cursor, reset keypad/cursor modes.
- * Kitty keyboard pop and image deletes are handled by their showcases or
- * targeted cleanup; no RIS here: that would wipe the user's scrollback. */
+ * clear scroll region/SGR, reset cursor style, show cursor, clear screen
+ * and home cursor, reset keypad/cursor modes. Kitty keyboard pop and image
+ * deletes are tracked and emitted by cleanup_sequences; no RIS here: that
+ * would wipe the user's scrollback. */
 static const char CLEANUP[] =
     ESC "[0m"
+    ESC "[0 q"
     ESC "[?25h"
     ESC "[?7h"
     ESC "[?6l"
@@ -57,6 +60,8 @@ static const char CLEANUP[] =
     ESC "[?2026l"
     ESC ">"
     ESC "[?1l"
+    ESC "[2J"
+    ESC "[H"
     ESC "[0m";
 
 /* ------------------------------------------------------------------ */
@@ -210,12 +215,21 @@ static void wait_key(const char *prompt)
 /* Terminal mode, cleanup, winsize                                     */
 /* ------------------------------------------------------------------ */
 
+static void kitty_pop_flags(void)
+{
+    if (g_kitty_flags_pushed) {
+        emit(CSI "<u");
+        g_kitty_flags_pushed = 0;
+    }
+}
+
 static void cleanup_sequences(void)
 {
     unsigned mask = g_graphics_ids;
     int id;
 
     g_graphics_ids = 0;
+    kitty_pop_flags();
     for (id = 0; id < 3; id++) {
         if (mask & (1u << id))
             emitf(ESC "_Ga=d,d=I,i=%d,q=2" ST, 101 + id);
@@ -569,7 +583,7 @@ static char *b64_alloc(const uint8_t *data, size_t len)
 
 static void showcase_begin(const char *title, const char *expected)
 {
-    emit(ESC "[0m" ESC "[2J" ESC "[H");
+    emit(ESC "[0m" ESC "[?25h" ESC "[2J" ESC "[H");
     emitf(ESC "[1;36m%s" ESC "[0m\r\n", title);
     if (expected)
         emitf(ESC "[2mEXPECTED: %s" ESC "[0m\r\n\r\n", expected);
@@ -805,6 +819,7 @@ static void show_keyboard(void)
     if (g_stop)
         return;
     emit(CSI ">31u" CSI "?u");
+    g_kitty_flags_pushed = 1;
     if (g_interactive) {
         unsigned char buf[256];
         size_t n = collect_input(buf, sizeof buf, 400, 120);
@@ -832,9 +847,12 @@ static void show_keyboard(void)
                     break;
             }
         }
-        emit("\r\n" CSI "<u\r\n");
+        emit("\r\n");
+        kitty_pop_flags();
+        emit("\r\n");
     } else {
-        emit(CSI "<u\r\n");
+        kitty_pop_flags();
+        emit("\r\n");
     }
     wait_key("PASS if query returned CSI ? flags u and typed keys produced CSI ... u reports.\r\nPress any key to return...");
 }
@@ -1363,21 +1381,103 @@ static void run_showcase(size_t idx)
 
 enum { KEY_UP = 1000, KEY_DOWN, KEY_ENTER };
 
-static void draw_menu(size_t sel)
+static size_t format_menu_row(char *out, size_t cap, size_t idx, int selected)
+{
+    int n;
+
+    if (idx >= NSCASES || cap == 0)
+        return 0;
+    if (selected)
+        n = snprintf(out, cap, "> %2zu. %-15s %-40s", idx + 1, SHOWCASES[idx].slug, SHOWCASES[idx].name);
+    else
+        n = snprintf(out, cap, "  %2zu. %-15s %s", idx + 1, SHOWCASES[idx].slug, SHOWCASES[idx].name);
+    if (n < 0)
+        return 0;
+    return (size_t)n < cap ? (size_t)n : cap - 1;
+}
+
+/* Keep the last column unused so writing a full-width inverse-video line
+ * cannot wrap and look like a second cursor. */
+static void emit_line_clipped(const char *s, int cols)
+{
+    size_t n = strlen(s);
+    int limit = cols > 1 ? cols - 1 : 0;
+
+    if (limit > 0 && n > (size_t)limit)
+        n = (size_t)limit;
+    emit_n(s, n);
+}
+
+static void draw_menu(size_t sel, const char *status)
 {
     size_t i;
+    int rows, cols;
 
-    emit(ESC "[2J" ESC "[H");
-    emit(ESC "[1;36mProtocol Showcase" ESC "[0m - terminal protocol test menu\r\n");
-    emit(ESC "[2mSelect with Up/Down or j/k, Enter to run, a to run all, q to quit." ESC "[0m\r\n\r\n");
+    get_winsize(&rows, &cols);
+    (void)rows;
+    emit(ESC "[?25l" ESC "[2J" ESC "[H");
+    emit(ESC "[1;36m");
+    emit_line_clipped("Protocol Showcase - terminal protocol test menu", cols);
+    emit(ESC "[0m\r\n");
+    emit(ESC "[2m");
+    emit_line_clipped("Select with Up/Down or j/k; Enter run; a run all; q quit; ? help.", cols);
+    emit(ESC "[0m\r\n\r\n");
     for (i = 0; i < NSCASES; i++) {
-        if (i == sel)
-            emitf(ESC "[7m> %2zu. %-15s %-45s" ESC "[0m\r\n", i + 1, SHOWCASES[i].slug, SHOWCASES[i].name);
-        else
-            emitf("  %2zu. %-15s %s\r\n", i + 1, SHOWCASES[i].slug, SHOWCASES[i].name);
+        char row[256];
+        format_menu_row(row, sizeof row, i, i == sel);
+        if (i == sel) {
+            emit(ESC "[7m");
+            emit_line_clipped(row, cols);
+            emit(ESC "[0m\r\n");
+        } else {
+            emit_line_clipped(row, cols);
+            emit("\r\n");
+        }
     }
     emit("\r\n");
-    emit(ESC "[2mEach test returns here after you press a key. Cleanup disables all test modes on exit." ESC "[0m\r\n");
+    emit(ESC "[2m");
+    emit_line_clipped(status && *status ? status : "Every test cleans up all modes on exit.", cols);
+    /* Exactly 24 lines; omitting the trailing newline keeps 24-row terminals
+     * from scrolling the menu. */
+    emit(ESC "[0m");
+}
+
+static void draw_help(void)
+{
+    static const char *lines[] = {
+        "Protocol Showcase help",
+        "",
+        "  Up/Down or k/j   move selection",
+        "  Enter            run selected showcase",
+        "  a                run all showcases",
+        "  ? or h           show this help",
+        "  q or Ctrl-C      quit and restore the shell",
+        "",
+        "Each showcase waits for a key, then cleanup disables its test",
+        "modes before returning to this menu. Exit cleanup clears the",
+        "screen, homes and shows the cursor, resets DECSCUSR style,",
+        "keypad/cursor keys, mouse, focus, bracketed paste, alternate",
+        "screen, sync, resize, color-scheme and Kitty keyboard flags,",
+        "and frees tracked Kitty graphics images.",
+        "",
+        "Press any key to return to the menu (q quits).",
+    };
+    size_t i;
+    int rows, cols;
+
+    get_winsize(&rows, &cols);
+    (void)rows;
+    emit(ESC "[?25l" ESC "[2J" ESC "[H");
+    for (i = 0; i < sizeof lines / sizeof lines[0]; i++) {
+        if (i == 0)
+            emit(ESC "[1;36m");
+        else if (i == sizeof lines / sizeof lines[0] - 1)
+            emit(ESC "[2m");
+        emit_line_clipped(lines[i], cols);
+        if (i == 0 || i == sizeof lines / sizeof lines[0] - 1)
+            emit(ESC "[0m");
+        emit("\r\n");
+    }
 }
 
 static int menu_read_key(void)
@@ -1408,16 +1508,33 @@ static int menu_read_key(void)
             return KEY_DOWN;
         if (c == '\r' || c == '\n')
             return KEY_ENTER;
-        if (c == 'q' || c == 3)
+        if (c == 'q' || c == 'Q' || c == 3)
             return 'q';
         if (c == 'a')
             return 'a';
+        if (c == '?' || c == 'h')
+            return '?';
     }
+}
+
+static int help_read_key(void)
+{
+    unsigned char c;
+
+    while (!g_stop) {
+        if (read_bytes_timeout(&c, 1, 250) <= 0)
+            continue;
+        if (c == 'q' || c == 'Q' || c == 3)
+            return 'q';
+        return 0;
+    }
+    return -1;
 }
 
 static void interactive_menu(void)
 {
     size_t sel = 0;
+    char status[128] = "";
     int key;
 
     g_interactive = 1;
@@ -1425,14 +1542,21 @@ static void interactive_menu(void)
     enable_raw_mode();
     signal(SIGWINCH, SIG_IGN);
     while (!g_stop) {
-        draw_menu(sel);
+        draw_menu(sel, status);
         key = menu_read_key();
         if (key < 0 || key == 'q')
             break;
         if (key == KEY_UP) {
             sel = sel == 0 ? NSCASES - 1 : sel - 1;
+            status[0] = '\0';
         } else if (key == KEY_DOWN) {
             sel = (sel + 1) % NSCASES;
+            status[0] = '\0';
+        } else if (key == '?') {
+            draw_help();
+            key = help_read_key();
+            if (key < 0 || key == 'q')
+                break;
         } else if (key == 'a') {
             size_t i;
             for (i = 0; i < NSCASES && !g_stop; i++) {
@@ -1440,8 +1564,14 @@ static void interactive_menu(void)
                 if (g_stop)
                     break;
             }
+            if (!g_stop)
+                snprintf(status, sizeof status, "Ran all %zu showcases; cleanup sent.", NSCASES);
+            else
+                snprintf(status, sizeof status, "Stopped after %zu showcase(s).", i);
         } else if (key == KEY_ENTER) {
             run_showcase(sel);
+            if (!g_stop)
+                snprintf(status, sizeof status, "Ran %s; cleanup sent.", SHOWCASES[sel].slug);
         }
     }
     final_cleanup();
@@ -1467,6 +1597,9 @@ static void print_help(void)
     printf("  protocol-showcase --dump ID|all   write raw escape sequences to stdout\n");
     printf("  protocol-showcase --self-test     run fixture and generator self-checks\n");
     printf("  protocol-showcase --help          show this help\n\n");
+    printf("Menu keys: Up/Down or k/j move, Enter run, a run all, ? help,\n");
+    printf("q or Ctrl-C quit. Exit clears the screen, restores modes/cursor style\n");
+    printf("and homes the cursor before returning to the shell.\n\n");
     printf("--dump output is raw terminal control data; redirect it to a file unless\n");
     printf("you intend to send it to a terminal. Test IDs are 1-based.\n");
 }
@@ -1537,6 +1670,54 @@ static int self_test(void)
             failures++;
         } else {
             printf("PASS base64: roundtrip ok (%s)\n", enc);
+        }
+    }
+
+    {
+        static const char *required[] = {
+            ESC "[0 q", ESC "[?25h", ESC "[?1049l", ESC "[?1000l", ESC "[?1006l",
+            ESC "[?2004l", ESC "[?1004l", ESC "[?2048l", ESC "[?2031l",
+            ESC "[?2026l", ESC ">", ESC "[?1l", ESC "[2J" ESC "[H"
+        };
+        size_t j;
+        int ok = 1;
+
+        for (j = 0; j < sizeof required / sizeof required[0]; j++) {
+            if (!buf_contains((const unsigned char *)CLEANUP, sizeof CLEANUP - 1, required[j]))
+                ok = 0;
+        }
+        if (!ok) {
+            printf("FAIL cleanup: missing cursor/style/mode/clear-home reset token\n");
+            failures++;
+        } else {
+            printf("PASS cleanup: cursor style/show, modes and clear+home tokens present\n");
+        }
+    }
+
+    {
+        size_t max_row = 0;
+        int ok = 1;
+
+        for (i = 0; i < NSCASES; i++) {
+            char row[256];
+            size_t len = format_menu_row(row, sizeof row, i, 1);
+            if (len == 0 || len > 65 || len >= sizeof row || strchr(row, 0x1b)) {
+                ok = 0;
+                break;
+            }
+            if (len > max_row)
+                max_row = len;
+            len = format_menu_row(row, sizeof row, i, 0);
+            if (len == 0 || len > 65 || len >= sizeof row || strchr(row, 0x1b)) {
+                ok = 0;
+                break;
+            }
+        }
+        if (!ok) {
+            printf("FAIL menu: row exceeds 65 columns or contains escapes\n");
+            failures++;
+        } else {
+            printf("PASS menu: 19 rows fit 65 columns (max selected %zu)\n", max_row);
         }
     }
 
