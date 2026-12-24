@@ -6,8 +6,15 @@ definitions below.
 
 - `kitty_rgb_2x2.apc`: direct 2x2 RGB image, image id 1, placement id 7, z=5.
 - `kitty_rgb_2x2_zlib.apc`: same RGB pixels compressed with zlib (`o=z`), image id 2.
-- `kitty_png_1x1.apc`: self-generated 1x1 PNG probe, image id 9; expects a
-  PNG-disabled error reply.
+- `kitty_png_1x1.apc`: self-generated 1x1 red PNG probe, image id 9; rejected
+  with an error reply when no PNG decoder is registered.
+- `kitty_png_1x1_zlib.apc`: the same PNG compressed with zlib (`o=z`), image id 10.
+- `kitty_png_1x1_chunked.apc`: the same PNG split across two `m=1`/`m=0` APC
+  chunks, image id 11.
+- `kitty_png_oversized_header.apc`: valid PNG chunks with a 4097x1 IHDR that
+  exceeds the 4096-pixel decoder axis cap, image id 13.
+- `kitty_png_zlib_bomb.apc`: zlib stream that inflates past the 8 MiB storage
+  limit, image id 14; rejected before PNG decoding.
 - `kitty_rgba_1200x1200_zlib.apc`: 1200x1200 transparent RGBA image compressed
   with zlib, image id 20 (5,760,000 decoded bytes).
 - `kitty_rgba_1200x1200_zlib_2.apc`: same payload under image id 21; feeding it

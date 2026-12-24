@@ -2,8 +2,143 @@
 #include <limits.h>
 #include <stdlib.h>
 
+#include <ghostty/vt.h>
+
 #include "ghostty_vt_bridge.h"
 #include "ghostty_vt_graphics.h"
+
+static JavaVM *g_png_vm;
+static jclass g_png_class;
+static jmethodID g_png_decode;
+
+static bool jni_decode_png(void *userdata, const GhosttyAllocator *allocator,
+                           const uint8_t *data, size_t data_len,
+                           GhosttySysImage *out) {
+    (void)userdata;
+    if (!allocator || !data || !out) return false;
+    uint32_t width = 0, height = 0;
+    if (!vt_png_validate(data, data_len, &width, &height)) return false;
+    uint64_t expected = (uint64_t)width * (uint64_t)height * 4u;
+    if (!expected || expected > VT_KITTY_MAX_IMAGE_BYTES) return false;
+
+    JavaVM *vm = g_png_vm;
+    jclass decoder = g_png_class;
+    jmethodID decode = g_png_decode;
+    if (!vm || !decoder || !decode) return false;
+
+    JNIEnv *env = NULL;
+    bool attached = false;
+    jint status = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6);
+    if (status == JNI_EDETACHED) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK || !env) return false;
+        attached = true;
+    } else if (status != JNI_OK || !env) {
+        return false;
+    }
+
+    jbyteArray png = NULL;
+    jbyteArray rgba = NULL;
+    uint8_t *pixels = NULL;
+    bool ok = false;
+
+    png = (*env)->NewByteArray(env, (jsize)data_len);
+    if (!png || (*env)->ExceptionCheck(env)) goto done;
+    (*env)->SetByteArrayRegion(env, png, 0, (jsize)data_len, (const jbyte *)data);
+    if ((*env)->ExceptionCheck(env)) goto done;
+
+    {
+        jobject result = (*env)->CallStaticObjectMethod(env, decoder, decode, png);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            if (result) (*env)->DeleteLocalRef(env, result);
+            goto done;
+        }
+        if (!result) goto done;
+        rgba = (jbyteArray)result;
+    }
+
+    {
+        jsize length = (*env)->GetArrayLength(env, rgba);
+        if (length < 0 || (uint64_t)(uint32_t)length != expected) goto done;
+    }
+
+    pixels = ghostty_alloc(allocator, (size_t)expected);
+    if (!pixels) goto done;
+    (*env)->GetByteArrayRegion(env, rgba, 0, (jsize)expected, (jbyte *)pixels);
+    if ((*env)->ExceptionCheck(env)) goto done;
+
+    out->width = width;
+    out->height = height;
+    out->data = pixels;
+    out->data_len = (size_t)expected;
+    pixels = NULL;
+    ok = true;
+
+done:
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (png) (*env)->DeleteLocalRef(env, png);
+    if (rgba) (*env)->DeleteLocalRef(env, rgba);
+    if (pixels) ghostty_free(allocator, pixels, (size_t)expected);
+    if (attached) (*vm)->DetachCurrentThread(vm);
+    return ok;
+}
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)reserved;
+    JNIEnv *env = NULL;
+    if (!vm || (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK || !env)
+        return JNI_ERR;
+
+    jclass local = (*env)->FindClass(env, "com/termux/terminal/GhosttyPngDecoder");
+    if (!local || (*env)->ExceptionCheck(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        if (local) (*env)->DeleteLocalRef(env, local);
+        return JNI_VERSION_1_6;
+    }
+    jclass global = (jclass)(*env)->NewGlobalRef(env, local);
+    (*env)->DeleteLocalRef(env, local);
+    if (!global || (*env)->ExceptionCheck(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        if (global) (*env)->DeleteGlobalRef(env, global);
+        return JNI_VERSION_1_6;
+    }
+
+    jmethodID method = (*env)->GetStaticMethodID(env, global, "decode", "([B)[B");
+    if (!method || (*env)->ExceptionCheck(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->DeleteGlobalRef(env, global);
+        return JNI_VERSION_1_6;
+    }
+
+    g_png_vm = vm;
+    g_png_class = global;
+    g_png_decode = method;
+    if (ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, (const void *)jni_decode_png) !=
+        GHOSTTY_SUCCESS) {
+        (void)ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, NULL);
+        (*env)->DeleteGlobalRef(env, global);
+        g_png_vm = NULL;
+        g_png_class = NULL;
+        g_png_decode = NULL;
+    }
+    return JNI_VERSION_1_6;
+}
+
+JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
+    (void)reserved;
+    // Unregister before dropping the class ref so no callback can observe a
+    // stale global reference after the library leaves memory.
+    if (g_png_decode) (void)ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, NULL);
+    jclass decoder = g_png_class;
+    g_png_vm = NULL;
+    g_png_class = NULL;
+    g_png_decode = NULL;
+    if (!vm || !decoder) return;
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK || !env)
+        return;
+    (*env)->DeleteGlobalRef(env, decoder);
+}
 
 static GhosttyVt *owner(jlong handle) {
     return (GhosttyVt *)(uintptr_t)handle;

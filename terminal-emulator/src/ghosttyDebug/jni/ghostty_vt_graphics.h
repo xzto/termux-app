@@ -15,6 +15,7 @@
 #define VT_KITTY_MAX_DIMENSION 4096u
 #define VT_KITTY_MAX_PIXELS (2u * 1024u * 1024u)
 #define VT_KITTY_MAX_IMAGE_BYTES (8u * 1024u * 1024u)
+#define VT_KITTY_MAX_ENCODED_PNG_BYTES (8u * 1024u * 1024u)
 #define VT_KITTY_MAX_PLACEMENTS 2048u
 
 // A validated copy of one render-state image placement. All positions are
@@ -73,5 +74,10 @@ bool vt_graphics_fetch_image(GhosttyVt *vt, uint32_t image_id,
                              uint64_t expected_generation, uint32_t max_bytes,
                              VtImagePixels *out);
 void vt_graphics_pixels_free(VtImagePixels *pixels);
+
+// Validate the PNG signature/IHDR prefix and enforce the encoded input,
+// dimension, pixel-count, and decoded byte caps before decoding.
+bool vt_png_validate(const uint8_t *data, size_t data_len,
+                     uint32_t *width, uint32_t *height);
 
 #endif

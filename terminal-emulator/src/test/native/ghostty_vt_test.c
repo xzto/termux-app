@@ -364,11 +364,241 @@ static void feed_fixture(GhosttyVt *vt, const char *name) {
     assert(written > 0 && (size_t)written < sizeof(path));
     FILE *file = fopen(path, "rb");
     assert(file != NULL);
-    uint8_t data[8192];
+    uint8_t data[65536];
     size_t len = fread(data, 1, sizeof(data), file);
     assert(!ferror(file) && len > 0 && len < sizeof(data));
     fclose(file);
     feed_bytes(vt, data, len);
+}
+
+static const char PNG_1X1_BASE64[] =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4z8DwHwAFAAH/VscvDQAAAABJRU5ErkJggg==";
+
+static void png_set_dimensions(uint8_t header[33], uint32_t width, uint32_t height) {
+    header[16] = (uint8_t)(width >> 24);
+    header[17] = (uint8_t)(width >> 16);
+    header[18] = (uint8_t)(width >> 8);
+    header[19] = (uint8_t)width;
+    header[20] = (uint8_t)(height >> 24);
+    header[21] = (uint8_t)(height >> 16);
+    header[22] = (uint8_t)(height >> 8);
+    header[23] = (uint8_t)height;
+}
+
+static void test_kitty_png_header_validation(void) {
+    uint8_t header[33] = {
+        0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a,
+        0, 0, 0, 13, 'I', 'H', 'D', 'R',
+        0, 0, 0, 1, 0, 0, 0, 1,
+        8, 6, 0, 0, 0,
+        0, 0, 0, 0,
+    };
+    uint32_t width = 0, height = 0;
+    assert(vt_png_validate(header, sizeof(header), &width, &height));
+    assert(width == 1 && height == 1);
+    assert(!vt_png_validate(NULL, sizeof(header), &width, &height));
+    assert(!vt_png_validate(header, 0, &width, &height));
+    assert(!vt_png_validate(header, 32, &width, &height));
+    assert(!vt_png_validate(header, sizeof(header), NULL, &height));
+    assert(!vt_png_validate(header, VT_KITTY_MAX_ENCODED_PNG_BYTES + 1, &width, &height));
+
+    uint8_t bad[33];
+    memcpy(bad, header, sizeof(bad));
+    bad[0] = 0;
+    assert(!vt_png_validate(bad, sizeof(bad), &width, &height));
+    memcpy(bad, header, sizeof(bad));
+    bad[11] = 12;
+    assert(!vt_png_validate(bad, sizeof(bad), &width, &height));
+    memcpy(bad, header, sizeof(bad));
+    bad[12] = 'J';
+    assert(!vt_png_validate(bad, sizeof(bad), &width, &height));
+
+    png_set_dimensions(header, 0, 1);
+    assert(!vt_png_validate(header, sizeof(header), &width, &height));
+    png_set_dimensions(header, 1, 0);
+    assert(!vt_png_validate(header, sizeof(header), &width, &height));
+    png_set_dimensions(header, VT_KITTY_MAX_DIMENSION + 1, 1);
+    assert(!vt_png_validate(header, sizeof(header), &width, &height));
+    png_set_dimensions(header, 1, VT_KITTY_MAX_DIMENSION + 1);
+    assert(!vt_png_validate(header, sizeof(header), &width, &height));
+    png_set_dimensions(header, VT_KITTY_MAX_DIMENSION, 512);
+    assert(vt_png_validate(header, sizeof(header), &width, &height));
+    assert(width == 4096 && height == 512);
+    png_set_dimensions(header, 4096, 513);
+    assert(!vt_png_validate(header, sizeof(header), &width, &height));
+    png_set_dimensions(header, UINT32_MAX, UINT32_MAX);
+    assert(!vt_png_validate(header, sizeof(header), &width, &height));
+}
+
+enum { PNG_STUB_OK = 0, PNG_STUB_FAIL, PNG_STUB_OOM, PNG_STUB_BAD_LENGTH };
+
+typedef struct {
+    int calls;
+    int mode;
+    size_t encoded_length;
+    bool saw_png_signature;
+    bool saw_oom;
+} PngStub;
+
+static bool stub_decode_png(void *userdata, const GhosttyAllocator *allocator,
+                            const uint8_t *data, size_t data_len,
+                            GhosttySysImage *out) {
+    PngStub *stub = userdata;
+    if (!stub || !allocator || !data || !out) return false;
+    stub->calls++;
+    stub->encoded_length = data_len;
+    static const uint8_t signature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    stub->saw_png_signature = data_len >= sizeof(signature) &&
+                              memcmp(data, signature, sizeof(signature)) == 0;
+    uint32_t width = 0, height = 0;
+    if (!vt_png_validate(data, data_len, &width, &height)) return false;
+    if (stub->mode == PNG_STUB_FAIL) return false;
+    if (stub->mode == PNG_STUB_OOM) {
+        size_t request = 64u * 1024u * 1024u;
+        uint8_t *pixels = ghostty_alloc(allocator, request);
+        stub->saw_oom = pixels == NULL;
+        if (pixels) ghostty_free(allocator, pixels, request);
+        return false;
+    }
+    if (stub->mode == PNG_STUB_BAD_LENGTH) {
+        uint8_t *pixels = ghostty_alloc(allocator, 4);
+        if (!pixels) return false;
+        memset(pixels, 0, 4);
+        out->width = 2;
+        out->height = 2;
+        out->data = pixels;
+        out->data_len = 4;
+        return true;
+    }
+    if (width != 1 || height != 1) return false;
+    uint8_t *pixels = ghostty_alloc(allocator, 4);
+    if (!pixels) return false;
+    pixels[0] = 0;
+    pixels[1] = 255;
+    pixels[2] = 0;
+    pixels[3] = 255;
+    out->width = width;
+    out->height = height;
+    out->data = pixels;
+    out->data_len = 4;
+    return true;
+}
+
+static void expect_png_error_reply(GhosttyVt *vt) {
+    uint8_t reply[VT_REPLY_LIMIT];
+    size_t length = vt_drain(vt, reply);
+    assert(length >= 4 && reply[0] == 0x1b && reply[1] == '_' && reply[2] == 'G');
+}
+
+static void feed_png_image(GhosttyVt *vt, int image_id, int quiet) {
+    char sequence[256];
+    int written = snprintf(sequence, sizeof(sequence),
+                           "\033_Ga=T,f=100,i=%d,q=%d;%s\033\\",
+                           image_id, quiet, PNG_1X1_BASE64);
+    assert(written > 0 && (size_t)written < sizeof(sequence));
+    feed_bytes(vt, sequence, (size_t)written);
+}
+
+static void test_kitty_png_decoder_paths(void) {
+    VtGraphicsFrame frame;
+    VtImagePixels pixels;
+    PngStub stub;
+    memset(&stub, 0, sizeof(stub));
+
+    // PNG is rejected when no decoder is registered.
+    assert(ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, NULL) == GHOSTTY_SUCCESS);
+    GhosttyVt *vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    feed_fixture(vt, "kitty_png_1x1.apc");
+    expect_png_error_reply(vt);
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 0);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+
+    // Register a stub before creating terminals, mirroring startup registration.
+    assert(ghostty_sys_set(GHOSTTY_SYS_OPT_USERDATA, &stub) == GHOSTTY_SUCCESS);
+    assert(ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG,
+                           (const void *)stub_decode_png) == GHOSTTY_SUCCESS);
+    vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+
+    feed_fixture(vt, "kitty_png_1x1.apc");
+    assert(stub.calls == 1 && stub.saw_png_signature);
+    assert(stub.encoded_length == 70);
+    assert(vt_reply_count(vt) == 0);
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 9);
+    assert(frame.placements[0].source_width == 1 && frame.placements[0].source_height == 1);
+    uint64_t generation = frame.placements[0].image_generation;
+    vt_graphics_frame_free(&frame);
+    assert(vt_graphics_fetch_image(vt, 9, generation, 0, &pixels));
+    assert(pixels.width == 1 && pixels.height == 1 && pixels.length == 4);
+    assert(pixels.format == GHOSTTY_KITTY_IMAGE_FORMAT_RGBA);
+    assert(memcmp(pixels.pixels, (uint8_t[]){0, 255, 0, 255}, 4) == 0);
+    vt_graphics_pixels_free(&pixels);
+
+    // Chunked and zlib-compressed PNG share the same callback path.
+    feed_fixture(vt, "kitty_png_1x1_zlib.apc");
+    feed_fixture(vt, "kitty_png_1x1_chunked.apc");
+    assert(stub.calls == 3);
+    assert(vt_reply_count(vt) == 0);
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 3);
+    bool saw10 = false, saw11 = false;
+    for (size_t i = 0; i < frame.placement_count; i++) {
+        if (frame.placements[i].image_id == 10) saw10 = true;
+        if (frame.placements[i].image_id == 11) saw11 = true;
+    }
+    assert(saw10 && saw11);
+    vt_graphics_frame_free(&frame);
+
+    // Malformed input is rejected before the callback.
+    int calls = stub.calls;
+    feed(vt, "\033_Ga=T,f=100,i=12,q=1;AAAA\033\\");
+    expect_png_error_reply(vt);
+    assert(stub.calls == calls);
+
+    // Oversized IHDR passes Ghostty's header precheck but fails our caps.
+    feed_fixture(vt, "kitty_png_oversized_header.apc");
+    expect_png_error_reply(vt);
+    assert(stub.calls == calls + 1);
+
+    // A zlib bomb is rejected by the decompression limit before PNG decoding.
+    calls = stub.calls;
+    feed_fixture(vt, "kitty_png_zlib_bomb.apc");
+    expect_png_error_reply(vt);
+    assert(stub.calls == calls);
+
+    // Decoder failure, allocator OOM, and a wrong returned length all reject.
+    stub.mode = PNG_STUB_FAIL;
+    feed_png_image(vt, 15, 1);
+    expect_png_error_reply(vt);
+    stub.mode = PNG_STUB_OOM;
+    feed_png_image(vt, 16, 1);
+    expect_png_error_reply(vt);
+    assert(stub.saw_oom);
+    stub.mode = PNG_STUB_BAD_LENGTH;
+    feed_png_image(vt, 17, 1);
+    expect_png_error_reply(vt);
+    stub.mode = PNG_STUB_OK;
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 3);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
+
+    // Clearing the decoder restores PNG rejection without affecting direct RGB.
+    assert(ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, NULL) == GHOSTTY_SUCCESS);
+    assert(ghostty_sys_set(GHOSTTY_SYS_OPT_USERDATA, NULL) == GHOSTTY_SUCCESS);
+    vt = vt_create_pixels(20, 10, 8, 16);
+    assert(vt != NULL);
+    feed(vt, "\033_Ga=T,f=24,i=1,s=1,v=1,q=2;/wAA\033\\");
+    feed_fixture(vt, "kitty_png_1x1.apc");
+    expect_png_error_reply(vt);
+    assert(vt_graphics_prepare(vt, 0, &frame));
+    assert(frame.placement_count == 1 && frame.placements[0].image_id == 1);
+    vt_graphics_frame_free(&frame);
+    vt_destroy(vt);
 }
 
 static void test_kitty_direct_and_fetch(void) {
@@ -2034,6 +2264,8 @@ int main(void) {
     test_resize_request_and_2048();
     test_kitty_direct_and_fetch();
     test_kitty_storage_formats_and_caps();
+    test_kitty_png_header_validation();
+    test_kitty_png_decoder_paths();
     test_kitty_allocator_budget();
     test_kitty_media_and_queries();
     test_kitty_geometry_validation();

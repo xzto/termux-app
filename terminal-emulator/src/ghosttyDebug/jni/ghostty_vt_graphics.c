@@ -54,6 +54,38 @@ static bool placement_valid(const GhosttyVt *vt, const VtImagePlacement *p) {
     return true;
 }
 
+static uint32_t read_u32_be(const uint8_t *data) {
+    return ((uint32_t)data[0] << 24) | ((uint32_t)data[1] << 16) |
+           ((uint32_t)data[2] << 8) | (uint32_t)data[3];
+}
+
+bool vt_png_validate(const uint8_t *data, size_t data_len,
+                     uint32_t *width, uint32_t *height) {
+    if (!data || !width || !height || !data_len ||
+        data_len > VT_KITTY_MAX_ENCODED_PNG_BYTES)
+        return false;
+    static const uint8_t signature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    // Signature + IHDR length/type + 13-byte IHDR payload + CRC.
+    static const uint8_t ihdr[8] = {0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+    if (data_len < 33u || memcmp(data, signature, sizeof(signature)) != 0)
+        return false;
+    if (memcmp(data + 8, ihdr, sizeof(ihdr)) != 0)
+        return false;
+
+    uint32_t w = read_u32_be(data + 16);
+    uint32_t h = read_u32_be(data + 20);
+    if (!w || !h || w > VT_KITTY_MAX_DIMENSION || h > VT_KITTY_MAX_DIMENSION)
+        return false;
+    uint64_t pixels = (uint64_t)w * (uint64_t)h;
+    if (pixels > VT_KITTY_MAX_PIXELS || pixels > SIZE_MAX / 4u ||
+        pixels * 4u > VT_KITTY_MAX_IMAGE_BYTES)
+        return false;
+
+    *width = w;
+    *height = h;
+    return true;
+}
+
 bool vt_graphics_prepare(GhosttyVt *vt, uint64_t now_ms, VtGraphicsFrame *frame) {
     if (!vt || !frame) return false;
     memset(frame, 0, sizeof(*frame));

@@ -51,6 +51,9 @@ android {
             androidTest {
                 java.srcDir 'src/ghosttyAndroidTest/java'
             }
+            test {
+                java.srcDir 'src/ghosttyDebugTest/java'
+            }
         }
     }
 
