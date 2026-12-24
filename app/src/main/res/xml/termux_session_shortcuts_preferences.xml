@@ -36,6 +36,63 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory
+        app:key="select_session_shortcuts"
+        app:title="@string/termux_shortcut_select_session_header"
+        app:summary="@string/termux_shortcut_select_session_header_summary">
+
+        <EditTextPreference
+            app:key="shortcut.select-session-1"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_1_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-2"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_2_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-3"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_3_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-4"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_4_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-5"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_5_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-6"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_6_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-7"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_7_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-8"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_8_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-9"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_9_title" />
+
+        <EditTextPreference
+            app:key="shortcut.select-session-0"
+            app:summary="@string/termux_shortcut_select_session_summary"
+            app:title="@string/termux_shortcut_select_session_0_title" />
+
+    </PreferenceCategory>
+
     <Preference
         app:key="reset_properties"
         app:persistent="false"

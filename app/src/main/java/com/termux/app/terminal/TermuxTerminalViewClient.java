@@ -381,14 +381,6 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 if (e.getRepeatCount() == 0) handleSessionShortcut(shortcut);
                 return true;
             }
-
-            // Ctrl+Shift+W is reserved for a future pane-kill shortcut and is not consumed yet.
-            int sessionIndex = getBuiltinSessionShortcutIndex(keyCode, codePoint, ctrlDown, shiftDown, altDown);
-            if (sessionIndex >= 0) {
-                consumeKeyDown(keyCode, e);
-                if (e.getRepeatCount() == 0) switchToSession(sessionIndex);
-                return true;
-            }
         }
 
         if (!mActivity.getProperties().areHardwareKeyboardShortcutsDisabled() &&
@@ -424,8 +416,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             } else if (unicodeChar == '-') {
                 changeFontSize(false);
             } else if (shiftDown && (getSessionNumberForKeyCode(keyCode) > 0
-                    || (unicodeChar >= '1' && unicodeChar <= '8'))) {
-                // Alt+Ctrl+Shift+1..8 is a terminal chord, not a session switch.
+                    || getSessionNumberForCodePoint(unicodeChar) > 0)) {
+                // Alt+Ctrl+Shift+number is a terminal chord, not a session switch.
                 return false;
             } else if (unicodeChar >= '1' && unicodeChar <= '9') {
                 int index = unicodeChar - '1';
@@ -643,13 +635,13 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             if (shortcut != null && handleSessionShortcut(shortcut)) return true;
 
             int sessionNumber = getSessionNumberForCodePoint(codePoint);
-            if (sessionNumber >= 1 && sessionNumber <= 8 && (shiftDown || isShiftedDigitCodePoint(codePoint))) {
-                int digitCodePoint = '0' + sessionNumber;
-                KeyboardShortcut digitShortcut = KeyboardShortcut.find(mSessionShortcuts,
-                    digitCodePoint, true, true, altDown);
-                if (digitShortcut != null && handleSessionShortcut(digitShortcut)) return true;
-                switchToSession(sessionNumber - 1);
-                return true;
+            if (sessionNumber >= 1 && sessionNumber <= 10 && (shiftDown || isShiftedDigitCodePoint(codePoint))) {
+                int digitCodePoint = getSessionDigitCodePoint(sessionNumber);
+                if (digitCodePoint >= 0) {
+                    KeyboardShortcut digitShortcut = KeyboardShortcut.find(mSessionShortcuts,
+                        digitCodePoint, true, true, altDown);
+                    if (digitShortcut != null && handleSessionShortcut(digitShortcut)) return true;
+                }
             }
         }
 
@@ -657,12 +649,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     }
 
     private static int getSessionShortcutCodePoint(int keyCode, KeyEvent event) {
-        int digitNumber = getSessionNumberForKeyCode(keyCode);
-        if (digitNumber >= 0) return '0' + digitNumber;
-        if (keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9)
-            return '0' + (keyCode - KeyEvent.KEYCODE_0);
-        if (keyCode >= KeyEvent.KEYCODE_NUMPAD_0 && keyCode <= KeyEvent.KEYCODE_NUMPAD_9)
-            return '0' + (keyCode - KeyEvent.KEYCODE_NUMPAD_0);
+        int sessionNumber = getSessionNumberForKeyCode(keyCode);
+        if (sessionNumber >= 1) return getSessionDigitCodePoint(sessionNumber);
         int codePoint = event.getUnicodeChar(0);
         if (codePoint > 0) return codePoint;
         if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z)
@@ -671,15 +659,18 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     }
 
     private static int getSessionNumberForKeyCode(int keyCode) {
-        if (keyCode >= KeyEvent.KEYCODE_1 && keyCode <= KeyEvent.KEYCODE_8)
+        if (keyCode == KeyEvent.KEYCODE_0) return 10;
+        if (keyCode >= KeyEvent.KEYCODE_1 && keyCode <= KeyEvent.KEYCODE_9)
             return keyCode - KeyEvent.KEYCODE_1 + 1;
-        if (keyCode >= KeyEvent.KEYCODE_NUMPAD_1 && keyCode <= KeyEvent.KEYCODE_NUMPAD_8)
+        if (keyCode == KeyEvent.KEYCODE_NUMPAD_0) return 10;
+        if (keyCode >= KeyEvent.KEYCODE_NUMPAD_1 && keyCode <= KeyEvent.KEYCODE_NUMPAD_9)
             return keyCode - KeyEvent.KEYCODE_NUMPAD_1 + 1;
         return -1;
     }
 
     private static int getSessionNumberForCodePoint(int codePoint) {
-        if (codePoint >= '1' && codePoint <= '8') return codePoint - '0';
+        if (codePoint >= '1' && codePoint <= '9') return codePoint - '0';
+        if (codePoint == '0') return 10;
         switch (codePoint) {
             case '!': return 1;
             case '@': return 2;
@@ -689,26 +680,27 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             case '^': return 6;
             case '&': return 7;
             case '*': return 8;
+            case '(': return 9;
+            case ')': return 10;
             default: return -1;
         }
+    }
+
+    private static int getSessionDigitCodePoint(int sessionNumber) {
+        if (sessionNumber == 10) return '0';
+        if (sessionNumber >= 1 && sessionNumber <= 9) return '0' + sessionNumber;
+        return -1;
     }
 
     private static boolean isShiftedDigitCodePoint(int codePoint) {
         switch (codePoint) {
             case '!': case '@': case '#': case '$':
             case '%': case '^': case '&': case '*':
+            case '(': case ')':
                 return true;
             default:
                 return false;
         }
-    }
-
-    private static int getBuiltinSessionShortcutIndex(int keyCode, int codePoint,
-                                                       boolean ctrlDown, boolean shiftDown, boolean altDown) {
-        if (!ctrlDown || !shiftDown || altDown) return -1;
-        int sessionNumber = getSessionNumberForKeyCode(keyCode);
-        if (sessionNumber < 0) sessionNumber = getSessionNumberForCodePoint(codePoint);
-        return sessionNumber >= 1 && sessionNumber <= 8 ? sessionNumber - 1 : -1;
     }
 
     private void switchToSession(int index) {
@@ -810,8 +802,9 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         }
         if (ctrlDown) return false;
 
-        int sessionNumber = codePoint >= '1' && codePoint <= '8' ? codePoint - '0' : -1;
-        if (sessionNumber >= 1 && sessionNumber <= 8) {
+        int sessionNumber = codePoint == '0' ? 10
+            : (codePoint >= '1' && codePoint <= '9' ? codePoint - '0' : -1);
+        if (sessionNumber >= 1 && sessionNumber <= 10) {
             activateSessionFromSessionManager(sessionNumber - 1);
             return true;
         }
@@ -922,6 +915,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                     mTermuxTerminalSessionActivityClient.showKillSessionDialog(mActivity.getCurrentSession());
                 return true;
             default:
+                if (shortcut.shortcutAction >= TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_1
+                    && shortcut.shortcutAction <= TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_10) {
+                    switchToSession(shortcut.shortcutAction - TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_1);
+                    return true;
+                }
                 return false;
         }
     }
@@ -937,11 +935,15 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
      * Set the terminal sessions shortcuts.
      */
     private void setSessionShortcuts() {
+        setSessionShortcuts(mActivity.getProperties());
+    }
+
+    void setSessionShortcuts(TermuxSharedProperties properties) {
         mSessionShortcuts = new ArrayList<>();
 
         // The {@link TermuxPropertyConstants#MAP_SESSION_SHORTCUTS} stores the session shortcut key and action pair
         for (Map.Entry<String, Integer> entry : TermuxPropertyConstants.MAP_SESSION_SHORTCUTS.entrySet()) {
-            String value = mActivity.getProperties().getPropertyValue(entry.getKey(), null, true);
+            String value = properties.getPropertyValue(entry.getKey(), null, true);
             TermuxSharedProperties.SessionShortcut shortcut =
                 TermuxSharedProperties.parseSessionShortcut(entry.getKey(), value);
             if (shortcut != null)

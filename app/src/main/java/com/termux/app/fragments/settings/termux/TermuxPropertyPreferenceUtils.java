@@ -103,7 +103,7 @@ final class TermuxPropertyPreferenceUtils {
         });
     }
 
-    private static void configureEditText(@NonNull EditText editText, @NonNull TermuxPropertySpec spec) {
+    static void configureEditText(@NonNull EditText editText, @NonNull TermuxPropertySpec spec) {
         editText.setSingleLine(spec.type != TermuxPropertySpec.ValueType.EXTRA_KEYS);
         switch (spec.type) {
             case INTEGER:
@@ -124,7 +124,9 @@ final class TermuxPropertyPreferenceUtils {
                 break;
             case SHORTCUT:
                 editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-                editText.setHint("Ctrl+<key> or Ctrl+Shift+<key>");
+                editText.setHint(spec.defaultValue.isEmpty()
+                    ? "Ctrl+<key>, Ctrl+Shift+<key> or disabled"
+                    : spec.defaultValue + " / " + TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED);
                 break;
             case DIRECTORY:
                 editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -144,9 +146,12 @@ final class TermuxPropertyPreferenceUtils {
 
     private static String buildSummary(String current, CharSequence help, TermuxPropertySpec spec) {
         String value = current == null ? "" : current;
-        if (value.isEmpty()) {
-            value = spec != null && spec.type == TermuxPropertySpec.ValueType.SHORTCUT
-                ? "Disabled" : "Default";
+        boolean shortcut = spec != null && spec.type == TermuxPropertySpec.ValueType.SHORTCUT;
+        if (shortcut && (value.isEmpty()
+                || TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED.equalsIgnoreCase(value))) {
+            value = "Disabled";
+        } else if (value.isEmpty()) {
+            value = "Default";
         }
         if (help == null || help.length() == 0) return value;
         return value + "\n" + help;

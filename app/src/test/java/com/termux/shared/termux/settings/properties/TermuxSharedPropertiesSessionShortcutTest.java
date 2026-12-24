@@ -52,6 +52,58 @@ public class TermuxSharedPropertiesSessionShortcutTest {
     }
 
     @Test
+    public void treatsEmptyAndDisabledValuesAsDisabled() {
+        for (String key : new String[]{
+            TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION,
+            TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1
+        }) {
+            for (String value : new String[]{"", "   ", "disabled", "DISABLED"}) {
+                Assert.assertNull(key + "=" + value,
+                    TermuxSharedProperties.parseSessionShortcut(key, value));
+                Assert.assertTrue(value, TermuxSharedProperties.isSessionShortcutDisabled(value));
+            }
+        }
+        Assert.assertFalse(TermuxSharedProperties.isSessionShortcutDisabled(null));
+        Assert.assertFalse(TermuxSharedProperties.isSessionShortcutDisabled("Ctrl+Shift+1"));
+    }
+
+    @Test
+    public void selectSessionShortcutsDefaultToCtrlShiftDigitWhenAbsent() {
+        for (int digit = 1; digit <= 9; digit++) {
+            String key = TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_PREFIX + digit;
+            SessionShortcut shortcut = TermuxSharedProperties.parseSessionShortcut(key, null);
+            Assert.assertNotNull(key, shortcut);
+            Assert.assertEquals(key, '0' + digit, shortcut.codePoint);
+            Assert.assertTrue(key, shortcut.shiftRequired);
+            Assert.assertEquals(key, Integer.valueOf('0' + digit),
+                TermuxSharedProperties.getCodePointForSessionShortcuts(key, null));
+        }
+        SessionShortcut zero = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0, null);
+        Assert.assertNotNull(zero);
+        Assert.assertEquals('0', zero.codePoint);
+        Assert.assertTrue(zero.shiftRequired);
+
+        Assert.assertNull(TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, null));
+    }
+
+    @Test
+    public void parsesReboundSelectSessionShortcuts() {
+        SessionShortcut rebound = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, "Ctrl+k");
+        Assert.assertNotNull(rebound);
+        Assert.assertEquals('k', rebound.codePoint);
+        Assert.assertFalse(rebound.shiftRequired);
+
+        SessionShortcut zero = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0, "Ctrl+Shift+M");
+        Assert.assertNotNull(zero);
+        Assert.assertEquals('m', zero.codePoint);
+        Assert.assertTrue(zero.shiftRequired);
+    }
+
+    @Test
     public void rejectsUnsupportedShortcutFormats() {
         for (String value : new String[]{
             null, "", "t", "Ctrl", "Shift+t", "Alt+t", "Ctrl+Alt+t", "Ctrl+Shift+Alt+t",

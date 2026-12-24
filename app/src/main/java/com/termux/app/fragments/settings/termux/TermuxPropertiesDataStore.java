@@ -12,6 +12,7 @@ import com.termux.shared.termux.TermuxConstants;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertiesFile;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
+import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
 
 import java.io.File;
 import java.util.Collection;
@@ -57,8 +58,17 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
             return;
         }
 
-        if ((spec.type == TermuxPropertySpec.ValueType.SHORTCUT
-            || spec.type == TermuxPropertySpec.ValueType.DIRECTORY) && normalized.isEmpty()) {
+        if (spec.type == TermuxPropertySpec.ValueType.SHORTCUT
+            && TermuxSharedProperties.isSessionShortcutDisabled(normalized)) {
+            // Keys with a non-empty default need the explicit disabled value to override it.
+            if (normalized.isEmpty() && spec.defaultValue.isEmpty()) {
+                removeProperty(key);
+                return;
+            }
+            normalized = TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED;
+        }
+
+        if (spec.type == TermuxPropertySpec.ValueType.DIRECTORY && normalized.isEmpty()) {
             removeProperty(key);
             return;
         }
@@ -131,7 +141,7 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
                 return spec.defaultValue;
             }
             case SHORTCUT:
-                return rawValue != null ? rawValue.trim() : "";
+                return rawValue != null ? rawValue.trim() : spec.defaultValue;
             default:
                 return rawValue != null ? rawValue : spec.defaultValue;
         }

@@ -212,11 +212,29 @@ public class SessionShortcutRoutingTest {
         }
     }
 
+    private static List<KeyboardShortcut> defaultSessionShortcuts() {
+        List<KeyboardShortcut> shortcuts = new ArrayList<>();
+        for (int digit = 1; digit <= 9; digit++) {
+            shortcuts.add(new KeyboardShortcut('0' + digit, true,
+                TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_1 + digit - 1));
+        }
+        shortcuts.add(new KeyboardShortcut('0', true,
+            TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_10));
+        shortcuts.add(new KeyboardShortcut('q', true, TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION));
+        shortcuts.add(new KeyboardShortcut('t', true, TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION));
+        return shortcuts;
+    }
+
     private static ActualClient useActualClient(Harness harness) throws Exception {
-        return useActualClient(harness, false);
+        return useActualClient(harness, false, defaultSessionShortcuts());
     }
 
     private static ActualClient useActualClient(Harness harness, boolean readAlt) throws Exception {
+        return useActualClient(harness, readAlt, defaultSessionShortcuts());
+    }
+
+    private static ActualClient useActualClient(Harness harness, boolean readAlt,
+                                                List<KeyboardShortcut> shortcuts) throws Exception {
         TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
         setField(activity, "mProperties", TermuxAppSharedProperties.init(activity));
         setField(activity, "mTerminalView", harness.view);
@@ -229,9 +247,7 @@ public class SessionShortcutRoutingTest {
                 }
             }
             : new TermuxTerminalViewClient(activity, sessionClient);
-        setField(viewClient, "mSessionShortcuts", Arrays.asList(
-            new KeyboardShortcut('q', true, TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION),
-            new KeyboardShortcut('t', true, TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION)));
+        setField(viewClient, "mSessionShortcuts", shortcuts);
         harness.view.setTerminalViewClient(viewClient);
         return new ActualClient(viewClient, sessionClient, activity);
     }
@@ -359,6 +375,45 @@ public class SessionShortcutRoutingTest {
     }
 
     @Test
+    public void defaultCtrlShiftDigitsNineAndZeroSelectSessions() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            harness.keyDown(KeyEvent.KEYCODE_9, CTRL_SHIFT);
+            harness.keyUp(KeyEvent.KEYCODE_9, CTRL_SHIFT);
+            harness.keyDown(KeyEvent.KEYCODE_0, CTRL_SHIFT);
+            harness.keyUp(KeyEvent.KEYCODE_0, CTRL_SHIFT);
+
+            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+                Arrays.asList(8, 9), actual.sessionClient.switched);
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void disabledNumberShortcutPassesThroughForJavaAndGhostty() throws Exception {
+        List<KeyboardShortcut> noDigits = Arrays.asList(
+            new KeyboardShortcut('q', true, TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION),
+            new KeyboardShortcut('t', true, TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION));
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness, false, noDigits);
+            harness.keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT);
+            harness.keyUp(KeyEvent.KEYCODE_1, CTRL_SHIFT);
+
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.switched.isEmpty());
+            if (keyEncoding) {
+                Assert.assertFalse("Ghostty should receive the disabled number chord",
+                    harness.backend.events.isEmpty() && harness.writes.isEmpty());
+            } else {
+                Assert.assertFalse("Java session should receive the disabled number chord",
+                    harness.writes.isEmpty());
+            }
+        }
+    }
+
+    @Test
     public void extraKeyCtrlShiftDigitFallbackIsConsumedBeforeEncoding() throws Exception {
         for (boolean keyEncoding : new boolean[]{false, true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
@@ -403,6 +458,27 @@ public class SessionShortcutRoutingTest {
 
             Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
                 Collections.singletonList(0), actual.sessionClient.switched);
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void extraKeyCtrlShiftNineAndZeroMacrosAreConsumedBeforeEncoding() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            TerminalExtraKeys extraKeys = new TerminalExtraKeys(harness.view);
+            for (String digit : new String[]{"9", "0"}) {
+                ExtraKeyButton button = new ExtraKeyButton(
+                    new JSONObject("{\"macro\":\"CTRL SHIFT " + digit + "\"}"),
+                    ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+                    ExtraKeysConstants.CONTROL_CHARS_ALIASES);
+                extraKeys.onExtraKeyButtonClick(null, button, null);
+            }
+
+            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+                Arrays.asList(8, 9), actual.sessionClient.switched);
             Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
             Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
         }

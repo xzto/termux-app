@@ -25,6 +25,7 @@ import com.termux.app.terminal.io.KeyboardShortcut;
 import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
+import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
 import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.terminal.TerminalProgress;
@@ -42,8 +43,11 @@ import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowAlertDialog;
 
+import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -133,7 +137,25 @@ public class TermuxTerminalViewClientSessionManagerTest {
         }
     }
 
+    private static List<KeyboardShortcut> defaultSessionShortcuts() {
+        List<KeyboardShortcut> shortcuts = new ArrayList<>();
+        for (int digit = 1; digit <= 9; digit++) {
+            shortcuts.add(new KeyboardShortcut('0' + digit, true,
+                TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_1 + digit - 1));
+        }
+        shortcuts.add(new KeyboardShortcut('0', true,
+            TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_10));
+        shortcuts.add(new KeyboardShortcut('s', true, TermuxPropertyConstants.ACTION_SHORTCUT_SESSION_MANAGER));
+        shortcuts.add(new KeyboardShortcut('q', true, TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION));
+        shortcuts.add(new KeyboardShortcut('n', true, TermuxPropertyConstants.ACTION_SHORTCUT_NEXT_SESSION));
+        return shortcuts;
+    }
+
     private static Harness createHarness(int sessionCount) throws Exception {
+        return createHarness(sessionCount, defaultSessionShortcuts());
+    }
+
+    private static Harness createHarness(int sessionCount, List<KeyboardShortcut> shortcuts) throws Exception {
         TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
         Context context = activity;
         DrawerLayout drawer = new DrawerLayout(context);
@@ -162,10 +184,7 @@ public class TermuxTerminalViewClientSessionManagerTest {
         setField(TermuxActivity.class, activity, "mTermuxTerminalViewClient", client);
         Field shortcutsField = TermuxTerminalViewClient.class.getDeclaredField("mSessionShortcuts");
         shortcutsField.setAccessible(true);
-        shortcutsField.set(client, Arrays.asList(
-            new KeyboardShortcut('s', true, TermuxPropertyConstants.ACTION_SHORTCUT_SESSION_MANAGER),
-            new KeyboardShortcut('q', true, TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION),
-            new KeyboardShortcut('n', true, TermuxPropertyConstants.ACTION_SHORTCUT_NEXT_SESSION)));
+        shortcutsField.set(client, shortcuts);
         return new Harness(activity, drawer, listView, sessionClient, client);
     }
 
@@ -330,6 +349,76 @@ public class TermuxTerminalViewClientSessionManagerTest {
     }
 
     @Test
+    public void ctrlShiftDigitsNineAndZeroAndNumpadSelectSessionsAndConsume() throws Exception {
+        Harness harness = createHarness(10);
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_9, keyDown(KeyEvent.KEYCODE_9, CTRL_SHIFT), null));
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_0, keyDown(KeyEvent.KEYCODE_0, CTRL_SHIFT), null));
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_NUMPAD_9, keyDown(KeyEvent.KEYCODE_NUMPAD_9, CTRL_SHIFT), null));
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_NUMPAD_0, keyDown(KeyEvent.KEYCODE_NUMPAD_0, CTRL_SHIFT), null));
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_NUMPAD_1, keyDown(KeyEvent.KEYCODE_NUMPAD_1, CTRL_SHIFT), null));
+        Assert.assertEquals(Arrays.asList(8, 9, 8, 9, 0), harness.sessionClient.switched);
+
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_0, keyDown(KeyEvent.KEYCODE_0, KeyEvent.META_CTRL_ON), null));
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_9, keyDown(KeyEvent.KEYCODE_9, KeyEvent.META_SHIFT_ON), null));
+        Assert.assertEquals(5, harness.sessionClient.switched.size());
+    }
+
+    @Test
+    public void disabledNumberShortcutPassesThroughAndDoesNotConsumeKeyUp() throws Exception {
+        Harness harness = createHarness(10, Collections.singletonList(
+            new KeyboardShortcut('q', true, TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION)));
+
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_1, keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT), null));
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_0, keyDown(KeyEvent.KEYCODE_0, CTRL_SHIFT), null));
+        Assert.assertFalse(harness.client.onKeyUp(KeyEvent.KEYCODE_1, keyUp(KeyEvent.KEYCODE_1, CTRL_SHIFT)));
+        Assert.assertFalse(harness.client.onCodePoint('!', true, null));
+        Assert.assertFalse(harness.client.onCodePoint(')', true, null));
+        Assert.assertTrue(harness.sessionClient.switched.isEmpty());
+    }
+
+    @Test
+    public void reboundNumberShortcutUsesConfiguredKeyAndOldDigitPassesThrough() throws Exception {
+        List<KeyboardShortcut> shortcuts = defaultSessionShortcuts();
+        shortcuts.remove(0); // Default Ctrl+Shift+1 binding.
+        shortcuts.add(new KeyboardShortcut('z', true, TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_1));
+        Harness harness = createHarness(10, shortcuts);
+
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_1, keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT), null));
+        Assert.assertTrue(harness.sessionClient.switched.isEmpty());
+
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_Z, keyDown(KeyEvent.KEYCODE_Z, CTRL_SHIFT), null));
+        Assert.assertEquals(Collections.singletonList(0), harness.sessionClient.switched);
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_Z, keyDown(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON), null));
+        Assert.assertEquals(1, harness.sessionClient.switched.size());
+    }
+
+    @Test
+    public void disabledNumberConfigDoesNotBreakPanelPlainNumbers() throws Exception {
+        Harness harness = createHarness(10, Collections.emptyList());
+
+        harness.drawer.openDrawer(Gravity.LEFT);
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_0, keyDown(KeyEvent.KEYCODE_0, 0), null));
+        Assert.assertEquals(Collections.singletonList(9), harness.sessionClient.switched);
+        Assert.assertFalse(harness.drawer.isDrawerOpen(Gravity.LEFT));
+
+        harness.drawer.openDrawer(Gravity.LEFT);
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_9, keyDown(KeyEvent.KEYCODE_9, 0), null));
+        Assert.assertEquals(Arrays.asList(9, 8), harness.sessionClient.switched);
+
+        harness.drawer.openDrawer(Gravity.LEFT);
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_NUMPAD_0, keyDown(KeyEvent.KEYCODE_NUMPAD_0, 0), null));
+        Assert.assertEquals(Arrays.asList(9, 8, 9), harness.sessionClient.switched);
+
+        harness.drawer.openDrawer(Gravity.LEFT);
+        Assert.assertTrue(harness.client.onCodePoint('0', false, null));
+        Assert.assertEquals(Arrays.asList(9, 8, 9, 9), harness.sessionClient.switched);
+
+        harness.drawer.openDrawer(Gravity.LEFT);
+        Assert.assertTrue(harness.client.onCodePoint('9', false, null));
+        Assert.assertEquals(Arrays.asList(9, 8, 9, 9, 8), harness.sessionClient.switched);
+    }
+
+    @Test
     public void builtinCtrlShiftDigitsSwitchAndConsume() throws Exception {
         Harness harness = createHarness(3);
         Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_1, keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT), null));
@@ -346,11 +435,63 @@ public class TermuxTerminalViewClientSessionManagerTest {
 
     @Test
     public void onCodePointCtrlShiftDigitFallback() throws Exception {
-        Harness harness = createHarness(3);
+        Harness harness = createHarness(10);
         Assert.assertFalse(harness.client.onCodePoint('1', true, null));
         Assert.assertTrue(harness.client.onCodePoint('!', true, null));
         Assert.assertTrue(harness.client.onCodePoint('@', true, null));
-        Assert.assertEquals(Arrays.asList(0, 1), harness.sessionClient.switched);
+        Assert.assertTrue(harness.client.onCodePoint('(', true, null));
+        Assert.assertTrue(harness.client.onCodePoint(')', true, null));
+        Assert.assertEquals(Arrays.asList(0, 1, 8, 9), harness.sessionClient.switched);
+    }
+
+    private static TermuxSharedProperties propertiesFrom(Context context, File file) {
+        return new TermuxSharedProperties(context, "test",
+            Collections.singletonList(file.getAbsolutePath()),
+            TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST,
+            new TermuxSharedProperties.SharedPropertiesParserClient()) { };
+    }
+
+    @Test
+    public void setSessionShortcutsLoadsDefaultDigitsAndExplicitActionWins() throws Exception {
+        File file = File.createTempFile("termux-properties-test", ".properties");
+        file.deleteOnExit();
+        Harness harness = createHarness(10);
+
+        harness.client.setSessionShortcuts(propertiesFrom(harness.activity, file));
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_9,
+            keyDown(KeyEvent.KEYCODE_9, CTRL_SHIFT), null));
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_0,
+            keyDown(KeyEvent.KEYCODE_0, CTRL_SHIFT), null));
+        Assert.assertEquals(Arrays.asList(8, 9), harness.sessionClient.switched);
+
+        Files.write(file.toPath(),
+            "shortcut.create-session=Ctrl+Shift+1\n".getBytes(StandardCharsets.UTF_8));
+        harness.client.setSessionShortcuts(propertiesFrom(harness.activity, file));
+        Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_1,
+            keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT), null));
+        Assert.assertEquals(1, harness.sessionClient.added.size());
+        Assert.assertEquals(Arrays.asList(8, 9), harness.sessionClient.switched);
+    }
+
+    @Test
+    public void maxSessionsLimitAllowsSessionsNineAndTen() throws Exception {
+        Field maxSessionsField = TermuxTerminalSessionActivityClient.class.getDeclaredField("MAX_SESSIONS");
+        maxSessionsField.setAccessible(true);
+        Assert.assertEquals(10, maxSessionsField.getInt(null));
+
+        Harness harness = createHarness(0);
+        List<TerminalSession> sessions = new ArrayList<>();
+        for (int i = 0; i < 10; i++) sessions.add(unstartedSession(harness, "s" + i));
+        attachService(harness, sessions);
+        TermuxTerminalSessionActivityClient realClient =
+            new TermuxTerminalSessionActivityClient(harness.activity);
+
+        realClient.addNewSession(false, null);
+
+        Assert.assertEquals(10, harness.activity.getTermuxService().getTermuxSessionsSize());
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(dialog);
+        Assert.assertTrue(dialog.isShowing());
     }
 
     @Test
@@ -454,9 +595,19 @@ public class TermuxTerminalViewClientSessionManagerTest {
     }
 
     @Test
+    public void hardwareAltCtrlShiftDigitsNineAndZeroPassThrough() throws Exception {
+        Harness harness = createHarness(10);
+        int metaState = CTRL_SHIFT | KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_9, keyDown(KeyEvent.KEYCODE_9, metaState), null));
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_0, keyDown(KeyEvent.KEYCODE_0, metaState), null));
+        Assert.assertTrue(harness.sessionClient.switched.isEmpty());
+    }
+
+    @Test
     public void altCtrlShiftDigitCodePointDoesNotSwitchSession() throws Exception {
-        Harness harness = createHarness(3);
+        Harness harness = createHarness(10);
         Assert.assertFalse(harness.client.onCodePoint('!', true, true, null));
+        Assert.assertFalse(harness.client.onCodePoint(')', true, true, null));
         Assert.assertTrue(harness.sessionClient.switched.isEmpty());
 
         Assert.assertTrue(harness.client.onCodePoint('!', true, false, null));

@@ -1,6 +1,7 @@
 package com.termux.app.fragments.settings.termux;
 
 import android.content.res.XmlResourceParser;
+import android.widget.EditText;
 
 import androidx.preference.PreferenceFragmentCompat;
 
@@ -31,7 +32,7 @@ public class TermuxPropertySpecTest {
 
     @Test
     public void coversEveryUserEditableTermuxProperty() {
-        Assert.assertEquals(34, TermuxPropertySpec.getSpecs().size());
+        Assert.assertEquals(44, TermuxPropertySpec.getSpecs().size());
         Assert.assertEquals(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.size(),
             TermuxPropertySpec.getSpecs().size());
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
@@ -130,6 +131,26 @@ public class TermuxPropertySpecTest {
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_EXTRA_KEYS).defaultValue);
         Assert.assertEquals(TermuxConstants.TERMUX_HOME_DIR_PATH,
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_DEFAULT_WORKING_DIRECTORY).defaultValue);
+        for (int digit = 1; digit <= 9; digit++) {
+            String key = TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_PREFIX + digit;
+            Assert.assertEquals(key, "Ctrl+Shift+" + digit,
+                TermuxPropertySpec.get(key).defaultValue);
+        }
+        Assert.assertEquals("Ctrl+Shift+0",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0).defaultValue);
+    }
+
+    @Test
+    public void shortcutEditHintsIncludeDisabledValue() {
+        EditText editText = new EditText(RuntimeEnvironment.getApplication());
+
+        TermuxPropertyPreferenceUtils.configureEditText(editText,
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1));
+        Assert.assertEquals("Ctrl+Shift+1 / disabled", editText.getHint().toString());
+
+        TermuxPropertyPreferenceUtils.configureEditText(editText,
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION));
+        Assert.assertEquals("Ctrl+<key>, Ctrl+Shift+<key> or disabled", editText.getHint().toString());
     }
 
     @Test
@@ -180,6 +201,11 @@ public class TermuxPropertySpecTest {
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION, "Ctrl+Shift+Q"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+1"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "ctrl+shift+t"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, ""));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, "disabled"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, "DISABLED"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, "Ctrl+k"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0, "Ctrl+Shift+0"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Alt+t"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+"));

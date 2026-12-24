@@ -285,16 +285,57 @@ public final class TermuxPropertyConstants {
     public static final String KEY_SHORTCUT_KILL_SESSION =  "shortcut.kill-session"; // Default: "shortcut.kill-session"
     // Ctrl+Shift+W is reserved for a future pane-kill shortcut and is intentionally not consumed yet.
 
+    /** Defines the explicit value that disables a session shortcut */
+    public static final String IVALUE_SHORTCUT_DISABLED = "disabled";
+
+    /**
+     * Defines the keys for selecting sessions by number. Digits 1-9 select sessions 1-9 and
+     * digit 0 selects session 10. Absent properties default to Ctrl+Shift+<digit>; set the
+     * value to "disabled" (or leave it empty) to turn a binding off.
+     */
+    public static final String KEY_SHORTCUT_SELECT_SESSION_PREFIX = "shortcut.select-session-";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_1 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "1";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_2 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "2";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_3 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "3";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_4 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "4";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_5 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "5";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_6 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "6";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_7 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "7";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_8 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "8";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_9 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "9";
+    public static final String KEY_SHORTCUT_SELECT_SESSION_0 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "0";
+
     public static final int ACTION_SHORTCUT_CREATE_SESSION = 1;
     public static final int ACTION_SHORTCUT_NEXT_SESSION = 2;
     public static final int ACTION_SHORTCUT_PREVIOUS_SESSION = 3;
     public static final int ACTION_SHORTCUT_RENAME_SESSION = 4;
     public static final int ACTION_SHORTCUT_SESSION_MANAGER = 5;
     public static final int ACTION_SHORTCUT_KILL_SESSION = 6;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_1 = 7;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_2 = 8;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_3 = 9;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_4 = 10;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_5 = 11;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_6 = 12;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_7 = 13;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_8 = 14;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_9 = 15;
+    public static final int ACTION_SHORTCUT_SELECT_SESSION_10 = 16;
 
     /** Defines the bidirectional map for session shortcut values and their internal actions */
     public static final ImmutableBiMap<String, Integer> MAP_SESSION_SHORTCUTS =
         new ImmutableBiMap.Builder<String, Integer>()
+            // Number shortcuts come first so explicitly configured action shortcuts win conflicts.
+            .put(KEY_SHORTCUT_SELECT_SESSION_1, ACTION_SHORTCUT_SELECT_SESSION_1)
+            .put(KEY_SHORTCUT_SELECT_SESSION_2, ACTION_SHORTCUT_SELECT_SESSION_2)
+            .put(KEY_SHORTCUT_SELECT_SESSION_3, ACTION_SHORTCUT_SELECT_SESSION_3)
+            .put(KEY_SHORTCUT_SELECT_SESSION_4, ACTION_SHORTCUT_SELECT_SESSION_4)
+            .put(KEY_SHORTCUT_SELECT_SESSION_5, ACTION_SHORTCUT_SELECT_SESSION_5)
+            .put(KEY_SHORTCUT_SELECT_SESSION_6, ACTION_SHORTCUT_SELECT_SESSION_6)
+            .put(KEY_SHORTCUT_SELECT_SESSION_7, ACTION_SHORTCUT_SELECT_SESSION_7)
+            .put(KEY_SHORTCUT_SELECT_SESSION_8, ACTION_SHORTCUT_SELECT_SESSION_8)
+            .put(KEY_SHORTCUT_SELECT_SESSION_9, ACTION_SHORTCUT_SELECT_SESSION_9)
+            .put(KEY_SHORTCUT_SELECT_SESSION_0, ACTION_SHORTCUT_SELECT_SESSION_10)
             .put(KEY_SHORTCUT_CREATE_SESSION, ACTION_SHORTCUT_CREATE_SESSION)
             .put(KEY_SHORTCUT_NEXT_SESSION, ACTION_SHORTCUT_NEXT_SESSION)
             .put(KEY_SHORTCUT_PREVIOUS_SESSION, ACTION_SHORTCUT_PREVIOUS_SESSION)
@@ -427,6 +468,16 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_TOOLBAR_HEIGHT_SCALE_FACTOR,
 
         /* Integer */
+        KEY_SHORTCUT_SELECT_SESSION_1,
+        KEY_SHORTCUT_SELECT_SESSION_2,
+        KEY_SHORTCUT_SELECT_SESSION_3,
+        KEY_SHORTCUT_SELECT_SESSION_4,
+        KEY_SHORTCUT_SELECT_SESSION_5,
+        KEY_SHORTCUT_SELECT_SESSION_6,
+        KEY_SHORTCUT_SELECT_SESSION_7,
+        KEY_SHORTCUT_SELECT_SESSION_8,
+        KEY_SHORTCUT_SELECT_SESSION_9,
+        KEY_SHORTCUT_SELECT_SESSION_0,
         KEY_SHORTCUT_CREATE_SESSION,
         KEY_SHORTCUT_NEXT_SESSION,
         KEY_SHORTCUT_PREVIOUS_SESSION,

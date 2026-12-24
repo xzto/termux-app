@@ -351,7 +351,7 @@
         <string name="termux_session_shortcuts_preferences_summary">Ctrl+key or Ctrl+Shift+key shortcuts for session actions</string>
 
             <string name="termux_shortcuts_header">Session Shortcuts</string>
-            <string name="termux_shortcut_summary">Format: Ctrl+&lt;key&gt; or Ctrl+Shift+&lt;key&gt;. Leave empty to disable. Default: disabled.</string>
+            <string name="termux_shortcut_summary">Format: Ctrl+&lt;key&gt; or Ctrl+Shift+&lt;key&gt;, or disabled. Leave empty to disable. Default: disabled.</string>
 
             <string name="termux_shortcut_create_session_title">Create Session Shortcut</string>
             <string name="termux_shortcut_next_session_title">Next Session Shortcut</string>
@@ -359,6 +359,21 @@
             <string name="termux_shortcut_rename_session_title">Rename Session Shortcut</string>
             <string name="termux_shortcut_session_manager_title">Session Manager Shortcut</string>
             <string name="termux_shortcut_kill_session_title">Kill Session Shortcut</string>
+
+            <string name="termux_shortcut_select_session_header">Session Number Shortcuts</string>
+            <string name="termux_shortcut_select_session_header_summary">Digits 1-9 select sessions 1-9. Digit 0 selects session 10.</string>
+            <string name="termux_shortcut_select_session_summary">Format: Ctrl+&lt;key&gt; or Ctrl+Shift+&lt;key&gt;, or disabled. Default: Ctrl+Shift+&lt;number&gt;.</string>
+
+            <string name="termux_shortcut_select_session_1_title">Select Session 1 Shortcut</string>
+            <string name="termux_shortcut_select_session_2_title">Select Session 2 Shortcut</string>
+            <string name="termux_shortcut_select_session_3_title">Select Session 3 Shortcut</string>
+            <string name="termux_shortcut_select_session_4_title">Select Session 4 Shortcut</string>
+            <string name="termux_shortcut_select_session_5_title">Select Session 5 Shortcut</string>
+            <string name="termux_shortcut_select_session_6_title">Select Session 6 Shortcut</string>
+            <string name="termux_shortcut_select_session_7_title">Select Session 7 Shortcut</string>
+            <string name="termux_shortcut_select_session_8_title">Select Session 8 Shortcut</string>
+            <string name="termux_shortcut_select_session_9_title">Select Session 9 Shortcut</string>
+            <string name="termux_shortcut_select_session_0_title">Select Session 10 Shortcut (0)</string>
 
 
         <!-- Terminal Behavior Preferences -->
