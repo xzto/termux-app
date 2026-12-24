@@ -9,6 +9,7 @@ import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
+import com.termux.terminal.WcWidth;
 import com.termux.terminal.graphics.GraphicsFrame;
 import com.termux.terminal.graphics.ImageFormat;
 import com.termux.terminal.graphics.ImagePixels;
@@ -96,16 +97,24 @@ public class TerminalRendererTest extends TestCase {
 
     private static final class RecordingCanvas extends Canvas {
         final StringBuilder drawnText = new StringBuilder();
+        final List<String> runs = new ArrayList<>();
+        final List<Float> runX = new ArrayList<>();
+
+        private void record(char[] text, int index, int count, float x) {
+            drawnText.append(text, index, count);
+            runs.add(new String(text, index, count));
+            runX.add(x);
+        }
 
         @Override
         public void drawText(char[] text, int index, int count, float x, float y, Paint paint) {
-            drawnText.append(text, index, count);
+            record(text, index, count, x);
         }
 
         @Override
         public void drawTextRun(char[] text, int index, int count, int contextIndex,
                                 int contextCount, float x, float y, boolean isRtl, Paint paint) {
-            drawnText.append(text, index, count);
+            record(text, index, count, x);
         }
     }
 
@@ -175,11 +184,55 @@ public class TerminalRendererTest extends TestCase {
     }
 
     private static GhosttyLikeCellRow row(int columns, String text, long... styles) {
-        if (styles.length == 0) {
-            styles = new long[columns];
-            java.util.Arrays.fill(styles, STYLE);
+        if (styles.length == 0) styles = filledStyles(columns);
+        List<String> cellTexts = new ArrayList<>();
+        List<Integer> cellWidths = new ArrayList<>();
+        for (int index = 0; index < text.length(); ) {
+            int charCount = Character.isHighSurrogate(text.charAt(index))
+                && index + 1 < text.length() && Character.isLowSurrogate(text.charAt(index + 1)) ? 2 : 1;
+            int codePoint = charCount == 2
+                ? Character.toCodePoint(text.charAt(index), text.charAt(index + 1)) : text.charAt(index);
+            int width = WcWidth.width(codePoint);
+            String cellText = text.substring(index, index + charCount);
+            if (width <= 0 && !cellTexts.isEmpty()) {
+                int last = cellTexts.size() - 1;
+                cellTexts.set(last, cellTexts.get(last) + cellText);
+            } else {
+                cellTexts.add(cellText);
+                cellWidths.add(width > 0 ? width : 1);
+            }
+            index += charCount;
         }
-        return new GhosttyLikeCellRow(text.toCharArray(), styles);
+        return rowFromCells(columns, styles, cellTexts, cellWidths);
+    }
+
+    private static GhosttyLikeCellRow rowFromCells(int columns, long[] styles,
+                                                   List<String> cellTexts, List<Integer> cellWidths) {
+        if (styles.length == 0) styles = filledStyles(columns);
+        StringBuilder text = new StringBuilder();
+        int[] columnStarts = new int[columns];
+        int[] widths = new int[columns];
+        int column = 0;
+        for (int i = 0; i < cellTexts.size() && column < columns; i++) {
+            int width = Math.max(1, cellWidths.get(i));
+            int boundedWidth = Math.min(width, columns - column);
+            int start = text.length();
+            text.append(cellTexts.get(i));
+            columnStarts[column] = start;
+            widths[column] = boundedWidth;
+            column++;
+            if (boundedWidth == 2 && column < columns) {
+                columnStarts[column] = start;
+                widths[column] = 0;
+                column++;
+            }
+        }
+        while (column < columns) {
+            columnStarts[column] = text.length();
+            widths[column] = 1;
+            column++;
+        }
+        return new GhosttyLikeCellRow(text.toString().toCharArray(), styles, columnStarts, widths);
     }
 
     /**
@@ -243,30 +296,163 @@ public class TerminalRendererTest extends TestCase {
         render(viewport(4, 1, line));
     }
 
+    public void testRenderRegionalIndicatorCellUsesColumnMap() {
+        String flag = "\uD83C\uDDFA\uD83C\uDDF8";
+        long secondStyle = 2L << 40;
+        long[] styles = filledStyles(6);
+        styles[0] = STYLE;
+        styles[1] = secondStyle;
+        styles[2] = secondStyle;
+        GhosttyLikeCellRow row = rowFromCells(6, styles,
+            Arrays.asList(flag, "A", "B", "C"), Arrays.asList(2, 1, 1, 1));
+        assertEquals(2, row.getColumnWidth(0));
+        assertEquals(0, row.getColumnWidth(1));
+        assertEquals(0, row.findStartOfColumn(0));
+        assertEquals(0, row.findStartOfColumn(1));
+        assertEquals(flag.length(), row.findStartOfColumn(2));
+
+        RecordingCanvas canvas = new RecordingCanvas();
+        new TerminalRenderer(12, null).render(viewport(6, 1, row), canvas, 0, -1, -1, -1, -1);
+        assertEquals(flag, canvas.runs.get(0));
+        assertEquals(0f, canvas.runX.get(0), 0.001f);
+        assertEquals(flag + "ABC", canvas.drawnText.toString());
+    }
+
+    public void testRenderCompactCombiningAndSurrogateCellsAlignRuns() {
+        String keycap = "1\u20E3";
+        String emoji = "\uD83D\uDE00";
+        long secondStyle = 2L << 40;
+        long[] styles = filledStyles(5);
+        styles[4] = secondStyle;
+        GhosttyLikeCellRow row = rowFromCells(5, styles,
+            Arrays.asList(keycap, emoji, "X"), Arrays.asList(2, 2, 1));
+        assertEquals(2, row.getColumnWidth(0));
+        assertEquals(0, row.getColumnWidth(1));
+        assertEquals(2, row.getColumnWidth(2));
+        assertEquals(0, row.getColumnWidth(3));
+        assertEquals(keycap.length() + emoji.length(), row.findStartOfColumn(4));
+
+        RecordingCanvas canvas = new RecordingCanvas();
+        rendererWithMetrics(8f, 16, -4).render(viewport(5, 1, row), canvas, 0, -1, -1, -1, -1);
+        assertEquals(keycap + emoji + "X", canvas.drawnText.toString());
+        int xRun = canvas.runs.indexOf("X");
+        assertTrue(xRun >= 0);
+        assertEquals(4 * 8f, canvas.runX.get(xRun), 0.001f);
+    }
+
+    public void testRenderExplicitWideCellAtLastColumnIsClamped() {
+        GhosttyLikeCellRow row = new GhosttyLikeCellRow("ab\u4e2d".toCharArray(), filledStyles(3),
+            new int[]{0, 1, 2}, new int[]{1, 1, 2});
+        RecordingCanvas canvas = new RecordingCanvas();
+        new TerminalRenderer(12, null).render(viewport(3, 1, row), canvas, 0, -1, -1, -1, -1);
+        assertEquals("ab\u4e2d", canvas.drawnText.toString());
+    }
+
+    public void testRenderCompactPlaceholderRowKeepsFollowingColumnAlignment() {
+        String placeholder = new String(Character.toChars(0x10EEEE));
+        GhosttyLikeCellRow row = rowFromCells(4, filledStyles(4),
+            Arrays.asList(placeholder, "x"), Arrays.asList(2, 1));
+        RecordingCanvas canvas = new RecordingCanvas();
+        rendererWithMetrics(8f, 16, -4).render(viewport(4, 1, row), canvas, 0, -1, -1, -1, -1);
+        assertEquals("x", canvas.drawnText.toString());
+        int xRun = canvas.runs.indexOf("x");
+        assertTrue(xRun >= 0);
+        assertEquals(2 * 8f, canvas.runX.get(xRun), 0.001f);
+    }
+
+    public void testRenderWideRowColumnLookupsStayLinear() {
+        String flag = "\uD83C\uDDFA\uD83C\uDDF8";
+        String keycap = "1\u20E3";
+        String surrogate = new String(Character.toChars(0x1D11E));
+        GhosttyLikeCellRow row = rowFromCells(12, filledStyles(12),
+            Arrays.asList(flag, keycap, surrogate, "a", "\u4e2d", "b", "c", "d", "e"),
+            Arrays.asList(2, 2, 1, 1, 2, 1, 1, 1, 1));
+        RecordingCanvas canvas = new RecordingCanvas();
+        rendererWithMetrics(8f, 16, -4).render(viewport(12, 1, row), canvas, 0, -1, -1, -1, -1);
+        assertEquals(flag + keycap + surrogate + "a\u4e2dbcde", canvas.drawnText.toString());
+        assertEquals(9, row.getColumnWidthCalls);
+        assertTrue("findStartOfColumn calls=" + row.findStartOfColumnCalls,
+            row.findStartOfColumnCalls <= 10);
+    }
+
+    public void testRenderJavaTerminalRowColumnMapAndParity() {
+        TerminalRow line = new TerminalRow(6, STYLE);
+        line.setChar(0, 'a', STYLE);
+        line.setChar(1, '\u4e2d', STYLE);
+        line.setChar(3, 'A', STYLE);
+        line.setChar(3, '\u0301', STYLE);
+        line.setChar(4, 0x1F600, STYLE);
+
+        assertEquals(1, line.getColumnWidth(0));
+        assertEquals(0, line.findStartOfColumn(0));
+        assertEquals(2, line.getColumnWidth(1));
+        assertEquals(0, line.getColumnWidth(2));
+        assertEquals(1, line.findStartOfColumn(1));
+        assertEquals(1, line.findStartOfColumn(2));
+        assertEquals(1, line.getColumnWidth(3));
+        assertEquals(2, line.findStartOfColumn(3));
+        assertEquals(2, line.getColumnWidth(4));
+        assertEquals(0, line.getColumnWidth(5));
+        assertEquals(4, line.findStartOfColumn(4));
+        assertEquals(4, line.findStartOfColumn(5));
+        assertEquals(6, line.findStartOfColumn(6));
+
+        RecordingCanvas canvas = new RecordingCanvas();
+        new TerminalRenderer(12, null).render(viewport(6, 1, line), canvas, 0, -1, -1, -1, -1);
+        assertEquals("a\u4e2dA\u0301\uD83D\uDE00", canvas.drawnText.toString());
+    }
+
     private static long[] filledStyles(int columns) {
         long[] styles = new long[columns];
         java.util.Arrays.fill(styles, STYLE);
         return styles;
     }
 
+    private static int[] filledOnes(int columns) {
+        int[] widths = new int[columns];
+        java.util.Arrays.fill(widths, 1);
+        return widths;
+    }
+
     private static final class GhosttyLikeCellRow implements TerminalCellRow {
         private final char[] text;
         private final int spaceUsed;
         private final long[] styles;
-
-        GhosttyLikeCellRow(char[] text, long[] styles) {
-            this(text, text.length, styles);
-        }
+        private final int[] columnStarts;
+        private final int[] columnWidths;
+        int getColumnWidthCalls;
+        int findStartOfColumnCalls;
 
         GhosttyLikeCellRow(char[] text, int spaceUsed, long[] styles) {
+            this(text, spaceUsed, styles, new int[styles.length], filledOnes(styles.length));
+        }
+
+        GhosttyLikeCellRow(char[] text, long[] styles, int[] columnStarts, int[] columnWidths) {
+            this(text, text.length, styles, columnStarts, columnWidths);
+        }
+
+        private GhosttyLikeCellRow(char[] text, int spaceUsed, long[] styles,
+                                   int[] columnStarts, int[] columnWidths) {
             this.text = text;
             this.spaceUsed = spaceUsed;
             this.styles = styles;
+            this.columnStarts = columnStarts;
+            this.columnWidths = columnWidths;
         }
 
         @Override public char[] getText() { return text; }
         @Override public int getSpaceUsed() { return spaceUsed; }
         @Override public long getStyle(int column) { return styles[column]; }
+        @Override public int getColumnWidth(int column) {
+            getColumnWidthCalls++;
+            return column < 0 || column >= columnWidths.length ? 0 : columnWidths[column];
+        }
+        @Override public int findStartOfColumn(int column) {
+            findStartOfColumnCalls++;
+            if (column < 0) return 0;
+            if (column >= columnStarts.length) return spaceUsed;
+            return columnStarts[column];
+        }
         @Override public boolean isLineWrapped() { return false; }
     }
 }

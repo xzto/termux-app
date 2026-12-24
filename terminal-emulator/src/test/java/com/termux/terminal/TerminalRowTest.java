@@ -184,6 +184,47 @@ public class TerminalRowTest extends TestCase {
 		assertLineStartsWith('a', TWO_JAVA_CHARS_DISPLAY_WIDTH_TWO_2, ' ');
 	}
 
+	public void testColumnWidthsForWideCombiningAndSurrogates() {
+		row.setChar(0, ONE_JAVA_CHAR_DISPLAY_WIDTH_TWO_1, 0);
+		assertEquals(2, row.getColumnWidth(0));
+		assertEquals(0, row.getColumnWidth(1));
+		assertEquals(1, row.getColumnWidth(2));
+		assertEquals(0, row.findStartOfColumn(0));
+		assertEquals(0, row.findStartOfColumn(1));
+		assertEquals(1, row.findStartOfColumn(2));
+
+		row.setChar(2, 'a', 0);
+		row.setChar(2, DIARESIS_CODEPOINT, 0);
+		assertEquals(1, row.getColumnWidth(2));
+		assertEquals(1, row.getColumnWidth(3));
+		assertEquals(3, row.findStartOfColumn(3));
+
+		row.setChar(3, TWO_JAVA_CHARS_DISPLAY_WIDTH_TWO_1, 0);
+		assertEquals(2, row.getColumnWidth(3));
+		assertEquals(0, row.getColumnWidth(4));
+		assertEquals(1, row.getColumnWidth(5));
+		assertEquals(3, row.findStartOfColumn(3));
+		assertEquals(3, row.findStartOfColumn(4));
+		assertEquals(5, row.findStartOfColumn(5));
+	}
+
+	public void testColumnMapIsCachedAndInvalidatedOnMutation() {
+		row.setChar(0, ONE_JAVA_CHAR_DISPLAY_WIDTH_TWO_1, 0);
+		assertEquals(2, row.getColumnWidth(0));
+		int[] cached = row.mColumnStarts;
+		assertNotNull(cached);
+		assertEquals(0, row.findStartOfColumn(0));
+		assertEquals(0, row.findStartOfColumn(1));
+		assertEquals(1, row.findStartOfColumn(2));
+		assertSame(cached, row.mColumnStarts);
+
+		row.setChar(0, 'a', 0);
+		assertNull(row.mColumnStarts);
+		assertEquals(1, row.getColumnWidth(0));
+		assertNotSame(cached, row.mColumnStarts);
+		assertEquals(1, row.findStartOfColumn(1));
+	}
+
 	public void testReplacementChar() {
 		row.setChar(0, TerminalEmulator.UNICODE_REPLACEMENT_CHAR, 0);
 		row.setChar(1, 'Y', 0);

@@ -14,7 +14,6 @@ import com.termux.terminal.TerminalCellRow;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
-import com.termux.terminal.WcWidth;
 import com.termux.terminal.graphics.GraphicsFrame;
 import com.termux.terminal.graphics.ImagePlacement;
 import com.termux.terminal.graphics.ImageSource;
@@ -197,7 +196,6 @@ public final class TerminalRenderer {
             final char[] line = lineObject.getText();
             if (line == null) continue;
             final int charsUsedInLine = Math.min(lineObject.getSpaceUsed(), line.length);
-            if (charsUsedInLine <= 0) continue;
 
             long lastRunStyle = 0;
             boolean lastRunInsideCursor = false;
@@ -205,22 +203,41 @@ public final class TerminalRenderer {
             int lastRunStartColumn = -1;
             int lastRunStartIndex = 0;
             boolean lastRunFontWidthMismatch = false;
-            int currentCharIndex = 0;
+            int currentCharIndex = lineObject.findStartOfColumn(0);
+            if (currentCharIndex < 0) currentCharIndex = 0;
+            if (currentCharIndex > charsUsedInLine) currentCharIndex = charsUsedInLine;
             float measuredWidthForRun = 0.f;
             int column = 0;
 
-            for (; column < columns; ) {
-                if (currentCharIndex >= charsUsedInLine) break;
-                final char charAtIndex = line[currentCharIndex];
-                final int charsForCodePoint = codePointCharCount(line, charsUsedInLine, currentCharIndex);
-                final int codePoint = charsForCodePoint == 2 ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1]) : charAtIndex;
+            while (column < columns) {
+                int cellWidth = lineObject.getColumnWidth(column);
+                if (cellWidth <= 0) {
+                    // Trailing half of a wide cell: its text is drawn with the leading cell.
+                    column++;
+                    if (column < columns) {
+                        currentCharIndex = lineObject.findStartOfColumn(column);
+                        if (currentCharIndex < 0) currentCharIndex = 0;
+                        if (currentCharIndex > charsUsedInLine) currentCharIndex = charsUsedInLine;
+                    }
+                    continue;
+                }
+                cellWidth = Math.min(cellWidth, columns - column);
+
+                final int startIndex = currentCharIndex;
+                final int nextColumn = column + cellWidth;
+                int endIndex = lineObject.findStartOfColumn(nextColumn);
+                if (endIndex < startIndex) endIndex = startIndex;
+                if (endIndex > charsUsedInLine) endIndex = charsUsedInLine;
+                final int cellChars = endIndex - startIndex;
+                final int codePoint = cellChars > 0 ? codePointAt(line, startIndex, endIndex) : 0;
                 final long style = lineObject.getStyle(column);
+
                 if (TextStyle.isTerminalBitmap(style)) {
                     // If transitioning from text cells to bitmap, flush the pending text run
                     // for text on the left of the bitmap.
-                    if (column > 0 && column != lastRunStartColumn) {
+                    if (lastRunStartColumn >= 0 && column != lastRunStartColumn) {
                         final int columnWidthSinceLastRun = column - lastRunStartColumn;
-                        final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                        final int charsSinceLastRun = Math.max(0, startIndex - lastRunStartIndex);
                         int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
                         boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
@@ -239,9 +256,9 @@ public final class TerminalRenderer {
 
                     final int bitmapRunStartColumn = column;
                     int bitmapRunEndColumn = column;
-                    int bitmapRunEndCharIndex = currentCharIndex;
 
                     while (bitmapRunEndColumn < columns) {
+                        if (lineObject.getColumnWidth(bitmapRunEndColumn) <= 0) break;
                         final long candidateStyle = lineObject.getStyle(bitmapRunEndColumn);
                         if (!TextStyle.isTerminalBitmap(candidateStyle)) break;
                         if (TextStyle.getTerminalBitmapNum(candidateStyle) != bitmapNum ||
@@ -250,7 +267,6 @@ public final class TerminalRenderer {
                             break;
                         }
 
-                        bitmapRunEndCharIndex = advanceToNextCodePointIndex(line, charsUsedInLine, bitmapRunEndCharIndex);
                         bitmapRunEndColumn++;
                         expectedBitmapX++;
                     }
@@ -285,7 +301,10 @@ public final class TerminalRenderer {
 
                     // Reset text run state to begin after the bitmap run.
                     column = bitmapRunEndColumn;
-                    currentCharIndex = bitmapRunEndCharIndex;
+                    int nextStart = lineObject.findStartOfColumn(column);
+                    if (nextStart < 0) nextStart = 0;
+                    if (nextStart > charsUsedInLine) nextStart = charsUsedInLine;
+                    currentCharIndex = nextStart;
 
                     measuredWidthForRun = 0.f;
                     lastRunStyle = 0;
@@ -297,17 +316,13 @@ public final class TerminalRenderer {
                     continue;
                 }
 
-                // A text cell occupies at least one column and never extends past the row edge.
-                int codePointWcWidth = WcWidth.width(codePoint);
-                if (codePointWcWidth <= 0) codePointWcWidth = 1;
-                codePointWcWidth = Math.min(codePointWcWidth, columns - column);
-                final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
+                final boolean insideCursor = (cursorX == column || (cellWidth == 2 && cursorX == column + 1));
                 final boolean insideSelection = column >= selx1 && column <= selx2;
 
                 if (codePoint == KITTY_PLACEHOLDER_CODE_POINT) {
-                    if (column > 0 && column != lastRunStartColumn) {
+                    if (lastRunStartColumn >= 0 && column != lastRunStartColumn) {
                         final int columnWidthSinceLastRun = column - lastRunStartColumn;
-                        final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                        final int charsSinceLastRun = Math.max(0, startIndex - lastRunStartIndex);
                         int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
                         boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
@@ -317,36 +332,43 @@ public final class TerminalRenderer {
                     }
                     int cursorColor = insideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
                     boolean invertCursorTextColor = insideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
-                    drawTextRun(canvas, line, palette, heightOffset, column, codePointWcWidth,
-                        currentCharIndex, 0, codePointWcWidth * mFontWidth,
+                    drawTextRun(canvas, line, palette, heightOffset, column, cellWidth,
+                        startIndex, 0, cellWidth * mFontWidth,
                         cursorColor, cursorShape, style,
                         reverseVideo || invertCursorTextColor || insideSelection, pass);
                     measuredWidthForRun = 0.f;
                     lastRunStyle = 0;
                     lastRunInsideCursor = false;
                     lastRunInsideSelection = false;
-                    lastRunStartColumn = column + codePointWcWidth;
-                    lastRunStartIndex = advanceToNextCodePointIndex(line, charsUsedInLine, charsForCodePoint, currentCharIndex);
+                    lastRunStartColumn = nextColumn;
+                    lastRunStartIndex = endIndex;
                     lastRunFontWidthMismatch = false;
-                    column += codePointWcWidth;
-                    currentCharIndex = lastRunStartIndex;
+                    column = nextColumn;
+                    currentCharIndex = endIndex;
                     continue;
                 }
 
-                // Check if the measured text width for this code point is not the same as that expected by wcwidth().
-                // This could happen for some fonts which are not truly monospace, or for more exotic characters such as
-                // smileys which android font renders as wide.
-                // If this is detected, we draw this code point scaled to match what wcwidth() expects.
-                final float measuredCodePointWidth = (codePoint < asciiMeasures.length) ? asciiMeasures[codePoint] : mTextPaint.measureText(line,
-                    currentCharIndex, charsForCodePoint);
-                final boolean fontWidthMismatch = Math.abs(measuredCodePointWidth / mFontWidth - codePointWcWidth) > 0.01;
+                // Check if the measured text width for this cell is not the same as that expected by its
+                // terminal column width. This could happen for some fonts which are not truly monospace,
+                // or for more exotic cells such as smileys which android font renders at a different width.
+                // If this is detected, we draw this cell scaled to match its terminal width.
+                final float measuredCellWidth;
+                if (cellChars == 0) {
+                    measuredCellWidth = cellWidth * mFontWidth;
+                } else if (cellChars == 1 && codePoint < asciiMeasures.length) {
+                    measuredCellWidth = asciiMeasures[codePoint];
+                } else {
+                    measuredCellWidth = mTextPaint.measureText(line, startIndex, cellChars);
+                }
+                final boolean fontWidthMismatch = cellChars > 0
+                    && Math.abs(measuredCellWidth / mFontWidth - cellWidth) > 0.01;
 
                 if (style != lastRunStyle || insideCursor != lastRunInsideCursor || insideSelection != lastRunInsideSelection || fontWidthMismatch || lastRunFontWidthMismatch) {
-                    if (column == 0 || column == lastRunStartColumn) {
+                    if (lastRunStartColumn < 0 || column == 0 || column == lastRunStartColumn) {
                         // Skip first column as there is nothing to draw, just record the current style.
                     } else {
                         final int columnWidthSinceLastRun = column - lastRunStartColumn;
-                        final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                        final int charsSinceLastRun = Math.max(0, startIndex - lastRunStartIndex);
                         int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
                         boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
@@ -359,20 +381,20 @@ public final class TerminalRenderer {
                     lastRunInsideCursor = insideCursor;
                     lastRunInsideSelection = insideSelection;
                     lastRunStartColumn = column;
-                    lastRunStartIndex = currentCharIndex;
+                    lastRunStartIndex = startIndex;
                     lastRunFontWidthMismatch = fontWidthMismatch;
                 }
-                measuredWidthForRun += measuredCodePointWidth;
-                column += codePointWcWidth;
-                currentCharIndex = advanceToNextCodePointIndex(line, charsUsedInLine, charsForCodePoint, currentCharIndex);
+                measuredWidthForRun += measuredCellWidth;
+                column = nextColumn;
+                currentCharIndex = endIndex;
             }
 
-            // Skip trailing text run flush if the row ended on a bitmap run or ran out of chars.
+            // Skip trailing text run flush if the row ended on a bitmap run.
             final int endColumn = Math.min(column, columns);
-            if (lastRunStartColumn >= endColumn) continue;
+            if (lastRunStartColumn < 0 || lastRunStartColumn >= endColumn) continue;
 
             final int columnWidthSinceLastRun = endColumn - lastRunStartColumn;
-            final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+            final int charsSinceLastRun = Math.max(0, currentCharIndex - lastRunStartIndex);
             int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
             boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
             drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun, lastRunStartIndex, charsSinceLastRun,
@@ -469,34 +491,11 @@ public final class TerminalRenderer {
     }
 
 
-    private static int codePointCharCount(char[] line, int charsUsedInLine, int currentCharIndex) {
-        char first = line[currentCharIndex];
-        return Character.isHighSurrogate(first) && currentCharIndex + 1 < charsUsedInLine
-            && Character.isLowSurrogate(line[currentCharIndex + 1]) ? 2 : 1;
-    }
-
-    private static int codePointWidth(char[] line, int charsUsedInLine, int currentCharIndex) {
-        int charsForCodePoint = codePointCharCount(line, charsUsedInLine, currentCharIndex);
-        return charsForCodePoint == 2
-            ? WcWidth.width(Character.toCodePoint(line[currentCharIndex], line[currentCharIndex + 1]))
-            : WcWidth.width(line[currentCharIndex]);
-    }
-
-    private static int advanceToNextCodePointIndex(char[] line, int charsUsedInLine, int currentCharIndex) {
-        if (currentCharIndex >= charsUsedInLine) return charsUsedInLine;
-        int charsForCodePoint = codePointCharCount(line, charsUsedInLine, currentCharIndex);
-        return advanceToNextCodePointIndex(line, charsUsedInLine, charsForCodePoint, currentCharIndex);
-    }
-
-    /** Advance char index past the current code point and any trailing zero-width combining chars. */
-    private static int advanceToNextCodePointIndex(char[] line, int charsUsedInLine, int charsForCodePoint, int currentCharIndex) {
-        currentCharIndex += charsForCodePoint;
-        while (currentCharIndex < charsUsedInLine && codePointWidth(line, charsUsedInLine, currentCharIndex) <= 0) {
-            /// Eat combining chars so that they are treated as part of the last non-combining code point,
-            /// instead of e.g. being considered inside the cursor in the next run.
-            currentCharIndex += codePointCharCount(line, charsUsedInLine, currentCharIndex);
-        }
-        return currentCharIndex;
+    private static int codePointAt(char[] line, int index, int limit) {
+        char first = line[index];
+        return Character.isHighSurrogate(first) && index + 1 < limit
+            && Character.isLowSurrogate(line[index + 1])
+            ? Character.toCodePoint(first, line[index + 1]) : first;
     }
 
 

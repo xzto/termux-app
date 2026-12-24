@@ -62,6 +62,44 @@ public class GhosttyViewportTest extends TestCase {
         }
     }
 
+    public void testCompactRowColumnWidthMap() {
+        try (SessionBackend backend = backend(10, 4)) {
+            TerminalViewport viewport = backend.getViewport();
+            String flag = "\uD83C\uDDFA\uD83C\uDDF8";
+            feed(backend, "\033[1;1HA\u0301\033[1;3H" + flag + "\033[1;6H\u4e2d\033[1;9HB");
+            TerminalCellRow row = viewport.getRow(0);
+            assertNotNull(row);
+            assertEquals(1, row.getColumnWidth(0));
+            assertEquals("A\u0301", cellText(row, 0));
+            assertEquals(2, row.getColumnWidth(2));
+            assertEquals(0, row.getColumnWidth(3));
+            assertEquals(row.findStartOfColumn(2), row.findStartOfColumn(3));
+            assertEquals(flag, cellText(row, 2));
+            assertEquals(2, row.getColumnWidth(5));
+            assertEquals(0, row.getColumnWidth(6));
+            assertEquals("\u4e2d", cellText(row, 5));
+            assertEquals(1, row.getColumnWidth(8));
+            assertEquals("B", cellText(row, 8));
+
+            int coveredColumns = 0;
+            for (int column = 0; column < viewport.getColumns(); column++) {
+                int width = row.getColumnWidth(column);
+                assertTrue(width >= 0 && width <= 2);
+                if (width > 0) coveredColumns += width;
+                int start = row.findStartOfColumn(column);
+                assertTrue(start >= 0 && start <= row.getSpaceUsed());
+            }
+            assertEquals(viewport.getColumns(), coveredColumns);
+        }
+    }
+
+    private static String cellText(TerminalCellRow row, int column) {
+        int start = row.findStartOfColumn(column);
+        int width = row.getColumnWidth(column);
+        int end = row.findStartOfColumn(column + width);
+        return new String(row.getText(), start, end - start);
+    }
+
     public void testHistoryScrollAndTranscript() {
         try (SessionBackend backend = backend(10, 3)) {
             TerminalViewport viewport = backend.getViewport();

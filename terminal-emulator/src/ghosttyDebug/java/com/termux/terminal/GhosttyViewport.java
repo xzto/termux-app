@@ -361,13 +361,16 @@ final class GhosttyViewport implements TerminalViewport {
         private final char[] text;
         private final long[] styles;
         private final int[] columnStarts;
+        private final int[] columnWidths;
         private final int columns;
         private final boolean wrapped;
 
-        private GhosttyCellRow(char[] text, long[] styles, int[] columnStarts, int columns, boolean wrapped) {
+        private GhosttyCellRow(char[] text, long[] styles, int[] columnStarts, int[] columnWidths,
+                               int columns, boolean wrapped) {
             this.text = text;
             this.styles = styles;
             this.columnStarts = columnStarts;
+            this.columnWidths = columnWidths;
             this.columns = columns;
             this.wrapped = wrapped;
         }
@@ -389,32 +392,48 @@ final class GhosttyViewport implements TerminalViewport {
             char[] text = new char[textLength];
             long[] styles = new long[columns];
             int[] columnStarts = new int[columns];
-            int previousStart = 0;
+            int[] columnWidths = new int[columns];
+            int expectedOffset = 0;
             for (int column = 0; column < columns; column++) {
                 int cell = GhosttyVt.ROW_HEADER + column * GhosttyVt.ROW_CELL;
                 int offset = words[cell];
                 int length = words[cell + 1];
                 int width = words[cell + 2];
-                if (width < 0 || width > 2 || offset < 0 || length < 0
+                if (width < 0 || width > 2 || offset != expectedOffset || length < 0
                     || offset > textLength - length)
                     throw new IllegalArgumentException("Invalid row cell");
                 styles[column] = ((long) words[cell + 4] << 32) | (words[cell + 3] & 0xffffffffL);
                 if (width == 0) {
-                    columnStarts[column] = previousStart;
+                    if (length != 0 || column == 0 || columnWidths[column - 1] != 2)
+                        throw new IllegalArgumentException("Invalid spacer cell");
+                    columnStarts[column] = columnStarts[column - 1];
                 } else {
+                    if (column > 0 && columnWidths[column - 1] == 2)
+                        throw new IllegalArgumentException("Missing spacer cell");
                     columnStarts[column] = offset;
-                    previousStart = offset;
+                    width = Math.min(width, columns - column);
                 }
+                columnWidths[column] = width;
                 for (int i = 0; i < length; i++) {
                     int unit = words[base + offset + i];
                     if ((unit & ~0xffff) != 0) throw new IllegalArgumentException("Invalid UTF-16 unit");
                     text[offset + i] = (char) unit;
                 }
+                expectedOffset += length;
             }
-            return new GhosttyCellRow(text, styles, columnStarts, columns, wrappedFlag == 1);
+            if (expectedOffset != textLength)
+                throw new IllegalArgumentException("Invalid row payload");
+            return new GhosttyCellRow(text, styles, columnStarts, columnWidths, columns, wrappedFlag == 1);
         }
 
-        int findStartOfColumn(int column) {
+        @Override
+        public int getColumnWidth(int column) {
+            if (column < 0 || column >= columns) return 0;
+            return columnWidths[column];
+        }
+
+        @Override
+        public int findStartOfColumn(int column) {
             if (column >= columns) return text.length;
             if (column < 0) return 0;
             return columnStarts[column];

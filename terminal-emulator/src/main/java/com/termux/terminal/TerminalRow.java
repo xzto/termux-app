@@ -49,6 +49,8 @@ public final class TerminalRow implements TerminalCellRow {
     final long[] mStyle;
     /** If this row might contain chars with width != 1, used for deactivating fast path */
     boolean mHasNonOneWidthOrSurrogateChars;
+    /** Cached column start offsets for rows with non-one-width or surrogate chars; null when stale. */
+    int[] mColumnStarts;
     /** If this row has a {@link TerminalBitmap}. Used for performance only. */
     public boolean mHasTerminalBitmap;
 
@@ -101,49 +103,68 @@ public final class TerminalRow implements TerminalCellRow {
         return mLineWrap;
     }
 
-    /** Note that the column may end of second half of wide character. */
-    public int findStartOfColumn(int column) {
-        if (column == mColumns) return getSpaceUsed();
+    @Override
+    public int getColumnWidth(int column) {
+        if (column < 0 || column >= mColumns) return 0;
+        if (!mHasNonOneWidthOrSurrogateChars) return 1;
+        ensureColumnStarts();
+        int start = mColumnStarts[column];
+        if (start >= mSpaceUsed) return 0;
+        if (column > 0 && mColumnStarts[column - 1] == start) return 0;
+        return Math.min(WcWidth.width(codePointAt(start)), mColumns - column);
+    }
 
-        int currentColumn = 0;
-        int currentCharIndex = 0;
-        while (true) { // 0<2 1 < 2
-            int newCharIndex = currentCharIndex;
-            char c = mText[newCharIndex++]; // cci=1, cci=2
-            boolean isHigh = Character.isHighSurrogate(c);
-            int codePoint = isHigh ? Character.toCodePoint(c, mText[newCharIndex++]) : c;
-            int wcwidth = WcWidth.width(codePoint); // 1, 2
-            if (wcwidth > 0) {
-                currentColumn += wcwidth;
-                if (currentColumn == column) {
-                    while (newCharIndex < mSpaceUsed) {
-                        // Skip combining chars.
-                        if (Character.isHighSurrogate(mText[newCharIndex])) {
-                            if (WcWidth.width(Character.toCodePoint(mText[newCharIndex], mText[newCharIndex + 1])) <= 0) {
-                                newCharIndex += 2;
-                            } else {
-                                break;
-                            }
-                        } else if (WcWidth.width(mText[newCharIndex]) <= 0) {
-                            newCharIndex++;
-                        } else {
-                            break;
-                        }
-                    }
-                    return newCharIndex;
-                } else if (currentColumn > column) {
-                    // Wide column going past end.
-                    return currentCharIndex;
-                }
+    private void ensureColumnStarts() {
+        if (mColumnStarts != null) return;
+        int[] starts = new int[mColumns + 1];
+        Arrays.fill(starts, mSpaceUsed);
+        int charIndex = 0;
+        int column = 0;
+        while (charIndex < mSpaceUsed && column < mColumns) {
+            int codePoint = codePointAt(charIndex);
+            int nextCharIndex = charIndex + Character.charCount(codePoint);
+            int wcwidth = WcWidth.width(codePoint);
+            if (wcwidth <= 0) {
+                charIndex = nextCharIndex;
+                continue;
             }
-            currentCharIndex = newCharIndex;
+            while (nextCharIndex < mSpaceUsed) {
+                int nextCodePoint = codePointAt(nextCharIndex);
+                if (WcWidth.width(nextCodePoint) > 0) break;
+                nextCharIndex += Character.charCount(nextCodePoint);
+            }
+            starts[column] = charIndex;
+            if (wcwidth == 2 && column + 1 < mColumns) starts[column + 1] = charIndex;
+            column += Math.min(wcwidth, mColumns - column);
+            charIndex = nextCharIndex;
         }
+        mColumnStarts = starts;
+    }
+
+    /** Bounds surrogate reads to the used row text so malformed input cannot overrun. */
+    private int codePointAt(int charIndex) {
+        char c = mText[charIndex];
+        if (Character.isHighSurrogate(c) && charIndex + 1 < mSpaceUsed
+            && Character.isLowSurrogate(mText[charIndex + 1])) {
+            return Character.toCodePoint(c, mText[charIndex + 1]);
+        }
+        return c;
+    }
+
+    /** Note that the column may end of second half of wide character. */
+    @Override
+    public int findStartOfColumn(int column) {
+        if (column < 0) return 0;
+        if (column >= mColumns) return getSpaceUsed();
+        if (!mHasNonOneWidthOrSurrogateChars) return column;
+        ensureColumnStarts();
+        return mColumnStarts[column];
     }
 
     private boolean wideDisplayCharacterStartingAt(int column) {
         for (int currentCharIndex = 0, currentColumn = 0; currentCharIndex < mSpaceUsed; ) {
-            char c = mText[currentCharIndex++];
-            int codePoint = Character.isHighSurrogate(c) ? Character.toCodePoint(c, mText[currentCharIndex++]) : c;
+            int codePoint = codePointAt(currentCharIndex);
+            currentCharIndex += Character.charCount(codePoint);
             int wcwidth = WcWidth.width(codePoint);
             if (wcwidth > 0) {
                 if (currentColumn == column && wcwidth == 2) return true;
@@ -159,6 +180,7 @@ public final class TerminalRow implements TerminalCellRow {
         Arrays.fill(mStyle, style);
         mSpaceUsed = mColumns;
         mHasNonOneWidthOrSurrogateChars = false;
+        mColumnStarts = null;
         mHasTerminalBitmap = false;
         mLineWrap = false;
     }
@@ -168,6 +190,7 @@ public final class TerminalRow implements TerminalCellRow {
         if (columnToSet  < 0 || columnToSet >= mStyle.length)
             throw new IllegalArgumentException("TerminalRow.setChar(): columnToSet=" + columnToSet + ", codePoint=" + codePoint + ", style=" + style);
 
+        mColumnStarts = null;
         mStyle[columnToSet] = style;
 
         if (!mHasTerminalBitmap && TextStyle.isTerminalBitmap(style)) {
@@ -272,6 +295,7 @@ public final class TerminalRow implements TerminalCellRow {
             ++mSpaceUsed;
         } else if (oldCodePointDisplayWidth == 1 && newCodePointDisplayWidth == 2) {
             if (columnToSet == mColumns - 1) {
+                mColumnStarts = null;
                 throw new IllegalArgumentException("Cannot put wide character in last column");
             } else if (columnToSet == mColumns - 2) {
                 // Truncate the line to the second part of this wide char:
@@ -287,6 +311,7 @@ public final class TerminalRow implements TerminalCellRow {
                 mSpaceUsed -= nextLen;
             }
         }
+        mColumnStarts = null;
     }
 
     boolean isBlank() {
