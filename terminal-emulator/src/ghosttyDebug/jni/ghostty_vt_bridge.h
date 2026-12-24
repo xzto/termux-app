@@ -83,6 +83,11 @@ typedef enum {
 // metadata plus 4096-byte encoded payload limits.
 #define VT_NOTIFICATION_OSC99_MAX 4u
 #define VT_NOTIFICATION_OSC99_MAX_BYTES 4356u
+// Bounded raw OSC 52 capture from the parser input boundary. Only the default
+// `c` selection is captured; each entry fits the Java parser's selection
+// overhead plus 87384-byte encoded payload cap.
+#define VT_CLIPBOARD_OSC52_MAX 4u
+#define VT_CLIPBOARD_OSC52_MAX_BYTES 87389u
 #define VT_FOCUS_OUTPUT_LIMIT 8u
 #define VT_COLOR_SCHEME_OUTPUT_LIMIT 16u
 #define VT_MODE_FOCUS_EVENT 1004u
@@ -133,6 +138,16 @@ bool vt_copy_osc99_notification(const GhosttyVt *vt, size_t index,
 void vt_clear_osc99_notifications(GhosttyVt *vt);
 // True once after an in-stream RIS cleared notifications or partial OSC 99 state.
 bool vt_take_notification_reset(GhosttyVt *vt);
+
+size_t vt_clipboard_request_count(const GhosttyVt *vt);
+// Caller frees the NUL-terminated copy, including for empty content. *bel is
+// true for BEL-terminated requests and false for ST-terminated requests.
+bool vt_copy_clipboard_request(const GhosttyVt *vt, size_t index,
+                               uint8_t **content, size_t *content_length, bool *bel);
+bool vt_clipboard_request_bel(const GhosttyVt *vt, size_t index, bool *bel);
+void vt_clear_clipboard_requests(GhosttyVt *vt);
+// True once after an in-stream RIS cleared queued or partial OSC 52 state.
+bool vt_take_clipboard_reset(GhosttyVt *vt);
 
 // Latest OSC 9;4 progress report; remove, RIS and explicit reset leave valid false.
 bool vt_get_progress(const GhosttyVt *vt, int32_t *state, int32_t *percent, bool *valid);

@@ -12,6 +12,7 @@ import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceManager;
 
 import com.termux.R;
+import com.termux.app.terminal.TerminalClipboard;
 import com.termux.app.terminal.TerminalNotifications;
 import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
 
@@ -110,6 +111,14 @@ class TerminalIOPreferencesDataStore extends TermuxPropertiesDataStore {
                     mPreferences.setTerminalNotificationsEnabled(value);
                     TerminalNotifications.onPreferenceChanged(mContext, value);
                     return;
+                case "terminal_clipboard_reads":
+                    mPreferences.setTerminalClipboardReadsEnabled(value);
+                    TerminalClipboard.onPreferenceChanged(mContext);
+                    return;
+                case "terminal_clipboard_writes":
+                    mPreferences.setTerminalClipboardWritesEnabled(value);
+                    TerminalClipboard.onPreferenceChanged(mContext);
+                    return;
                 default:
                     break;
             }
@@ -129,6 +138,10 @@ class TerminalIOPreferencesDataStore extends TermuxPropertiesDataStore {
                 return mPreferences != null && mPreferences.isSoftKeyboardEnabledOnlyIfNoHardware();
             case "terminal_notifications":
                 return mPreferences != null && mPreferences.areTerminalNotificationsEnabled();
+            case "terminal_clipboard_reads":
+                return mPreferences != null && mPreferences.areTerminalClipboardReadsEnabled();
+            case "terminal_clipboard_writes":
+                return mPreferences != null && mPreferences.areTerminalClipboardWritesEnabled();
             default:
                 return super.getBoolean(key, defValue);
         }

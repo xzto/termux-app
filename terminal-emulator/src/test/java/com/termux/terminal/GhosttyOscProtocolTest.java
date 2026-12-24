@@ -335,6 +335,48 @@ public class GhosttyOscProtocolTest extends TestCase {
 						GhosttyOscProtocol.Terminator.BEL, null).status);
 	}
 
+	public void testEncodesClipboardReplies() {
+		TerminalClipboardRequest belRead = parseClipboard("52;c;?",
+				GhosttyOscProtocol.Terminator.BEL, null).value;
+		TerminalClipboardRequest stRead = parseClipboard("52;c;?",
+				GhosttyOscProtocol.Terminator.ST, null).value;
+		assertTrue(Arrays.equals(bytes("\033]52;c;\007"), belRead.readReply(null)));
+		assertTrue(Arrays.equals(bytes("\033]52;c;\007"), belRead.readReply("")));
+		assertTrue(Arrays.equals(bytes("\033]52;c;SGVsbG8=\007"), belRead.readReply("Hello")));
+		assertTrue(Arrays.equals(bytes("\033]52;c;SGVsbG8=\033\\"), stRead.readReply("Hello")));
+		byte[] unicode = bytes("é");
+		assertTrue(Arrays.equals(bytes("\033]52;c;" + base64(unicode) + "\007"),
+				belRead.readReply("é")));
+		String maxText = repeat('a', GhosttyOscProtocol.MAX_CLIPBOARD_READ_TEXT_BYTES);
+		byte[] maxReply = belRead.readReply(maxText);
+		assertTrue(Arrays.equals(bytes("\033]52;c;" + base64(bytes(maxText)) + "\007"), maxReply));
+		assertTrue(maxReply.length <= TerminalSession.OUTBOUND_STAGE_LIMIT);
+		assertTrue(stRead.readReply(maxText).length <= TerminalSession.OUTBOUND_STAGE_LIMIT);
+		assertTrue(Arrays.equals(bytes("\033]52;c;\007"),
+				belRead.readReply(repeat('a', GhosttyOscProtocol.MAX_CLIPBOARD_READ_TEXT_BYTES + 1))));
+		assertTrue(Arrays.equals(bytes("\033]52;c;\033\\"),
+				stRead.readReply(repeat('a', GhosttyOscProtocol.MAX_CLIPBOARD_READ_TEXT_BYTES + 1))));
+		String multiByte = repeat('\u00e9', GhosttyOscProtocol.MAX_CLIPBOARD_READ_TEXT_BYTES / 2 + 1);
+		assertTrue(multiByte.length() <= GhosttyOscProtocol.MAX_CLIPBOARD_READ_TEXT_BYTES);
+		assertTrue(bytes(multiByte).length > GhosttyOscProtocol.MAX_CLIPBOARD_READ_TEXT_BYTES);
+		assertTrue(Arrays.equals(bytes("\033]52;c;\007"), belRead.readReply(multiByte)));
+		assertTrue(Arrays.equals(bytes("\033]52;c;\007"),
+				belRead.readReply(repeat('a', GhosttyOscProtocol.MAX_CLIPBOARD_READ_TEXT_BYTES * 8))));
+		try {
+			new TerminalClipboardRequest("c", TerminalClipboardRequest.Kind.READ, null)
+					.readReply("x");
+			// A default-constructed request is BEL-terminated and encodable.
+		} catch (IllegalArgumentException unexpected) {
+			fail("default clipboard request should encode with BEL");
+		}
+		TerminalClipboardRequest defaultRequest = new TerminalClipboardRequest(
+				"c", TerminalClipboardRequest.Kind.WRITE, "Hello");
+		assertEquals(GhosttyOscProtocol.Terminator.BEL, defaultRequest.terminator);
+		assertEquals("Hello", defaultRequest.text);
+		assertEquals(GhosttyOscProtocol.MAX_CLIPBOARD_READ_TEXT_BYTES,
+				TerminalClipboardRequest.MAX_READ_REPLY_TEXT_BYTES);
+	}
+
 	public void testSliceBoundsAndOffsetParsing() {
 		byte[] source = concat(bytes("prefix"), bytes("99;d=1:p=title;Hi"), bytes("suffix"));
 		int offset = 6;

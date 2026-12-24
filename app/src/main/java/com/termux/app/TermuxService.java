@@ -21,6 +21,7 @@ import androidx.annotation.Nullable;
 import com.termux.BuildConfig;
 import com.termux.R;
 import com.termux.app.event.SystemEventReceiver;
+import com.termux.app.terminal.TerminalClipboard;
 import com.termux.app.terminal.TerminalNotifications;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.TermuxTerminalSessionServiceClient;
@@ -283,6 +284,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             termuxSessions.get(i).killIfExecuting(this, processResult);
             if (!processResult) {
                 termuxSessions.get(i).getTerminalSession().clearProgress();
+                termuxSessions.get(i).getTerminalSession().cancelPendingClipboardRequests();
                 mShellManager.mTermuxSessions.remove(termuxSessions.get(i));
             }
         }
@@ -645,6 +647,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         mShellManager.mTermuxSessions.add(newTermuxSession);
         applyTerminalNotificationPolicy(newTermuxSession.getTerminalSession());
+        applyTerminalClipboardPolicy(newTermuxSession.getTerminalSession());
 
         // Remove the execution command from the pending plugin execution commands list since it has
         // now been processed
@@ -688,6 +691,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         // the execution command already reached a terminal state; remove it explicitly then.
         TerminalNotifications.clear(this, sessionToRemove);
         sessionToRemove.clearProgress();
+        sessionToRemove.cancelPendingClipboardRequests();
         if (mShellManager.mTermuxSessions.remove(termuxSession)) {
             if (mTermuxTerminalSessionActivityClient != null)
                 mTermuxTerminalSessionActivityClient.termuxSessionListNotifyUpdated();
@@ -711,6 +715,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
             TerminalNotifications.clear(this, termuxSession.getTerminalSession());
             termuxSession.getTerminalSession().clearProgress();
+            termuxSession.getTerminalSession().cancelPendingClipboardRequests();
             mShellManager.mTermuxSessions.remove(termuxSession);
 
             // Notify {@link TermuxSessionsListViewController} that sessions list has been updated if
@@ -827,6 +832,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
             mShellManager.mTermuxSessions.get(i).getTerminalSession().updateTerminalSessionClient(mTermuxTerminalSessionActivityClient);
         refreshTerminalNotificationPolicy();
+        refreshTerminalClipboardPolicy();
     }
 
     /** Apply the current opt-in terminal notification setting to every live session. */
@@ -835,10 +841,21 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             applyTerminalNotificationPolicy(mShellManager.mTermuxSessions.get(i).getTerminalSession());
     }
 
+    /** Apply the current opt-in OSC 52 clipboard settings to every live session. */
+    public synchronized void refreshTerminalClipboardPolicy() {
+        for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
+            applyTerminalClipboardPolicy(mShellManager.mTermuxSessions.get(i).getTerminalSession());
+    }
+
     private void applyTerminalNotificationPolicy(TerminalSession session) {
         if (session == null) return;
         TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
         session.setNotificationsEnabled(preferences != null && preferences.areTerminalNotificationsEnabled());
+    }
+
+    private void applyTerminalClipboardPolicy(TerminalSession session) {
+        if (session == null) return;
+        TerminalClipboard.applyPolicy(this, session);
     }
 
     /** This should be called when {@link TermuxActivity} has been destroyed and in {@link #onUnbind(Intent)}
@@ -846,8 +863,11 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
      * clients do not hold an activity references.
      */
     public synchronized void unsetTermuxTerminalSessionClient() {
-        for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
-            mShellManager.mTermuxSessions.get(i).getTerminalSession().updateTerminalSessionClient(mTermuxTerminalSessionServiceClient);
+        for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++) {
+            TerminalSession session = mShellManager.mTermuxSessions.get(i).getTerminalSession();
+            session.cancelPendingClipboardRequests();
+            session.updateTerminalSessionClient(mTermuxTerminalSessionServiceClient);
+        }
 
         mTermuxTerminalSessionActivityClient = null;
     }

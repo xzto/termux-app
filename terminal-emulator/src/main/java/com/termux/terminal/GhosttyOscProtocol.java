@@ -26,6 +26,9 @@ final class GhosttyOscProtocol {
 	static final int MAX_NOTIFICATION_DECODED_PAYLOAD_BYTES = 2048;
 	static final int MAX_CLIPBOARD_DECODED_BYTES = 65536;
 	static final int MAX_CLIPBOARD_ENCODED_BYTES = 87384; // ceil(65536 * 4 / 3) with padding
+	// A read reply must fit whole in the session's outbound staging slice.
+	static final int MAX_CLIPBOARD_READ_TEXT_BYTES =
+			((TerminalSession.OUTBOUND_STAGE_LIMIT - 9) / 4) * 3;
 	static final int MAX_CLIPBOARD_SELECTION_BYTES = 8;
 	static final String DEFAULT_CLIPBOARD_SELECTION = "c";
 
@@ -252,6 +255,61 @@ final class GhosttyOscProtocol {
 			reply[8] = '\\';
 		}
 		return reply;
+	}
+
+	/** Encodes an OSC 52 clipboard read reply; empty, null or oversized text replies empty. */
+	static byte[] encodeClipboardReply(String selection, String clipboardText, Terminator terminator) {
+		if (selection == null || selection.length() != 1 || !isAsciiAlnum(selection.charAt(0)) || terminator == null)
+			throw new IllegalArgumentException("Invalid clipboard reply");
+		if (clipboardText == null || clipboardText.isEmpty())
+			return encodeEmptyClipboardReply(selection, terminator);
+		// UTF-8 bytes are never fewer than UTF-16 units; avoid getBytes for huge text.
+		if (clipboardText.length() > MAX_CLIPBOARD_READ_TEXT_BYTES)
+			return encodeEmptyClipboardReply(selection, terminator);
+		byte[] data = clipboardText.getBytes(StandardCharsets.UTF_8);
+		if (data.length > MAX_CLIPBOARD_READ_TEXT_BYTES)
+			return encodeEmptyClipboardReply(selection, terminator);
+		String encoded = encodeBase64(data);
+		int terminatorLength = terminator == Terminator.BEL ? 1 : 2;
+		byte[] reply = new byte[5 + 1 + 1 + encoded.length() + terminatorLength];
+		reply[0] = 0x1B;
+		reply[1] = ']';
+		reply[2] = '5';
+		reply[3] = '2';
+		reply[4] = ';';
+		reply[5] = (byte) selection.charAt(0);
+		reply[6] = ';';
+		for (int i = 0; i < encoded.length(); i++) reply[7 + i] = (byte) encoded.charAt(i);
+		int tail = 7 + encoded.length();
+		if (terminator == Terminator.BEL) {
+			reply[tail] = 0x07;
+		} else {
+			reply[tail] = 0x1B;
+			reply[tail + 1] = '\\';
+		}
+		return reply;
+	}
+
+	private static String encodeBase64(byte[] data) {
+		char[] alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toCharArray();
+		StringBuilder out = new StringBuilder((data.length + 2) / 3 * 4);
+		int i = 0;
+		while (i + 3 <= data.length) {
+			int v = ((data[i] & 0xFF) << 16) | ((data[i + 1] & 0xFF) << 8) | (data[i + 2] & 0xFF);
+			out.append(alphabet[(v >>> 18) & 63]).append(alphabet[(v >>> 12) & 63])
+					.append(alphabet[(v >>> 6) & 63]).append(alphabet[v & 63]);
+			i += 3;
+		}
+		int remaining = data.length - i;
+		if (remaining == 1) {
+			int v = (data[i] & 0xFF) << 16;
+			out.append(alphabet[(v >>> 18) & 63]).append(alphabet[(v >>> 12) & 63]).append("==");
+		} else if (remaining == 2) {
+			int v = ((data[i] & 0xFF) << 16) | ((data[i + 1] & 0xFF) << 8);
+			out.append(alphabet[(v >>> 18) & 63]).append(alphabet[(v >>> 12) & 63])
+					.append(alphabet[(v >>> 6) & 63]).append('=');
+		}
+		return out.toString();
 	}
 
 	/** Reassembles bounded OSC 99 chunks keyed by notification id and occurrence id. */

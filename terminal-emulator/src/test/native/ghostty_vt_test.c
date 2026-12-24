@@ -2150,6 +2150,306 @@ static void test_osc99_embedded_strings(void) {
     vt_destroy(vt);
 }
 
+static void expect_clipboard(GhosttyVt *vt, size_t index, const char *expected, size_t expected_length,
+                             bool expected_bel) {
+    uint8_t *content = NULL;
+    size_t length = 0;
+    bool bel = true;
+    assert(vt_copy_clipboard_request(vt, index, &content, &length, &bel));
+    assert(content && length == expected_length);
+    assert(length == 0 || memcmp(content, expected, length) == 0);
+    assert(content[length] == 0);
+    assert(bel == expected_bel);
+    free(content);
+    bool queried_bel = !expected_bel;
+    assert(vt_clipboard_request_bel(vt, index, &queried_bel));
+    assert(queried_bel == expected_bel);
+}
+
+static void expect_clipboard_text(GhosttyVt *vt, size_t index, const char *expected, bool expected_bel) {
+    expect_clipboard(vt, index, expected, strlen(expected), expected_bel);
+}
+
+static void test_osc52_clipboard_capture(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    assert(vt_clipboard_request_count(vt) == 0);
+    uint8_t *content = NULL;
+    size_t length = 9;
+    bool bel = true;
+    assert(!vt_copy_clipboard_request(vt, 0, &content, &length, &bel));
+    assert(!content && length == 0 && !bel);
+    assert(!vt_copy_clipboard_request(vt, 0, NULL, &length, &bel));
+    assert(!vt_copy_clipboard_request(vt, 0, &content, NULL, &bel));
+    assert(!vt_copy_clipboard_request(vt, 0, &content, &length, NULL));
+    assert(!vt_clipboard_request_bel(vt, 0, &bel));
+    assert(!vt_clipboard_request_bel(vt, 0, NULL));
+    assert(vt_clipboard_request_count(NULL) == 0);
+    assert(!vt_take_clipboard_reset(NULL));
+
+    feed(vt, "\033]52;c;SGVs");
+    feed(vt, "bG8=\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;SGVsbG8=", true);
+
+    feed(vt, "\033]52;c;SGVsbG8=\033");
+    feed(vt, "\\");
+    assert(vt_clipboard_request_count(vt) == 2);
+    expect_clipboard_text(vt, 1, "52;c;SGVsbG8=", false);
+
+    const char bytewise[] = "\033]52;;U3BsaXQ=\007";
+    for (size_t i = 0; i < sizeof(bytewise) - 1; i++)
+        assert(vt_feed(vt, (const uint8_t *)&bytewise[i], 1));
+    assert(vt_clipboard_request_count(vt) == 3);
+    expect_clipboard_text(vt, 2, "52;;U3BsaXQ=", true);
+    vt_clear_clipboard_requests(vt);
+    assert(vt_clipboard_request_count(vt) == 0);
+
+    // Only the default c selection is captured; malformed and aborted forms are ignored.
+    feed(vt, "\033]52;p;U3BsaXQ=\007\033]52;cp;U3BsaXQ=\007\033]52x\007");
+    feed(vt, "\033]52;c\007\033]52;aborted\030\033]52;also\032");
+    assert(vt_clipboard_request_count(vt) == 0);
+
+    // Oversize captures are dropped without failing input consumption or queueing later input.
+    char long_text[VT_CLIPBOARD_OSC52_MAX_BYTES + 32];
+    memset(long_text, 'A', sizeof(long_text));
+    assert(vt_feed(vt, (const uint8_t *)"\033]52;c;", 7));
+    assert(vt_feed(vt, (const uint8_t *)long_text, sizeof(long_text)));
+    assert(vt_feed(vt, (const uint8_t *)"\007", 1));
+    assert(vt_clipboard_request_count(vt) == 0);
+    feed(vt, "\033]52;c;T0s=\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;T0s=", true);
+    vt_clear_clipboard_requests(vt);
+
+    // The maximum encoded payload plus the c selection prefix is accepted exactly.
+    size_t max_payload = VT_CLIPBOARD_OSC52_MAX_BYTES - 5;
+    uint8_t *max_input = malloc(max_payload);
+    assert(max_input);
+    memset(max_input, 'A', max_payload);
+    assert(vt_feed(vt, (const uint8_t *)"\033]52;c;", 7));
+    assert(vt_feed(vt, max_input, max_payload));
+    assert(vt_feed(vt, (const uint8_t *)"\007", 1));
+    assert(vt_clipboard_request_count(vt) == 1);
+    uint8_t *max_content = NULL;
+    size_t max_length = 0;
+    assert(vt_copy_clipboard_request(vt, 0, &max_content, &max_length, &bel));
+    assert(max_content && max_length == VT_CLIPBOARD_OSC52_MAX_BYTES && bel);
+    assert(memcmp(max_content, "52;c;", 5) == 0);
+    free(max_content);
+    free(max_input);
+    vt_clear_clipboard_requests(vt);
+
+    // Queue capacity drops extras but keeps scanning after clear.
+    for (size_t i = 0; i < VT_CLIPBOARD_OSC52_MAX + 1; i++) {
+        char sequence[48];
+        int n = snprintf(sequence, sizeof(sequence), "\033]52;c;n%zu\007", i);
+        assert(n > 0 && (size_t)n < sizeof(sequence));
+        feed(vt, sequence);
+    }
+    assert(vt_clipboard_request_count(vt) == VT_CLIPBOARD_OSC52_MAX);
+    expect_clipboard_text(vt, 0, "52;c;n0", true);
+    expect_clipboard_text(vt, VT_CLIPBOARD_OSC52_MAX - 1, "52;c;n3", true);
+
+    // RIS clears queued requests and partial capture and reports one reset.
+    vt_clear_clipboard_requests(vt);
+    feed(vt, "\033]52;c;before");
+    feed(vt, "\033c");
+    assert(vt_clipboard_request_count(vt) == 0);
+    assert(vt_take_clipboard_reset(vt));
+    assert(!vt_take_clipboard_reset(vt));
+    feed(vt, "\033]52;c;after-ris\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;after-ris", true);
+
+    assert(vt_reset(vt));
+    assert(vt_clipboard_request_count(vt) == 0);
+    assert(!vt_take_clipboard_reset(vt));
+    vt_clear_clipboard_requests(NULL);
+    vt_destroy(vt);
+
+    // Chunked feeding scans only consumed bytes and keeps split sequences intact.
+    GhosttyVt *chunked = vt_create(10, 4);
+    assert(chunked);
+    const char first[] = "\033]52;c;split";
+    size_t consumed = 0;
+    assert(vt_feed_chunked(chunked, (const uint8_t *)first, sizeof(first) - 1,
+                           &consumed) == VT_FEED_STATUS_OK);
+    assert(consumed == sizeof(first) - 1);
+    assert(vt_clipboard_request_count(chunked) == 0);
+    const char second[] = "-chunk\007";
+    assert(vt_feed_chunked(chunked, (const uint8_t *)second, sizeof(second) - 1,
+                           &consumed) == VT_FEED_STATUS_OK);
+    assert(consumed == sizeof(second) - 1);
+    assert(vt_clipboard_request_count(chunked) == 1);
+    expect_clipboard_text(chunked, 0, "52;c;split-chunk", true);
+    vt_destroy(chunked);
+}
+
+static void test_osc52_escape_transitions(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+
+    feed(vt, "\033]52;c;split-st\033");
+    assert(vt_clipboard_request_count(vt) == 0);
+    feed(vt, "\\");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;split-st", false);
+    vt_clear_clipboard_requests(vt);
+
+    // Bare ESC and ESC followed by BEL discard the pending capture.
+    feed(vt, "\033]52;c;discarded\033");
+    assert(vt_clipboard_request_count(vt) == 0);
+    feed(vt, "[2J");
+    assert(vt_clipboard_request_count(vt) == 0);
+    feed(vt, "\033]52;c;aborted\033\007\033]52;c;ok\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;ok", true);
+    vt_clear_clipboard_requests(vt);
+
+    // Other OSC terminators recover so a following OSC 52 still parses.
+    feed(vt, "\033]2;title\007\033]52;c;after-title\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;after-title", true);
+    vt_clear_clipboard_requests(vt);
+
+    // Raw 0x9c is ill-formed base64 data, not a C1 ST, so capture continues to BEL.
+    assert(vt_feed(vt, (const uint8_t *)"\033]52;c;c1", 9));
+    const uint8_t raw_c1 = 0x9c;
+    assert(vt_feed(vt, &raw_c1, 1));
+    assert(vt_clipboard_request_count(vt) == 0);
+    feed(vt, "\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard(vt, 0, "52;c;c1\234", 8, true);
+    vt_clear_clipboard_requests(vt);
+
+    // An 8-bit C1 OSC introducer is not captured.
+    const uint8_t c1_osc[] = "\23552;c;Y2k=\007";
+    assert(vt_feed(vt, c1_osc, sizeof(c1_osc) - 1));
+    assert(vt_clipboard_request_count(vt) == 0);
+    vt_destroy(vt);
+}
+
+static void test_osc52_embedded_strings(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+
+    feed(vt, "\033]777;outer\033]52;c;fake-osc\007tail\033\\");
+    assert(vt_clipboard_request_count(vt) == 0);
+    feed(vt, "\033]52;c;real-osc\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;real-osc", true);
+    vt_clear_clipboard_requests(vt);
+
+    feed(vt, "\033Ppayload\033]52;c;fake-dcs\007more\033\\");
+    assert(vt_clipboard_request_count(vt) == 0);
+    feed(vt, "\033]52;c;real-dcs\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;real-dcs", true);
+    vt_clear_clipboard_requests(vt);
+
+    feed(vt, "\033_payload\033]52;c;fake-apc\007more\033\\");
+    assert(vt_clipboard_request_count(vt) == 0);
+    feed(vt, "\033]52;c;real-apc\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;real-apc", true);
+    vt_clear_clipboard_requests(vt);
+
+    // CAN/SUB abort a string; a following OSC 52 still parses.
+    feed(vt, "\033Paborted\030\033]52;c;real-can\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;real-can", true);
+    vt_destroy(vt);
+}
+
+static void test_osc52_ris_in_skipped_strings(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+
+    // RIS inside skipped DCS/APC/OSC strings resets scanning in one feed.
+    feed(vt, "\033Ppayload\033c\033]52;c;dcs-single\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;dcs-single", true);
+    assert(vt_take_clipboard_reset(vt));
+    vt_clear_clipboard_requests(vt);
+
+    feed(vt, "\033_payload\033c\033]52;c;apc-single\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;apc-single", true);
+    assert(vt_take_clipboard_reset(vt));
+    vt_clear_clipboard_requests(vt);
+
+    feed(vt, "\033]2;title\033c\033]52;c;osc-single\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;osc-single", true);
+    assert(vt_take_clipboard_reset(vt));
+    vt_clear_clipboard_requests(vt);
+
+    // Splitting ESC and c across feeds still recovers and captures the following OSC 52.
+    feed(vt, "\033Ppayload\033");
+    feed(vt, "c\033]52;c;dcs-split\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;dcs-split", true);
+    assert(vt_take_clipboard_reset(vt));
+    vt_clear_clipboard_requests(vt);
+
+    feed(vt, "\033]2;title\033");
+    feed(vt, "c\033]52;c;osc-split\007");
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;osc-split", true);
+    assert(vt_take_clipboard_reset(vt));
+    vt_clear_clipboard_requests(vt);
+    vt_destroy(vt);
+}
+
+static void test_osc52_mixed_reply_ordering(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    uint8_t out[16];
+
+    // A parser query after OSC 52 stays unread until the OSC is drained; the
+    // query before it is already available, preserving stream order.
+    const char bel[] = "\033[6n\033]52;c;?\007\033[6n";
+    size_t consumed = 0;
+    VtFeedStatus status =
+        vt_feed_chunked(vt, (const uint8_t *)bel, sizeof(bel) - 1, &consumed);
+    assert(status == VT_FEED_STATUS_PAUSED);
+    assert(consumed == sizeof("\033[6n\033]52;c;?\007") - 1);
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;?", true);
+    assert(vt_stream_reply_count(vt) == 6);
+    assert(vt_stream_drain(vt, out, sizeof(out)) == 6);
+    assert(memcmp(out, "\033[1;1R", 6) == 0);
+    vt_clear_clipboard_requests(vt);
+    size_t rest = sizeof(bel) - 1 - consumed;
+    status = vt_feed_chunked(vt, (const uint8_t *)bel + consumed, rest, &consumed);
+    assert(status == VT_FEED_STATUS_OK && consumed == rest);
+    assert(vt_clipboard_request_count(vt) == 0);
+    assert(vt_stream_reply_count(vt) == 6);
+    assert(vt_stream_drain(vt, out, sizeof(out)) == 6);
+    assert(memcmp(out, "\033[1;1R", 6) == 0);
+
+    // ST split at its ESC also pauses before feeding trailing parser input.
+    const char st[] = "\033[6n\033]52;c;?\033\\\033[6n";
+    status = vt_feed_chunked(vt, (const uint8_t *)st, sizeof(st) - 1, &consumed);
+    assert(status == VT_FEED_STATUS_PAUSED);
+    assert(consumed == sizeof("\033[6n\033]52;c;?\033\\") - 1);
+    assert(vt_clipboard_request_count(vt) == 1);
+    expect_clipboard_text(vt, 0, "52;c;?", false);
+    assert(vt_stream_reply_count(vt) == 6);
+    assert(vt_stream_drain(vt, out, sizeof(out)) == 6);
+    assert(memcmp(out, "\033[1;1R", 6) == 0);
+    vt_clear_clipboard_requests(vt);
+    rest = sizeof(st) - 1 - consumed;
+    status = vt_feed_chunked(vt, (const uint8_t *)st + consumed, rest, &consumed);
+    assert(status == VT_FEED_STATUS_OK && consumed == rest);
+    assert(vt_clipboard_request_count(vt) == 0);
+    assert(vt_stream_reply_count(vt) == 6);
+    assert(vt_stream_drain(vt, out, sizeof(out)) == 6);
+    assert(memcmp(out, "\033[1;1R", 6) == 0);
+    vt_destroy(vt);
+}
+
 static void test_progress_state(void) {
     GhosttyVt *vt = vt_create(10, 4);
     assert(vt);
@@ -2429,6 +2729,11 @@ int main(void) {
     test_osc99_notification_capture();
     test_osc99_escape_transitions();
     test_osc99_embedded_strings();
+    test_osc52_clipboard_capture();
+    test_osc52_escape_transitions();
+    test_osc52_embedded_strings();
+    test_osc52_ris_in_skipped_strings();
+    test_osc52_mixed_reply_ordering();
     test_progress_state();
     test_render_hold_and_modes();
     test_focus_and_color_scheme();

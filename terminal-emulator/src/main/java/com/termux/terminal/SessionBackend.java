@@ -82,6 +82,12 @@ interface SessionBackend extends AutoCloseable {
     /** True once after a reset event that clears already delivered notifications. */
     default boolean takeNotificationsReset() { return false; }
 
+    /** Raw OSC 52 clipboard captures since the last call; the default Java backend emits none. */
+    default List<TerminalClipboardCapture> takeClipboardRequests() { return Collections.emptyList(); }
+
+    /** True once after a reset event that clears queued or partial OSC 52 state. */
+    default boolean takeClipboardReset() { return false; }
+
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 

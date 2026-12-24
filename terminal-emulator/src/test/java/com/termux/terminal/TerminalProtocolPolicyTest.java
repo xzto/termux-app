@@ -164,6 +164,36 @@ public class TerminalProtocolPolicyTest extends TestCase {
 		assertNull(allowedRead.replyBytes);
 	}
 
+	public void testClipboardReadRateLimitFailsClosedToEmptyReply() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		policy.setClipboardReadsEnabled(true);
+		TerminalClipboardRequest read = clipboard("52;c;?", GhosttyOscProtocol.Terminator.ST);
+
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.READ_ALLOWED,
+				policy.evaluateClipboardRequest(read, 1000L).action);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.READ_ALLOWED,
+				policy.evaluateClipboardRequest(read, 1000L).action);
+		TerminalProtocolPolicy.ClipboardDecision limited =
+				policy.evaluateClipboardRequest(read, 1000L);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.EMPTY_READ_REPLY, limited.action);
+		assertTrue(Arrays.equals(read.emptyReadReply(), limited.replyBytes));
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.EMPTY_READ_REPLY,
+				policy.evaluateClipboardRequest(read, 1999L).action);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.READ_ALLOWED,
+				policy.evaluateClipboardRequest(read, 2000L).action);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.EMPTY_READ_REPLY,
+				policy.evaluateClipboardRequest(read, 2000L).action);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.EMPTY_READ_REPLY,
+				policy.evaluateClipboardRequest(read, 2500L).action);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.READ_ALLOWED,
+				policy.evaluateClipboardRequest(read, 3000L).action);
+
+		policy.setClipboardReadsEnabled(false);
+		for (int i = 0; i < TerminalProtocolPolicy.CLIPBOARD_READ_BURST + 1; i++)
+			assertEquals(TerminalProtocolPolicy.ClipboardAction.EMPTY_READ_REPLY,
+					policy.evaluateClipboardRequest(read, 4000L).action);
+	}
+
 	public void testClipboardWriteConfirmationGatingAndCancellation() {
 		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
 		policy.setClipboardWritesEnabled(true);

@@ -35,6 +35,24 @@ public interface TerminalSessionClient {
     default void onNotificationBlocked(@NonNull TerminalSession session,
                                        @NonNull NotificationBlockReason reason) { }
 
+    /** Whether this client can show an explicit main-thread confirmation dialog for a clipboard write. */
+    default boolean canConfirmClipboardWrites(@NonNull TerminalSession session) { return false; }
+
+    /** Ask the user to confirm a pending OSC 52 write or clear; cancel it on dismissal. */
+    default void onClipboardWriteRequested(@NonNull TerminalSession session, long pendingRequestId,
+                                           @NonNull TerminalClipboardRequest request) { }
+
+    /** Called on the main thread only after explicit confirmation; performs the actual clipboard write. */
+    default void onClipboardWrite(@NonNull TerminalSession session,
+                                  @NonNull TerminalClipboardRequest request) { }
+
+    /** Called when pending clipboard requests are cancelled or cleared by reset, close or policy changes. */
+    default void onClipboardRequestsCleared(@NonNull TerminalSession session) { }
+
+    /** Clipboard text for an explicitly enabled read on the main thread; null replies empty. */
+    @Nullable
+    default String readClipboardForOsc52(@NonNull TerminalSession session, @NonNull String selection) { return null; }
+
     /** Whether the session's terminal is visible to the user for notification suppression. */
     default boolean isSessionVisible(@NonNull TerminalSession session) { return false; }
 

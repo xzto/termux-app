@@ -11,6 +11,8 @@ final class TerminalProtocolPolicy {
 	static final int MAX_RECENT_NOTIFICATION_KEYS = 8;
 	static final int MAX_PENDING_CLIPBOARD_REQUESTS = 4;
 	static final int MAX_PENDING_CLIPBOARD_BYTES = 128 * 1024;
+	static final int CLIPBOARD_READ_BURST = 2;
+	static final long CLIPBOARD_READ_REFILL_PERIOD_MS = 1000L;
 
 	enum NotificationDecision {
 		ALLOWED,
@@ -54,6 +56,9 @@ final class TerminalProtocolPolicy {
 	private final LinkedHashMap<Long, TerminalClipboardRequest> pendingClipboardRequests = new LinkedHashMap<>();
 	private long nextPendingRequestId = 1L;
 	private int pendingClipboardBytes;
+	private int clipboardReadTokens = CLIPBOARD_READ_BURST;
+	private boolean clipboardReadBucketStarted;
+	private long clipboardReadLastRefillMs;
 
 	void setNotificationsEnabled(boolean enabled) {
 		notificationsEnabled = enabled;
@@ -110,10 +115,14 @@ final class TerminalProtocolPolicy {
 	}
 
 	ClipboardDecision evaluateClipboardRequest(TerminalClipboardRequest request) {
+		return evaluateClipboardRequest(request, System.nanoTime() / 1_000_000L);
+	}
+
+	ClipboardDecision evaluateClipboardRequest(TerminalClipboardRequest request, long nowMillis) {
 		if (request == null) throw new IllegalArgumentException("request");
 		switch (request.kind) {
 			case READ:
-				if (clipboardReadsEnabled)
+				if (clipboardReadsEnabled && takeClipboardReadToken(nowMillis))
 					return new ClipboardDecision(ClipboardAction.READ_ALLOWED, -1L, null);
 				return new ClipboardDecision(ClipboardAction.EMPTY_READ_REPLY, -1L, request.emptyReadReply());
 			case CLEAR:
@@ -157,6 +166,31 @@ final class TerminalProtocolPolicy {
 
 	int pendingClipboardBytes() {
 		return pendingClipboardBytes;
+	}
+
+	private boolean takeClipboardReadToken(long nowMillis) {
+		if (!clipboardReadBucketStarted) {
+			clipboardReadBucketStarted = true;
+			clipboardReadLastRefillMs = nowMillis;
+		} else if (nowMillis < clipboardReadLastRefillMs) {
+			clipboardReadLastRefillMs = nowMillis;
+		} else {
+			long elapsed = nowMillis - clipboardReadLastRefillMs;
+			if (elapsed >= CLIPBOARD_READ_REFILL_PERIOD_MS) {
+				long gained = elapsed / CLIPBOARD_READ_REFILL_PERIOD_MS;
+				int room = CLIPBOARD_READ_BURST - clipboardReadTokens;
+				if (gained >= room) {
+					clipboardReadTokens = CLIPBOARD_READ_BURST;
+					clipboardReadLastRefillMs = nowMillis;
+				} else {
+					clipboardReadTokens += (int) gained;
+					clipboardReadLastRefillMs += gained * CLIPBOARD_READ_REFILL_PERIOD_MS;
+				}
+			}
+		}
+		if (clipboardReadTokens <= 0) return false;
+		clipboardReadTokens--;
+		return true;
 	}
 
 	private boolean takeNotificationToken(long nowMillis) {

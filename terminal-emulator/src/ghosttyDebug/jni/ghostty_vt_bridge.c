@@ -365,6 +365,196 @@ static void scan_osc99(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
     }
 }
 
+enum {
+    OSC52_SCAN_GROUND = 0,
+    OSC52_SCAN_ESCAPE,
+    OSC52_SCAN_SKIP_CONTROL,
+    OSC52_SCAN_SKIP_CONTROL_ESCAPE,
+    OSC52_SCAN_SKIP_OSC,
+    OSC52_SCAN_SKIP_OSC_ESCAPE,
+    OSC52_SCAN_NUMBER,
+    OSC52_SCAN_SELECTION,
+    OSC52_SCAN_CAPTURE,
+    OSC52_SCAN_CAPTURE_ESCAPE,
+};
+
+static void clear_osc52_capture(GhosttyVt *vt) {
+    vt->osc52_selection_length = 0;
+    vt->osc52_capture_overflow = false;
+    vt->osc52_capture_length = 0;
+}
+
+static void clear_osc52_state(GhosttyVt *vt) {
+    vt->clipboard_request_count = 0;
+    vt->osc52_scan_state = OSC52_SCAN_GROUND;
+    vt->osc52_number_length = 0;
+    vt->osc52_number_overflow = false;
+    clear_osc52_capture(vt);
+}
+
+static void osc52_reset_number(GhosttyVt *vt) {
+    vt->osc52_number_length = 0;
+    vt->osc52_number_overflow = false;
+}
+
+static void osc52_append(GhosttyVt *vt, uint8_t byte) {
+    if (vt->osc52_capture_overflow) return;
+    if (vt->osc52_capture_length >= VT_CLIPBOARD_OSC52_MAX_BYTES) {
+        vt->osc52_capture_overflow = true;
+        vt->osc52_capture_length = 0;
+        return;
+    }
+    vt->osc52_capture[vt->osc52_capture_length++] = byte;
+}
+
+static void osc52_emit(GhosttyVt *vt, bool bel) {
+    if (!vt->osc52_capture_overflow && vt->osc52_capture_length &&
+        vt->clipboard_request_count < VT_CLIPBOARD_OSC52_MAX) {
+        size_t index = vt->clipboard_request_count++;
+        memcpy(vt->clipboard_requests[index].data, vt->osc52_capture,
+               vt->osc52_capture_length);
+        vt->clipboard_requests[index].length = vt->osc52_capture_length;
+        vt->clipboard_requests[index].bel = bel;
+        vt->osc52_emitted = true;
+    }
+    clear_osc52_capture(vt);
+}
+
+static void osc52_ris(GhosttyVt *vt) {
+    clear_osc52_state(vt);
+    vt->clipboard_reset = true;
+}
+
+static void osc52_escape_byte(GhosttyVt *vt, uint8_t byte) {
+    if (byte == ']') {
+        osc52_reset_number(vt);
+        vt->osc52_scan_state = OSC52_SCAN_NUMBER;
+    } else if (byte == 'P' || byte == 'X' || byte == '^' || byte == '_') {
+        vt->osc52_scan_state = OSC52_SCAN_SKIP_CONTROL;
+    } else if (byte == 'c') {
+        osc52_ris(vt);
+    } else if (byte != 0x1b) {
+        vt->osc52_scan_state = OSC52_SCAN_GROUND;
+    }
+}
+
+// Bounded raw OSC 52 capture at the parser input boundary. Only the default
+// selection (`c` or empty) is captured; other selections and malformed input
+// are skipped until their terminator. Other control strings are ignored so an
+// embedded ESC ] 52 does not create false requests.
+static void scan_osc52(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        uint8_t byte = bytes[i];
+        switch (vt->osc52_scan_state) {
+            case OSC52_SCAN_GROUND:
+                if (byte == 0x1b) vt->osc52_scan_state = OSC52_SCAN_ESCAPE;
+                break;
+            case OSC52_SCAN_ESCAPE:
+                osc52_escape_byte(vt, byte);
+                break;
+            case OSC52_SCAN_SKIP_CONTROL:
+                if (byte == 0x1b) vt->osc52_scan_state = OSC52_SCAN_SKIP_CONTROL_ESCAPE;
+                else if (byte == 0x18 || byte == 0x1a) vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                break;
+            case OSC52_SCAN_SKIP_CONTROL_ESCAPE:
+                if (byte == '\\') vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                else if (byte == 'c') osc52_ris(vt);
+                else if (byte == 0x18 || byte == 0x1a) vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                else if (byte != 0x1b) vt->osc52_scan_state = OSC52_SCAN_SKIP_CONTROL;
+                break;
+            case OSC52_SCAN_SKIP_OSC:
+                if (byte == 0x07 || byte == 0x18 || byte == 0x1a)
+                    vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                else if (byte == 0x1b) vt->osc52_scan_state = OSC52_SCAN_SKIP_OSC_ESCAPE;
+                break;
+            case OSC52_SCAN_SKIP_OSC_ESCAPE:
+                if (byte == '\\' || byte == 0x18 || byte == 0x1a)
+                    vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                else if (byte == 'c') osc52_ris(vt);
+                else if (byte != 0x1b) vt->osc52_scan_state = OSC52_SCAN_SKIP_OSC;
+                break;
+            case OSC52_SCAN_NUMBER:
+                if (byte == ';') {
+                    bool target = !vt->osc52_number_overflow &&
+                                  vt->osc52_number_length == 2 &&
+                                  vt->osc52_number[0] == '5' &&
+                                  vt->osc52_number[1] == '2';
+                    osc52_reset_number(vt);
+                    if (target) {
+                        clear_osc52_capture(vt);
+                        vt->osc52_scan_state = OSC52_SCAN_SELECTION;
+                    } else {
+                        vt->osc52_scan_state = OSC52_SCAN_SKIP_OSC;
+                    }
+                } else if (byte >= '0' && byte <= '9') {
+                    if (vt->osc52_number_length < sizeof(vt->osc52_number))
+                        vt->osc52_number[vt->osc52_number_length++] = byte;
+                    else
+                        vt->osc52_number_overflow = true;
+                } else if (byte == 0x1b) {
+                    vt->osc52_scan_state = OSC52_SCAN_CAPTURE_ESCAPE;
+                    clear_osc52_capture(vt);
+                } else if (byte == '\x07' || byte == 0x18 || byte == 0x1a) {
+                    vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                } else if (byte >= 0x20) {
+                    vt->osc52_scan_state = OSC52_SCAN_SKIP_OSC;
+                }
+                break;
+            case OSC52_SCAN_SELECTION:
+                if (byte == ';') {
+                    uint8_t selection_length = vt->osc52_selection_length;
+                    uint8_t selection = selection_length ? vt->osc52_selection[0] : 0;
+                    vt->osc52_capture_overflow = false;
+                    vt->osc52_capture_length = 0;
+                    osc52_append(vt, '5');
+                    osc52_append(vt, '2');
+                    osc52_append(vt, ';');
+                    if (selection_length) osc52_append(vt, selection);
+                    osc52_append(vt, ';');
+                    vt->osc52_scan_state = OSC52_SCAN_CAPTURE;
+                } else if (byte == 'c' && vt->osc52_selection_length == 0) {
+                    vt->osc52_selection[0] = byte;
+                    vt->osc52_selection_length = 1;
+                } else if (byte == '\x07' || byte == 0x18 || byte == 0x1a) {
+                    vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                } else if (byte == 0x1b) {
+                    clear_osc52_capture(vt);
+                    vt->osc52_scan_state = OSC52_SCAN_CAPTURE_ESCAPE;
+                } else {
+                    vt->osc52_scan_state = OSC52_SCAN_SKIP_OSC;
+                }
+                break;
+            case OSC52_SCAN_CAPTURE:
+                if (byte == '\x07') {
+                    osc52_emit(vt, true);
+                    vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                } else if (byte == 0x1b) {
+                    vt->osc52_scan_state = OSC52_SCAN_CAPTURE_ESCAPE;
+                } else if (byte == 0x18 || byte == 0x1a) {
+                    clear_osc52_capture(vt);
+                    vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                } else {
+                    osc52_append(vt, byte);
+                }
+                break;
+            case OSC52_SCAN_CAPTURE_ESCAPE:
+                if (byte == '\\') {
+                    bool bel = false;
+                    osc52_emit(vt, bel);
+                    vt->osc52_scan_state = OSC52_SCAN_GROUND;
+                } else {
+                    clear_osc52_capture(vt);
+                    vt->osc52_scan_state = OSC52_SCAN_ESCAPE;
+                    osc52_escape_byte(vt, byte);
+                }
+                break;
+            default:
+                clear_osc52_state(vt);
+                break;
+        }
+    }
+}
+
 static void clear_transient_state(GhosttyVt *vt) {
     vt->notification_count = 0;
     vt->progress_state = GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE;
@@ -383,7 +573,9 @@ static void reset_callback(GhosttyTerminal terminal, void *userdata) {
     vt->metadata_changed[VT_METADATA_TITLE] = true;
     vt->metadata_changed[VT_METADATA_PWD] = true;
     clear_transient_state(vt);
+    clear_osc52_state(vt);
     vt->notification_reset = true;
+    vt->clipboard_reset = true;
 }
 
 static void bell_callback(GhosttyTerminal terminal, void *userdata) {
@@ -666,6 +858,7 @@ bool vt_feed(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
     if (!vt || (!bytes && len)) return false;
     if (len) ghostty_terminal_vt_write(vt->terminal, bytes, len);
     if (len) scan_osc99(vt, bytes, len);
+    if (len) scan_osc52(vt, bytes, len);
     finish_events(vt);
     return finish_batch(vt);
 }
@@ -717,12 +910,16 @@ VtFeedStatus vt_feed_chunked(GhosttyVt *vt, const uint8_t *bytes, size_t len,
     if (!len) return VT_FEED_STATUS_OK;
     if (!ensure_stream_mode(vt) || vt->stream_fatal) return VT_FEED_STATUS_FATAL;
 
+    vt->osc52_emitted = false;
     size_t written = 0;
     while (written < len) {
         if (VT_STREAM_REPLY_LIMIT - vt->stream_used < VT_STREAM_REPLY_RESERVE)
             break;
         size_t chunk = len - written;
         if (chunk > VT_FEED_CHUNK_LIMIT) chunk = VT_FEED_CHUNK_LIMIT;
+        // ST stops on its ESC; feed the following backslash alone so an OSC 52
+        // reply drains before input after the terminator.
+        if (vt->osc52_scan_state == OSC52_SCAN_CAPTURE_ESCAPE && chunk > 1) chunk = 1;
         GhosttyTerminalWriteStop stop = GHOSTTY_INIT_SIZED(GhosttyTerminalWriteStop);
         GhosttyResult result = ghostty_terminal_vt_write_until(
             vt->terminal, bytes + written, chunk,
@@ -738,8 +935,14 @@ VtFeedStatus vt_feed_chunked(GhosttyVt *vt, const uint8_t *bytes, size_t len,
             break;
         }
         scan_osc99(vt, bytes + written, stop.consumed);
+        scan_osc52(vt, bytes + written, stop.consumed);
         written += stop.consumed;
         if (vt->stream_fatal) break;
+        // Pause after each queued OSC 52 request so host replies interleave in order.
+        if (vt->osc52_emitted) {
+            vt->osc52_emitted = false;
+            break;
+        }
     }
     finish_events(vt);
     *consumed = written;
@@ -835,6 +1038,7 @@ bool vt_reset(GhosttyVt *vt) {
     vt->scroll_counter = 0;
     clear_transient_state(vt);
     clear_osc99_state(vt);
+    clear_osc52_state(vt);
     if (had_terminal)
         finish_events(vt);
     else
@@ -935,6 +1139,43 @@ bool vt_take_notification_reset(GhosttyVt *vt) {
     if (!vt) return false;
     bool reset = vt->notification_reset;
     vt->notification_reset = false;
+    return reset;
+}
+
+size_t vt_clipboard_request_count(const GhosttyVt *vt) {
+    return vt ? vt->clipboard_request_count : 0;
+}
+
+bool vt_copy_clipboard_request(const GhosttyVt *vt, size_t index,
+                               uint8_t **content, size_t *content_length, bool *bel) {
+    if (!vt || !content || !content_length || !bel) return false;
+    *content = NULL;
+    *content_length = 0;
+    *bel = false;
+    if (index >= vt->clipboard_request_count) return false;
+    size_t length = vt->clipboard_requests[index].length;
+    uint8_t *copy = copy_bounded_string(vt->clipboard_requests[index].data, length);
+    if (!copy) return false;
+    *content = copy;
+    *content_length = length;
+    *bel = vt->clipboard_requests[index].bel;
+    return true;
+}
+
+bool vt_clipboard_request_bel(const GhosttyVt *vt, size_t index, bool *bel) {
+    if (!vt || !bel || index >= vt->clipboard_request_count) return false;
+    *bel = vt->clipboard_requests[index].bel;
+    return true;
+}
+
+void vt_clear_clipboard_requests(GhosttyVt *vt) {
+    if (vt) vt->clipboard_request_count = 0;
+}
+
+bool vt_take_clipboard_reset(GhosttyVt *vt) {
+    if (!vt) return false;
+    bool reset = vt->clipboard_reset;
+    vt->clipboard_reset = false;
     return reset;
 }
 

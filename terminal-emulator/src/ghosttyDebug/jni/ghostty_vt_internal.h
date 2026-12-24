@@ -62,6 +62,23 @@ struct GhosttyVt {
     bool osc99_capture_overflow;
     size_t osc99_capture_length;
     uint8_t osc99_capture[VT_NOTIFICATION_OSC99_MAX_BYTES];
+    bool clipboard_reset;
+    bool osc52_emitted;
+    size_t clipboard_request_count;
+    struct {
+        uint8_t data[VT_CLIPBOARD_OSC52_MAX_BYTES];
+        size_t length;
+        bool bel;
+    } clipboard_requests[VT_CLIPBOARD_OSC52_MAX];
+    uint8_t osc52_scan_state;
+    uint8_t osc52_number[2];
+    uint8_t osc52_number_length;
+    bool osc52_number_overflow;
+    uint8_t osc52_selection[1];
+    uint8_t osc52_selection_length;
+    bool osc52_capture_overflow;
+    size_t osc52_capture_length;
+    uint8_t osc52_capture[VT_CLIPBOARD_OSC52_MAX_BYTES];
     int32_t progress_state;
     int32_t progress_percent;
     bool progress_valid;

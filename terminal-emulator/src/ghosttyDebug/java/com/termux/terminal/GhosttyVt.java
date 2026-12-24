@@ -225,6 +225,31 @@ final class GhosttyVt implements AutoCloseable {
         return nativeConsumeNotificationReset(requireOpen());
     }
 
+    synchronized int clipboardRequestCount() {
+        return nativeClipboardRequestCount(requireOpen());
+    }
+
+    /** Raw OSC 52 content ("52;...") of a queued request, or null when out of range. */
+    synchronized byte[] clipboardRequest(int index) {
+        long vt = requireOpen();
+        if (index < 0) return null;
+        return nativeClipboardRequest(vt, index);
+    }
+
+    /** True when the queued request was terminated with BEL, false for ST, null-safe false invalid. */
+    synchronized boolean clipboardRequestBel(int index) {
+        return nativeClipboardRequestBel(requireOpen(), index) > 0;
+    }
+
+    synchronized void clearClipboardRequests() {
+        nativeClearClipboardRequests(requireOpen());
+    }
+
+    /** True once after an in-stream RIS cleared queued or partial OSC 52 state. */
+    synchronized boolean consumeClipboardReset() {
+        return nativeConsumeClipboardReset(requireOpen());
+    }
+
     /** Latest OSC 9;4 progress as {state, percent, valid ? 1 : 0}; state uses PROGRESS_STATE_*. */
     synchronized int[] progress() {
         int[] value = nativeProgress(requireOpen());
@@ -532,6 +557,11 @@ final class GhosttyVt implements AutoCloseable {
     private static native byte[] nativeOsc99Notification(long handle, int index);
     private static native void nativeClearOsc99Notifications(long handle);
     private static native boolean nativeConsumeNotificationReset(long handle);
+    private static native int nativeClipboardRequestCount(long handle);
+    private static native byte[] nativeClipboardRequest(long handle, int index);
+    private static native int nativeClipboardRequestBel(long handle, int index);
+    private static native void nativeClearClipboardRequests(long handle);
+    private static native boolean nativeConsumeClipboardReset(long handle);
     private static native int[] nativeProgress(long handle);
     private static native boolean nativeRenderHeld(long handle);
     private static native int nativeMode(long handle, int mode);

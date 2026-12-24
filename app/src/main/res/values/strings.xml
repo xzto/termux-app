@@ -193,6 +193,20 @@
             <string name="termux_terminal_notifications_disabled_feedback">Notification not shown: Terminal notifications are disabled in settings.</string>
             <string name="termux_terminal_notifications_permission_denied_feedback">Notification not shown: Android notification permission is disabled.</string>
 
+            <!-- Terminal Clipboard (OSC 52) -->
+            <string name="termux_terminal_clipboard_title">Terminal clipboard (OSC 52)</string>
+            <string name="termux_terminal_clipboard_writes_title">Allow clipboard writes (OSC 52)</string>
+            <string name="termux_terminal_clipboard_writes_summary">Ask before writing or clearing the Android clipboard for terminal output. Off by default.</string>
+            <string name="termux_terminal_clipboard_reads_title">Allow clipboard reads (OSC 52)</string>
+            <string name="termux_terminal_clipboard_reads_summary">Allow terminal programs to read the Android clipboard. Off by default; programs can read copied text when enabled.</string>
+            <string name="termux_terminal_clipboard_write_title">Allow clipboard write?</string>
+            <string name="termux_terminal_clipboard_clear_title">Allow clipboard clear?</string>
+            <string name="termux_terminal_clipboard_prompt_selection">Selection: %1$s</string>
+            <string name="termux_terminal_clipboard_prompt_bytes">Size: %1$d bytes</string>
+            <string name="termux_terminal_clipboard_prompt_clear">The terminal program asks to clear this clipboard selection.</string>
+            <string name="termux_terminal_clipboard_prompt_truncated">[truncated: showing first %1$d of %2$d characters]</string>
+            <string name="action_clipboard_allow">Allow</string>
+
             <!-- Keyboard Category -->
             <string name="termux_keyboard_header">Keyboard</string>
 

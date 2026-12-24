@@ -18,10 +18,13 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     private final TerminalOutput output;
     private final GhosttyViewport viewport;
     private static final int PENDING_NOTIFICATION_LIMIT = 8;
+    private static final int PENDING_CLIPBOARD_LIMIT = 4;
     private final GhosttyOscProtocol.NotificationAssembler notificationAssembler =
         new GhosttyOscProtocol.NotificationAssembler();
     private final ArrayList<TerminalNotification> pendingNotifications = new ArrayList<>();
     private boolean notificationsReset;
+    private final ArrayList<TerminalClipboardCapture> pendingClipboardRequests = new ArrayList<>();
+    private boolean clipboardReset;
     private final ImageSource imageSource = new ImageSource() {
         @Override
         public ImagePixels fetchImage(int protocol, long imageId, long generation, int maxBytes) {
@@ -98,6 +101,30 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         }
     }
 
+    private void addPendingClipboardRequest(TerminalClipboardCapture request) {
+        if (request != null && pendingClipboardRequests.size() < PENDING_CLIPBOARD_LIMIT)
+            pendingClipboardRequests.add(request);
+    }
+
+    private void captureClipboardRequests() {
+        if (vt.consumeClipboardReset()) {
+            pendingClipboardRequests.clear();
+            clipboardReset = true;
+        }
+        int count = vt.clipboardRequestCount();
+        try {
+            for (int i = 0; i < count; i++) {
+                byte[] content = vt.clipboardRequest(i);
+                if (content == null) continue;
+                GhosttyOscProtocol.Terminator terminator = vt.clipboardRequestBel(i)
+                    ? GhosttyOscProtocol.Terminator.BEL : GhosttyOscProtocol.Terminator.ST;
+                addPendingClipboardRequest(new TerminalClipboardCapture(content, terminator));
+            }
+        } finally {
+            if (count > 0) vt.clearClipboardRequests();
+        }
+    }
+
     private static long nowMs() {
         return System.nanoTime() / 1_000_000L;
     }
@@ -128,6 +155,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         captureTitle();
         captureProgress();
         captureNotifications();
+        captureClipboardRequests();
     }
 
     private void refresh() {
@@ -201,6 +229,8 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             notificationAssembler.clear();
             pendingNotifications.clear();
             notificationsReset = true;
+            pendingClipboardRequests.clear();
+            clipboardReset = true;
         }
         mutate(vt::reset);
     }
@@ -217,6 +247,17 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     @Override public synchronized boolean takeNotificationsReset() {
         boolean reset = notificationsReset;
         notificationsReset = false;
+        return reset;
+    }
+    @Override public synchronized List<TerminalClipboardCapture> takeClipboardRequests() {
+        if (pendingClipboardRequests.isEmpty()) return Collections.emptyList();
+        List<TerminalClipboardCapture> copy = new ArrayList<>(pendingClipboardRequests);
+        pendingClipboardRequests.clear();
+        return copy;
+    }
+    @Override public synchronized boolean takeClipboardReset() {
+        boolean reset = clipboardReset;
+        clipboardReset = false;
         return reset;
     }
     @Override public TerminalEmulator getEmulator() { return null; }
@@ -273,6 +314,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             synchronized (this) {
                 notificationAssembler.clear();
                 pendingNotifications.clear();
+                pendingClipboardRequests.clear();
             }
         }
     }
@@ -286,6 +328,8 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         notificationAssembler.clear();
         pendingNotifications.clear();
         notificationsReset = false;
+        pendingClipboardRequests.clear();
+        clipboardReset = false;
         vt.close();
     }
 }

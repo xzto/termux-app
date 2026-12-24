@@ -3,8 +3,6 @@ package com.termux.app.terminal;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -27,6 +25,7 @@ import com.termux.app.TermuxService;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.io.BellHandler;
 import com.termux.shared.logger.Logger;
+import com.termux.terminal.TerminalClipboardRequest;
 import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalNotification;
 import com.termux.terminal.TerminalSession;
@@ -37,6 +36,8 @@ import com.termux.terminal.TextStyle;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 
 /** The {@link TerminalSessionClient} implementation that may require an {@link Activity} for its interface methods. */
@@ -49,6 +50,20 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     private SoundPool mBellSoundPool;
 
     private int mBellSoundId;
+
+    private static final class PendingClipboardPrompt {
+        final TerminalSession session;
+        final long requestId;
+        AlertDialog dialog;
+        boolean handled;
+
+        PendingClipboardPrompt(TerminalSession session, long requestId) {
+            this.session = session;
+            this.requestId = requestId;
+        }
+    }
+
+    private final List<PendingClipboardPrompt> mClipboardPrompts = new ArrayList<>();
 
     private static final String LOG_TAG = "TermuxTerminalSessionActivityClient";
 
@@ -73,6 +88,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         // otherwise get the last session currently running.
         if (mActivity.getTermuxService() != null) {
             mActivity.getTermuxService().refreshTerminalNotificationPolicy();
+            mActivity.getTermuxService().refreshTerminalClipboardPolicy();
             setCurrentSession(getCurrentStoredSessionOrLast());
             termuxSessionListNotifyUpdated();
         }
@@ -105,6 +121,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         // Bell is not played in background anyways
         // Related: https://stackoverflow.com/a/28708351/14686958
         releaseBellSoundPool();
+        cancelClipboardPromptsOnBackground();
     }
 
     /**
@@ -231,6 +248,99 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     @Override
     public void onNotificationsCleared(@NonNull TerminalSession session) {
         TerminalNotifications.clear(mActivity, session);
+    }
+
+    @Override
+    public boolean canConfirmClipboardWrites(@NonNull TerminalSession session) {
+        return mActivity.isVisible() && !mActivity.isFinishing() && TerminalClipboard.isMainThread();
+    }
+
+    @Override
+    public void onClipboardWriteRequested(@NonNull TerminalSession session, long pendingRequestId,
+                                          @NonNull TerminalClipboardRequest request) {
+        if (!canConfirmClipboardWrites(session)) {
+            session.cancelClipboardWrite(pendingRequestId);
+            return;
+        }
+        PendingClipboardPrompt pending = new PendingClipboardPrompt(session, pendingRequestId);
+        AlertDialog dialog = new AlertDialog.Builder(mActivity)
+            .setTitle(TerminalClipboard.promptTitle(mActivity, request))
+            .setMessage(TerminalClipboard.promptMessage(mActivity, request))
+            .setPositiveButton(R.string.action_clipboard_allow, (d, which) -> {
+                if (resolveClipboardPrompt(pending))
+                    pending.session.confirmClipboardWrite(pending.requestId);
+            })
+            .setNegativeButton(android.R.string.cancel, (d, which) -> {
+                if (resolveClipboardPrompt(pending))
+                    pending.session.cancelClipboardWrite(pending.requestId);
+            })
+            .create();
+        pending.dialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (resolveClipboardPrompt(pending))
+                pending.session.cancelClipboardWrite(pending.requestId);
+        });
+        mClipboardPrompts.add(pending);
+        dialog.show();
+    }
+
+    @Override
+    public void onClipboardWrite(@NonNull TerminalSession session,
+                                 @NonNull TerminalClipboardRequest request) {
+        if (!mActivity.isVisible() || !TerminalClipboard.isMainThread()) {
+            Logger.logWarn(LOG_TAG, "Ignored OSC 52 clipboard write while activity is not foreground");
+            return;
+        }
+        TerminalClipboard.apply(mActivity, request);
+    }
+
+    @Override
+    public void onClipboardRequestsCleared(@NonNull TerminalSession session) {
+        List<PendingClipboardPrompt> dismissed = new ArrayList<>();
+        for (int i = mClipboardPrompts.size() - 1; i >= 0; i--) {
+            PendingClipboardPrompt pending = mClipboardPrompts.get(i);
+            if (pending.session == session) {
+                pending.handled = true;
+                mClipboardPrompts.remove(i);
+                dismissed.add(pending);
+            }
+        }
+        for (PendingClipboardPrompt pending : dismissed) {
+            if (pending.dialog != null) pending.dialog.dismiss();
+        }
+    }
+
+    @Override
+    @Nullable
+    public String readClipboardForOsc52(@NonNull TerminalSession session, @NonNull String selection) {
+        if (!mActivity.isVisible() || !TerminalClipboard.isMainThread()) return null;
+        return TerminalClipboard.read(mActivity);
+    }
+
+    private boolean resolveClipboardPrompt(PendingClipboardPrompt pending) {
+        if (pending.handled) return false;
+        pending.handled = true;
+        mClipboardPrompts.remove(pending);
+        return true;
+    }
+
+    private void cancelClipboardPromptsOnBackground() {
+        List<PendingClipboardPrompt> prompts = new ArrayList<>(mClipboardPrompts);
+        TermuxService service = mActivity.getTermuxService();
+        if (service != null) {
+            for (TermuxSession termuxSession : new ArrayList<>(service.getTermuxSessions())) {
+                TerminalSession session = termuxSession.getTerminalSession();
+                if (session != null) session.cancelPendingClipboardRequests();
+            }
+        }
+        for (PendingClipboardPrompt pending : prompts) {
+            pending.session.cancelPendingClipboardRequests();
+        }
+        mClipboardPrompts.clear();
+        for (PendingClipboardPrompt pending : prompts) {
+            pending.handled = true;
+            if (pending.dialog != null && pending.dialog.isShowing()) pending.dialog.dismiss();
+        }
     }
 
     @Override

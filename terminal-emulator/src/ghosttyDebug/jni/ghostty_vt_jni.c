@@ -439,6 +439,61 @@ Java_com_termux_terminal_GhosttyVt_nativeConsumeNotificationReset(JNIEnv *env, j
     return vt_take_notification_reset(owner(handle)) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jint JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeClipboardRequestCount(JNIEnv *env, jclass cls,
+                                                              jlong handle) {
+    (void)env;
+    (void)cls;
+    return (jint)vt_clipboard_request_count(owner(handle));
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeClipboardRequest(JNIEnv *env, jclass cls, jlong handle,
+                                                        jint index) {
+    (void)cls;
+    if (index < 0) return NULL;
+    uint8_t *content = NULL;
+    size_t length = 0;
+    bool bel = false;
+    if (!vt_copy_clipboard_request(owner(handle), (size_t)index, &content, &length, &bel))
+        return NULL;
+    jbyteArray result = NULL;
+    if (length <= INT_MAX) {
+        result = (*env)->NewByteArray(env, (jsize)length);
+        if (result && length)
+            (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (jbyte *)content);
+    }
+    free(content);
+    return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeClipboardRequestBel(JNIEnv *env, jclass cls,
+                                                           jlong handle, jint index) {
+    (void)env;
+    (void)cls;
+    if (index < 0) return -1;
+    bool bel = false;
+    if (!vt_clipboard_request_bel(owner(handle), (size_t)index, &bel)) return -1;
+    return bel ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeClearClipboardRequests(JNIEnv *env, jclass cls,
+                                                               jlong handle) {
+    (void)env;
+    (void)cls;
+    vt_clear_clipboard_requests(owner(handle));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeConsumeClipboardReset(JNIEnv *env, jclass cls,
+                                                              jlong handle) {
+    (void)env;
+    (void)cls;
+    return vt_take_clipboard_reset(owner(handle)) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeProgress(JNIEnv *env, jclass cls, jlong handle) {
     (void)cls;

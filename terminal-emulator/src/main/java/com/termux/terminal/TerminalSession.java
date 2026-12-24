@@ -37,7 +37,7 @@ public final class TerminalSession extends TerminalOutput {
     private static final int MSG_PROCESS_EXITED = 4;
     private static final byte[] EMPTY_KEY_TEXT = new byte[0];
     private static final int NATIVE_FEED_CHUNK = 4096;
-    private static final int OUTBOUND_STAGE_LIMIT = 64 * 1024;
+    static final int OUTBOUND_STAGE_LIMIT = 64 * 1024;
     private static final int OUTBOUND_SCRATCH_LIMIT = 4096;
 
     /** Outbound slice sink; package-private so JVM tests can capture writes without a PTY. */
@@ -62,6 +62,7 @@ public final class TerminalSession extends TerminalOutput {
     private String mLastTitle;
     private TerminalProgress mProgress = TerminalProgress.NONE;
     private final TerminalProtocolPolicy mProtocolPolicy = new TerminalProtocolPolicy();
+    private final Thread mMainThread = Thread.currentThread();
     private boolean mNotificationPosted;
 
     /**
@@ -409,6 +410,51 @@ public final class TerminalSession extends TerminalOutput {
         if (mClient != null) mClient.onNotificationsCleared(this);
     }
 
+    /** Opt in this session to OSC 52 clipboard reads; off by default. */
+    public void setClipboardReadsEnabled(boolean enabled) {
+        mProtocolPolicy.setClipboardReadsEnabled(enabled);
+    }
+
+    /** Opt in this session to OSC 52 clipboard writes and clears; each request still needs confirmation. */
+    public void setClipboardWritesEnabled(boolean enabled) {
+        int pending = mProtocolPolicy.pendingClipboardRequestCount();
+        mProtocolPolicy.setClipboardWritesEnabled(enabled);
+        if (!enabled && pending > 0 && mClient != null)
+            mClient.onClipboardRequestsCleared(this);
+    }
+
+    public void setClipboardAllowedSelections(String selections) {
+        mProtocolPolicy.setClipboardAllowedSelections(selections);
+    }
+
+    /** Cancel every pending clipboard write/clear and dismiss any client prompt. */
+    public void cancelPendingClipboardRequests() {
+        int pending = mProtocolPolicy.pendingClipboardRequestCount();
+        mProtocolPolicy.cancelAllPendingClipboardRequests();
+        if (pending > 0 && mClient != null) mClient.onClipboardRequestsCleared(this);
+    }
+
+    /** Confirm a pending write/clear and deliver it to the client on the main thread. */
+    public boolean confirmClipboardWrite(long pendingRequestId) {
+        if (Thread.currentThread() != mMainThread) {
+            Logger.logWarn(mClient, LOG_TAG, "Rejected OSC 52 clipboard confirmation off the main thread");
+            mProtocolPolicy.cancelPendingClipboardWrite(pendingRequestId);
+            return false;
+        }
+        if (mBackendClosed || mProcessExitHandled) {
+            mProtocolPolicy.cancelPendingClipboardWrite(pendingRequestId);
+            return false;
+        }
+        TerminalClipboardRequest request = mProtocolPolicy.confirmPendingClipboardWrite(pendingRequestId);
+        if (request == null || mClient == null) return false;
+        mClient.onClipboardWrite(this, request);
+        return true;
+    }
+
+    public boolean cancelClipboardWrite(long pendingRequestId) {
+        return mProtocolPolicy.cancelPendingClipboardWrite(pendingRequestId);
+    }
+
     /** Backend-neutral viewport; null before initialization. */
     public TerminalViewport getViewport() {
         return (mBackend == null) ? null : mBackend.getViewport();
@@ -478,6 +524,7 @@ public final class TerminalSession extends TerminalOutput {
         } finally {
             clearProgress();
             clearNotifications();
+            cancelPendingClipboardRequests();
         }
         notifyScreenUpdate();
     }
@@ -566,7 +613,11 @@ public final class TerminalSession extends TerminalOutput {
                 try {
                     syncProgress();
                 } finally {
-                    syncNotifications();
+                    try {
+                        syncNotifications();
+                    } finally {
+                        syncClipboard();
+                    }
                 }
             }
         }
@@ -586,6 +637,59 @@ public final class TerminalSession extends TerminalOutput {
         List<TerminalNotification> notifications = mBackend.takeNotifications();
         if (notifications == null) return;
         for (int i = 0; i < notifications.size(); i++) deliverNotification(notifications.get(i));
+    }
+
+    private void syncClipboard() {
+        if (mBackend.takeClipboardReset()) cancelPendingClipboardRequests();
+        List<TerminalClipboardCapture> captures = mBackend.takeClipboardRequests();
+        if (captures == null) return;
+        long nowMillis = System.nanoTime() / 1_000_000L;
+        for (int i = 0; i < captures.size(); i++) deliverClipboardCapture(captures.get(i), nowMillis);
+    }
+
+    private void deliverClipboardCapture(TerminalClipboardCapture capture, long nowMillis) {
+        if (capture == null || capture.content == null || capture.terminator == null) return;
+        GhosttyOscProtocol.Result<TerminalClipboardRequest> parsed =
+            mProtocolPolicy.parseClipboardRequest(capture.content, 0, capture.content.length,
+                capture.terminator);
+        if (parsed.status != GhosttyOscProtocol.ParseStatus.OK || parsed.value == null) return;
+        TerminalClipboardRequest request = parsed.value;
+        TerminalProtocolPolicy.ClipboardDecision decision =
+            mProtocolPolicy.evaluateClipboardRequest(request, nowMillis);
+        switch (decision.action) {
+            case READ_ALLOWED: {
+                String text = mClient != null
+                    ? mClient.readClipboardForOsc52(this, request.selection) : null;
+                sendClipboardReply(request.readReply(text));
+                break;
+            }
+            case EMPTY_READ_REPLY:
+                sendClipboardReply(decision.replyBytes);
+                break;
+            case WRITE_REQUIRES_CONFIRMATION:
+                if (mBackendClosed || mProcessExitHandled || mClient == null
+                        || !mClient.canConfirmClipboardWrites(this)) {
+                    mProtocolPolicy.cancelPendingClipboardWrite(decision.pendingRequestId);
+                    break;
+                }
+                mClient.onClipboardWriteRequested(this, decision.pendingRequestId, request);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void sendClipboardReply(byte[] reply) {
+        if (reply == null || reply.length == 0) return;
+        if (mBackendClosed || mProcessExitHandled || mShellPid <= 0 || mOutboundSink == null) return;
+        OutboundSink sink = mOutboundSink;
+        // Make room from staged bytes first, then accept the whole reply or drop it whole.
+        mOutboundBuffer.flush(sink::offer);
+        if (!mOutboundBuffer.offer(reply, 0, reply.length)) {
+            Logger.logWarn(mClient, LOG_TAG, "Dropped OSC 52 reply: outbound staging buffer full");
+            return;
+        }
+        mOutboundBuffer.flush(sink::offer);
     }
 
     private void deliverNotification(TerminalNotification notification) {
@@ -654,6 +758,7 @@ public final class TerminalSession extends TerminalOutput {
             } finally {
                 clearProgress();
                 clearNotifications();
+                cancelPendingClipboardRequests();
             }
         }
     }
@@ -668,6 +773,7 @@ public final class TerminalSession extends TerminalOutput {
         } finally {
             clearProgress();
             clearNotifications();
+            cancelPendingClipboardRequests();
         }
     }
 
