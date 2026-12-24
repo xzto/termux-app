@@ -215,6 +215,20 @@ final class GhosttyViewport implements TerminalViewport {
     }
 
     @Override
+    public synchronized String getHyperlinkAt(int x, int y) {
+        if (frozen) return null;
+        int[] current = state();
+        int row = HyperlinkHitTest.viewportRow(x, y, current[STATE_COLUMNS], current[STATE_ROWS],
+            current[STATE_HISTORY_ROWS], current[STATE_VIEWPORT_TOP_ROW]);
+        if (row == HyperlinkHitTest.OUT_OF_BOUNDS) return null;
+        try {
+            return vt.hyperlink(x, row);
+        } catch (RuntimeException failure) {
+            return null;
+        }
+    }
+
+    @Override
     public synchronized TerminalColors getColors() {
         if (!colorsValid) {
             int[] palette;

@@ -18,6 +18,7 @@ public class JavaAdapterViewportTest extends TerminalTestCase {
         assertEquals("abc", viewport.getTranscriptTextWithoutJoinedLines());
         assertEquals("abc", viewport.getTranscriptTextWithFullLinesJoined());
         assertEquals("abc", viewport.getWordAtLocation(1, 0));
+        assertNull(viewport.getHyperlinkAt(1, 0));
         assertSame(mTerminal.mColors, viewport.getColors());
         assertTrue(viewport.isBracketedPasteMode());
         assertNull(viewport.getTerminalBitmap(TextStyle.NORMAL));

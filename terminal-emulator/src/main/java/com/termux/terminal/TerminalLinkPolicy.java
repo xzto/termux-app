@@ -1,12 +1,20 @@
 package com.termux.terminal;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+
 /**
  * Pure-Java security policy for OSC 8 hyperlink URIs.
  *
- * <p>Only {@code http} and {@code https} links are accepted. Accepted URIs are
- * bounded to {@link #MAX_URI_LENGTH}, contain no control characters, bidi
- * overrides, whitespace or malformed percent escapes, and always require
- * explicit user confirmation. This class never resolves, launches or
+ * <p>Only {@code http}, {@code https} and strict local {@code file} links are
+ * accepted. Accepted URIs are bounded to {@link #MAX_URI_LENGTH}, contain no
+ * control characters, bidi overrides, whitespace or malformed percent escapes,
+ * and always require explicit user confirmation. Local file links must have an
+ * empty or {@code localhost} authority and an absolute path without traversal
+ * segments. This class never resolves, touches the filesystem, launches or
  * auto-opens a URI.</p>
  */
 public final class TerminalLinkPolicy {
@@ -34,7 +42,8 @@ public final class TerminalLinkPolicy {
         MALFORMED_URI,
         USER_INFO,
         INVALID_HOST,
-        INVALID_PORT
+        INVALID_PORT,
+        NON_LOCAL_AUTHORITY
     }
 
     /** Immutable validation result. */
@@ -42,11 +51,14 @@ public final class TerminalLinkPolicy {
         private final boolean allowed;
         private final String normalizedUri;
         private final RejectionReason rejectionReason;
+        private final String localFilePath;
 
-        private Result(boolean allowed, String normalizedUri, RejectionReason rejectionReason) {
+        private Result(boolean allowed, String normalizedUri, RejectionReason rejectionReason,
+                       String localFilePath) {
             this.allowed = allowed;
             this.normalizedUri = normalizedUri;
             this.rejectionReason = rejectionReason;
+            this.localFilePath = localFilePath;
         }
 
         public boolean isAllowed() {
@@ -59,6 +71,15 @@ public final class TerminalLinkPolicy {
          */
         public String getNormalizedUri() {
             return normalizedUri;
+        }
+
+        /**
+         * Returns the decoded absolute path for an accepted local {@code file}
+         * link, or {@code null} for other links and rejected results. Callers
+         * must canonicalize it and verify it against allowed filesystem roots.
+         */
+        public String getLocalFilePath() {
+            return localFilePath;
         }
 
         /** Returns the rejection reason, or {@code null} when accepted. */
@@ -104,11 +125,18 @@ public final class TerminalLinkPolicy {
             return rejected(RejectionReason.MISSING_SCHEME);
         }
         String scheme = asciiLower(rawUri.substring(0, colon));
-        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+        if (!"http".equals(scheme) && !"https".equals(scheme) && !"file".equals(scheme)) {
             return rejected(RejectionReason.DISALLOWED_SCHEME);
         }
         if (!rawUri.startsWith("://", colon)) {
             return rejected(RejectionReason.MALFORMED_URI);
+        }
+
+        if (!"file".equals(scheme)) {
+            RejectionReason decodedRejection = validateDecodedPercentEncoding(rawUri, colon + 1);
+            if (decodedRejection != null) {
+                return rejected(decodedRejection);
+            }
         }
 
         int authorityStart = colon + 3;
@@ -122,6 +150,9 @@ public final class TerminalLinkPolicy {
         }
 
         String authority = rawUri.substring(authorityStart, authorityEnd);
+        if ("file".equals(scheme)) {
+            return validateFileUri(rawUri, authority, authorityEnd);
+        }
         if (authority.isEmpty()) {
             return rejected(RejectionReason.INVALID_HOST);
         }
@@ -181,11 +212,146 @@ public final class TerminalLinkPolicy {
             normalized.append(':').append(port);
         }
         normalized.append(rawUri, authorityEnd, rawUri.length());
-        return new Result(true, normalized.toString(), null);
+        return new Result(true, normalized.toString(), null, null);
+    }
+
+    private static Result validateFileUri(String rawUri, String authority,
+                                          int authorityEnd) {
+        if (authority.indexOf('@') >= 0) {
+            return rejected(RejectionReason.USER_INFO);
+        }
+        if (!authority.isEmpty() && !"localhost".equalsIgnoreCase(authority)) {
+            return rejected(RejectionReason.NON_LOCAL_AUTHORITY);
+        }
+
+        String rawPath = rawUri.substring(authorityEnd);
+        if (rawPath.isEmpty() || rawPath.charAt(0) != '/'
+            || rawPath.indexOf('?') >= 0 || rawPath.indexOf('#') >= 0) {
+            return rejected(RejectionReason.MALFORMED_URI);
+        }
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(rawPath.length());
+        for (int i = 0; i < rawPath.length(); i++) {
+            char c = rawPath.charAt(i);
+            if (c == '%') {
+                if (i + 2 >= rawPath.length()) {
+                    return rejected(RejectionReason.INVALID_PERCENT_ENCODING);
+                }
+                int high = hexValue(rawPath.charAt(i + 1));
+                int low = hexValue(rawPath.charAt(i + 2));
+                if (high < 0 || low < 0) {
+                    return rejected(RejectionReason.INVALID_PERCENT_ENCODING);
+                }
+                int value = (high << 4) | low;
+                if (value == 0) {
+                    return rejected(RejectionReason.CONTROL_CHARACTER);
+                }
+                if (value == '/' || value == '\\') {
+                    return rejected(RejectionReason.INVALID_CHARACTER);
+                }
+                bytes.write(value);
+                i += 2;
+            } else {
+                int codePoint = rawPath.codePointAt(i);
+                byte[] encoded = new String(Character.toChars(codePoint))
+                    .getBytes(StandardCharsets.UTF_8);
+                bytes.write(encoded, 0, encoded.length);
+                i += Character.charCount(codePoint) - 1;
+            }
+        }
+
+        final String decodedPath;
+        try {
+            decodedPath = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
+        } catch (CharacterCodingException e) {
+            return rejected(RejectionReason.INVALID_CHARACTER);
+        }
+
+        if (decodedPath.length() < 2 || decodedPath.charAt(0) != '/') {
+            return rejected(RejectionReason.MALFORMED_URI);
+        }
+        if (decodedPath.indexOf("//") >= 0) {
+            return rejected(RejectionReason.MALFORMED_URI);
+        }
+        for (int i = 0; i < decodedPath.length(); ) {
+            int codePoint = decodedPath.codePointAt(i);
+            if (codePoint == 0 || codePoint <= 0x1F
+                || (codePoint >= 0x7F && codePoint <= 0x9F)
+                || codePoint == 0x2028 || codePoint == 0x2029) {
+                return rejected(RejectionReason.CONTROL_CHARACTER);
+            }
+            if (isBidiControl(codePoint)) {
+                return rejected(RejectionReason.BIDI_CONTROL);
+            }
+            if (codePoint == '\\') {
+                return rejected(RejectionReason.INVALID_CHARACTER);
+            }
+            i += Character.charCount(codePoint);
+        }
+        for (String segment : decodedPath.split("/", -1)) {
+            if (".".equals(segment) || "..".equals(segment)) {
+                return rejected(RejectionReason.MALFORMED_URI);
+            }
+        }
+
+        return new Result(true, "file://" + rawPath, null, decodedPath);
+    }
+
+    private static RejectionReason validateDecodedPercentEncoding(String rawUri, int start) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(rawUri.length() - start);
+        for (int i = start; i < rawUri.length(); i++) {
+            char c = rawUri.charAt(i);
+            if (c == '%') {
+                int high = hexValue(rawUri.charAt(i + 1));
+                int low = hexValue(rawUri.charAt(i + 2));
+                bytes.write((high << 4) | low);
+                i += 2;
+            } else {
+                int codePoint = rawUri.codePointAt(i);
+                byte[] encoded = new String(Character.toChars(codePoint))
+                    .getBytes(StandardCharsets.UTF_8);
+                bytes.write(encoded, 0, encoded.length);
+                i += Character.charCount(codePoint) - 1;
+            }
+        }
+
+        final String decoded;
+        try {
+            decoded = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
+        } catch (CharacterCodingException e) {
+            return RejectionReason.INVALID_CHARACTER;
+        }
+
+        for (int i = 0; i < decoded.length(); ) {
+            int codePoint = decoded.codePointAt(i);
+            if (codePoint == 0 || codePoint <= 0x1F
+                || (codePoint >= 0x7F && codePoint <= 0x9F)
+                || codePoint == 0x2028 || codePoint == 0x2029) {
+                return RejectionReason.CONTROL_CHARACTER;
+            }
+            if (isBidiControl(codePoint)) {
+                return RejectionReason.BIDI_CONTROL;
+            }
+            i += Character.charCount(codePoint);
+        }
+        return null;
+    }
+
+    private static int hexValue(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
     }
 
     private static Result rejected(RejectionReason reason) {
-        return new Result(false, null, reason);
+        return new Result(false, null, reason, null);
     }
 
     private static RejectionReason scanCharacters(String rawUri) {

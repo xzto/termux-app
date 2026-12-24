@@ -28,6 +28,40 @@ public interface TerminalViewClient {
      */
     void onSingleTapUp(MotionEvent e);
 
+    /**
+     * Called on a single tap on a cell with an OSC 8 hyperlink. The raw URI is
+     * untrusted and must be validated before use. Return true when the tap was
+     * handled and {@link #onSingleTapUp(MotionEvent)} should not run.
+     */
+    default boolean onHyperlinkClick(String uri) {
+        return false;
+    }
+
+    /**
+     * Called on a long press on a cell with an OSC 8 hyperlink. The raw URI is
+     * untrusted and must be validated before use. Return true when the press was
+     * handled and normal text selection should not start.
+     */
+    default boolean onHyperlinkLongPress(String uri) {
+        return false;
+    }
+
+    /**
+     * Called when a mouse or stylus hover enters a different OSC 8 hyperlink. The
+     * raw URI is untrusted and must be validated before use. Return true when the
+     * hover was handled.
+     */
+    default boolean onHyperlinkHover(String uri) {
+        return false;
+    }
+
+    /**
+     * Called when the terminal view is detached from its window. Clients should
+     * dismiss transient window-attached UI such as hyperlink prompts.
+     */
+    default void onTerminalViewDetached() {
+    }
+
     boolean shouldBackButtonBeMappedToEscape();
 
     boolean shouldEnforceCharBasedInput();

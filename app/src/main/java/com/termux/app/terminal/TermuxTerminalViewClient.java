@@ -19,6 +19,7 @@ import android.widget.Toast;
 
 import com.termux.R;
 import com.termux.app.TermuxActivity;
+import com.termux.app.TermuxOpenReceiver;
 import com.termux.shared.file.FileUtils;
 import com.termux.shared.interact.MessageDialogUtils;
 import com.termux.shared.interact.ShareUtils;
@@ -42,9 +43,11 @@ import com.termux.shared.termux.data.TermuxUrlUtils;
 import com.termux.shared.view.KeyboardUtils;
 import com.termux.shared.view.ViewUtils;
 import com.termux.terminal.KeyHandler;
+import com.termux.terminal.TerminalLinkPolicy;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalViewport;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -72,6 +75,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     private List<KeyboardShortcut> mSessionShortcuts;
     private int mConsumedSessionShortcutKeyCode = -1;
+    private AlertDialog mHyperlinkActionsDialog;
 
     private static final String LOG_TAG = "TermuxTerminalViewClient";
 
@@ -132,8 +136,16 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
      * Should be called when mActivity.onStop() is called
      */
     public void onStop() {
+        dismissHyperlinkActionsDialog();
         // Stop terminal cursor blinking if enabled
         setTerminalCursorBlinkerState(false);
+    }
+
+    /**
+     * Should be called when mActivity.onDestroy() is called
+     */
+    public void onDestroy() {
+        dismissHyperlinkActionsDialog();
     }
 
     /**
@@ -208,6 +220,94 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             else
                 Logger.logVerbose(LOG_TAG, "Not showing soft keyboard onSingleTapUp since its disabled");
         }
+    }
+
+    @Override
+    public boolean onHyperlinkClick(String uri) {
+        TerminalLinkPolicy.Result result = TerminalLinkPolicy.validate(uri);
+        if (!result.isAllowed()) {
+            Logger.logWarn(LOG_TAG, "Rejected OSC 8 hyperlink: " + result.getRejectionReason());
+            showHyperlinkFailureToast();
+            return true;
+        }
+        if (result.getLocalFilePath() != null) {
+            final File file = TerminalHyperlinkOpener.resolveLocalFile(result.getLocalFilePath(),
+                TermuxOpenReceiver.getAllowedProviderRoots());
+            if (file == null) {
+                Logger.logWarn(LOG_TAG, "Rejected OSC 8 file hyperlink outside allowed roots or missing");
+                showHyperlinkFailureToast();
+                return true;
+            }
+            final String resolvedTarget = file.getAbsolutePath();
+            showHyperlinkConfirmationDialog(resolvedTarget,
+                () -> TerminalHyperlinkOpener.openLocalFile(mActivity, file));
+            return true;
+        }
+
+        final String normalizedUri = result.getNormalizedUri();
+        showHyperlinkConfirmationDialog(normalizedUri, () -> ShareUtils.openUrl(mActivity, normalizedUri));
+        return true;
+    }
+
+    @Override
+    public boolean onHyperlinkLongPress(String uri) {
+        showHyperlinkActionsDialog(uri);
+        return true;
+    }
+
+    @Override
+    public boolean onHyperlinkHover(String uri) {
+        showHyperlinkActionsDialog(uri);
+        return true;
+    }
+
+    @Override
+    public void onTerminalViewDetached() {
+        dismissHyperlinkActionsDialog();
+    }
+
+    private void showHyperlinkFailureToast() {
+        Logger.showToast(mActivity, mActivity.getString(R.string.msg_open_hyperlink_failed), true);
+    }
+
+    private void showHyperlinkActionsDialog(final String uri) {
+        TerminalLinkPolicy.Result result = TerminalLinkPolicy.validate(uri);
+        if (!result.isAllowed()) {
+            Logger.logWarn(LOG_TAG, "Rejected OSC 8 hyperlink prompt: " + result.getRejectionReason());
+            showHyperlinkFailureToast();
+            return;
+        }
+        final String displayUri = result.getNormalizedUri();
+        dismissHyperlinkActionsDialog();
+        AlertDialog dialog = new AlertDialog.Builder(mActivity)
+            .setTitle(R.string.title_open_hyperlink)
+            .setMessage(displayUri)
+            .setPositiveButton(R.string.action_open_hyperlink, (d, which) -> onHyperlinkClick(displayUri))
+            .setNeutralButton(com.termux.shared.R.string.action_copy, (d, which) ->
+                ShareUtils.copyTextToClipboard(mActivity, displayUri))
+            .setNegativeButton(android.R.string.cancel, null)
+            .create();
+        dialog.setOnDismissListener(d -> {
+            if (mHyperlinkActionsDialog == dialog) mHyperlinkActionsDialog = null;
+        });
+        mHyperlinkActionsDialog = dialog;
+        dialog.show();
+    }
+
+    private void dismissHyperlinkActionsDialog() {
+        if (mHyperlinkActionsDialog != null) {
+            if (mHyperlinkActionsDialog.isShowing()) mHyperlinkActionsDialog.dismiss();
+            mHyperlinkActionsDialog = null;
+        }
+    }
+
+    private void showHyperlinkConfirmationDialog(final String target, final Runnable openAction) {
+        new AlertDialog.Builder(mActivity)
+            .setTitle(R.string.title_open_hyperlink)
+            .setMessage(target)
+            .setPositiveButton(R.string.action_open_hyperlink, (dialog, which) -> openAction.run())
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
     }
 
     @Override

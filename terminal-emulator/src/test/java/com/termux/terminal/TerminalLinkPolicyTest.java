@@ -43,6 +43,16 @@ public class TerminalLinkPolicyTest extends TestCase {
         assertAllowed("https://example.com/100%25?q=%2F#%C3%A9", "https://example.com/100%25?q=%2F#%C3%A9");
     }
 
+    private static void assertAllowedFile(String uri, String expectedNormalized, String expectedPath) {
+        TerminalLinkPolicy.Result result = TerminalLinkPolicy.validate(uri);
+        assertNotNull(result);
+        assertTrue("Expected allowed: " + uri + " (" + result + ")", result.isAllowed());
+        assertNull(result.getRejectionReason());
+        assertEquals(expectedNormalized, result.getNormalizedUri());
+        assertEquals(expectedPath, result.getLocalFilePath());
+        assertTrue(result.requiresUserConfirmation());
+    }
+
     public void testEmptyAndNullRejected() {
         assertRejected(null, TerminalLinkPolicy.RejectionReason.EMPTY);
         assertRejected("", TerminalLinkPolicy.RejectionReason.EMPTY);
@@ -50,8 +60,6 @@ public class TerminalLinkPolicyTest extends TestCase {
 
     public void testDangerousSchemesRejected() {
         String[] dangerous = {
-            "file:///etc/passwd",
-            "FILE:///etc/passwd",
             "content://com.example.data/items/1",
             "javascript:alert(1)",
             "JavaScript:alert(1)",
@@ -158,6 +166,27 @@ public class TerminalLinkPolicyTest extends TestCase {
         }
         assertAllowed("https://example.com/%20%2f%2F%c3%a9", "https://example.com/%20%2f%2F%c3%a9");
         assertRejected("https://exa%6Dple.com/", TerminalLinkPolicy.RejectionReason.INVALID_HOST);
+    }
+
+    public void testDecodedPercentControlsBidiAndNulRejectedForHttpAndFile() {
+        String[] schemes = {"http://example.com/", "https://example.com/"};
+        String[] encodedControls = {"%00", "%09", "%0A", "%0D", "%1B", "%7F", "%C2%85", "%E2%80%A8"};
+        for (String scheme : schemes) {
+            for (String encoded : encodedControls) {
+                assertRejected(scheme + "a" + encoded + "b",
+                    TerminalLinkPolicy.RejectionReason.CONTROL_CHARACTER);
+            }
+            String[] encodedBidi = {"%E2%80%AE", "%E2%80%8F", "%E2%81%A6"};
+            for (String encoded : encodedBidi) {
+                assertRejected(scheme + "a" + encoded + "b",
+                    TerminalLinkPolicy.RejectionReason.BIDI_CONTROL);
+            }
+            assertRejected(scheme + "a%FFb", TerminalLinkPolicy.RejectionReason.INVALID_CHARACTER);
+            assertRejected(scheme + "a%C3b", TerminalLinkPolicy.RejectionReason.INVALID_CHARACTER);
+            assertAllowed(scheme + "a%20b%2Fc", scheme + "a%20b%2Fc");
+        }
+        assertRejected("file:///etc/a%C2%85b", TerminalLinkPolicy.RejectionReason.CONTROL_CHARACTER);
+        assertRejected("file:///etc/a%E2%80%8Fb", TerminalLinkPolicy.RejectionReason.BIDI_CONTROL);
     }
 
     public void testLengthBoundsInCodeUnitsAndUtf8Bytes() {
@@ -267,6 +296,60 @@ public class TerminalLinkPolicyTest extends TestCase {
         assertRejected("https://[::1]extra/", TerminalLinkPolicy.RejectionReason.INVALID_HOST);
         assertRejected("https://[::1]:0/", TerminalLinkPolicy.RejectionReason.INVALID_PORT);
         assertRejected("https://2001:db8::1/", TerminalLinkPolicy.RejectionReason.INVALID_HOST);
+    }
+
+    public void testValidLocalFileUris() {
+        String path = "/data/data/com.termux/files/home/readme.txt";
+        assertAllowedFile("file://" + path, "file://" + path, path);
+        assertAllowedFile("FILE://LOCALHOST" + path, "file://" + path, path);
+        assertAllowedFile("file://localhost/" + path.substring(1), "file://" + path, path);
+        assertAllowedFile("file:///data/data/com.termux/files/home/a%20b%23c%3Fd%25e",
+            "file:///data/data/com.termux/files/home/a%20b%23c%3Fd%25e",
+            "/data/data/com.termux/files/home/a b#c?d%e");
+        assertAllowedFile("file:///data/data/com.termux/files/home/%E6%97%A5%E6%9C%AC",
+            "file:///data/data/com.termux/files/home/%E6%97%A5%E6%9C%AC",
+            "/data/data/com.termux/files/home/\u65E5\u672C");
+        assertAllowedFile("file:///data/data/com.termux/files/home",
+            "file:///data/data/com.termux/files/home", "/data/data/com.termux/files/home");
+        assertAllowedFile("file:///data/data/com.termux/files/home/",
+            "file:///data/data/com.termux/files/home/", "/data/data/com.termux/files/home/");
+    }
+
+    public void testFileAuthorityAndShapeRejected() {
+        assertRejected("file://example.com/etc/passwd", TerminalLinkPolicy.RejectionReason.NON_LOCAL_AUTHORITY);
+        assertRejected("file://192.168.1.1/etc/passwd", TerminalLinkPolicy.RejectionReason.NON_LOCAL_AUTHORITY);
+        assertRejected("file://localhost.evil/etc/passwd", TerminalLinkPolicy.RejectionReason.NON_LOCAL_AUTHORITY);
+        assertRejected("file://localhost:80/etc/passwd", TerminalLinkPolicy.RejectionReason.NON_LOCAL_AUTHORITY);
+        assertRejected("file://user@localhost/etc/passwd", TerminalLinkPolicy.RejectionReason.USER_INFO);
+        assertRejected("file://user@example.com/etc/passwd", TerminalLinkPolicy.RejectionReason.USER_INFO);
+        assertRejected("file:/etc/passwd", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:relative/path", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file://", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///?query=1", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///#fragment", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///etc/passwd?query=1", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///etc/passwd#frag", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///etc//passwd", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+    }
+
+    public void testFileTraversalEncodingBidiAndNulRejected() {
+        assertRejected("file:///etc/../passwd", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///etc/./passwd", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///etc/%2e%2e/passwd", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///etc/%2E%2E/passwd", TerminalLinkPolicy.RejectionReason.MALFORMED_URI);
+        assertRejected("file:///etc/a%2Fb", TerminalLinkPolicy.RejectionReason.INVALID_CHARACTER);
+        assertRejected("file:///etc/a%5Cb", TerminalLinkPolicy.RejectionReason.INVALID_CHARACTER);
+        assertRejected("file:///etc/%ZZ", TerminalLinkPolicy.RejectionReason.INVALID_PERCENT_ENCODING);
+        assertRejected("file:///etc/%2", TerminalLinkPolicy.RejectionReason.INVALID_PERCENT_ENCODING);
+        assertRejected("file:///etc/a%00b", TerminalLinkPolicy.RejectionReason.CONTROL_CHARACTER);
+        assertRejected("file:///etc/a%0Ab", TerminalLinkPolicy.RejectionReason.CONTROL_CHARACTER);
+        assertRejected("file:///etc/a%FFb", TerminalLinkPolicy.RejectionReason.INVALID_CHARACTER);
+        assertRejected("file:///etc/a\u202Eb", TerminalLinkPolicy.RejectionReason.BIDI_CONTROL);
+        assertRejected("file:///etc/a%E2%80%AEb", TerminalLinkPolicy.RejectionReason.BIDI_CONTROL);
+        assertRejected("file:///etc/a\u0000b", TerminalLinkPolicy.RejectionReason.CONTROL_CHARACTER);
+        assertRejected("file:///etc/a\\b", TerminalLinkPolicy.RejectionReason.INVALID_CHARACTER);
+        assertRejected("file:///etc/a b", TerminalLinkPolicy.RejectionReason.WHITESPACE);
     }
 
 }

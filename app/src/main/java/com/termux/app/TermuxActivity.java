@@ -363,6 +363,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         Logger.logDebug(LOG_TAG, "onDestroy");
 
+        if (mTermuxTerminalViewClient != null)
+            mTermuxTerminalViewClient.onDestroy();
+
         if (mIsInvalidState) return;
 
         if (mTermuxService != null) {

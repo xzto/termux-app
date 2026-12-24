@@ -233,4 +233,43 @@ public class GhosttyViewportTest extends TestCase {
         assertNotNull(viewport.getRow(0));
         assertNull(viewport.getRow(viewport.getRows()));
     }
+
+    public void testHyperlinkHitTestScrollAndReset() {
+        try (SessionBackend backend = backend(10, 3)) {
+            TerminalViewport viewport = backend.getViewport();
+            String link = "https://example.com/link";
+            feed(backend, "\033[H\033]8;;" + link + "\033\\L0\033]8;;\033\\");
+            assertEquals(link, viewport.getHyperlinkAt(0, 0));
+            assertNull(viewport.getHyperlinkAt(1, 0));
+            assertNull(viewport.getHyperlinkAt(-1, 0));
+            assertNull(viewport.getHyperlinkAt(10, 0));
+            assertNull(viewport.getHyperlinkAt(0, 3));
+
+            feed(backend, "\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5\r\nL6\r\nL7");
+            int history = viewport.getActiveTranscriptRows();
+            assertTrue(history > 0);
+            assertEquals(0, viewport.getTopRow());
+            assertNull(viewport.getHyperlinkAt(0, -history));
+            assertNull(viewport.getHyperlinkAt(0, 0));
+
+            viewport.setTopRow(-history);
+            assertEquals(link, viewport.getHyperlinkAt(0, -history));
+            assertNull(viewport.getHyperlinkAt(0, -history - 1));
+            assertNull(viewport.getHyperlinkAt(0, -history + 3));
+            viewport.setTopRow(0);
+            assertNull(viewport.getHyperlinkAt(0, -history));
+
+            backend.reset();
+            assertNull(viewport.getHyperlinkAt(0, 0));
+            feed(backend, "\033[H\033]8;;https://reset.example/\033\\X\033]8;;\033\\");
+            assertEquals("https://reset.example/", viewport.getHyperlinkAt(0, 0));
+            backend.reset();
+            assertNull(viewport.getHyperlinkAt(0, 0));
+
+            feed(backend, "\033[H\033]8;;https://ris.example/\033\\Y\033]8;;\033\\");
+            assertEquals("https://ris.example/", viewport.getHyperlinkAt(0, 0));
+            feed(backend, "\033c");
+            assertNull(viewport.getHyperlinkAt(0, 0));
+        }
+    }
 }

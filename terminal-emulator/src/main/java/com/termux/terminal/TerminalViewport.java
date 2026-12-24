@@ -47,6 +47,16 @@ public interface TerminalViewport {
     /** Word at a column and external row coordinate, or an empty string if none. */
     String getWordAtLocation(int x, int y);
 
+    /**
+     * Raw OSC 8 URI at a column and external row coordinate, or null when the cell
+     * has no hyperlink or is outside the visible viewport. The URI is untrusted and
+     * must be validated by {@link TerminalLinkPolicy} before use.
+     */
+    @Nullable
+    default String getHyperlinkAt(int x, int y) {
+        return null;
+    }
+
     // Presentation
 
     /** Live terminal color table, including OSC 4 overrides. */

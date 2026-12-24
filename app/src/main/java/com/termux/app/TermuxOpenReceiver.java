@@ -31,6 +31,33 @@ public class TermuxOpenReceiver extends BroadcastReceiver {
 
     private static final String LOG_TAG = "TermuxOpenReceiver";
 
+    /** Canonical filesystem roots the Termux file content provider may expose. */
+    public static String[] getAllowedProviderRoots() {
+        try {
+            String files = new File(TermuxConstants.TERMUX_FILES_DIR_PATH).getCanonicalPath();
+            String storage = Environment.getExternalStorageDirectory().getCanonicalPath();
+            return new String[]{files, storage};
+        } catch (IOException | SecurityException e) {
+            Logger.logStackTraceWithMessage(LOG_TAG, "Failed to resolve allowed provider roots", e);
+            return new String[0];
+        }
+    }
+
+    public static boolean isAllowedProviderPath(String canonicalPath) {
+        return isPathUnderRoots(canonicalPath, getAllowedProviderRoots());
+    }
+
+    public static boolean isPathUnderRoots(String canonicalPath, String[] canonicalRoots) {
+        if (canonicalPath == null || canonicalRoots == null) return false;
+        for (String root : canonicalRoots) {
+            if (root == null || root.isEmpty()) continue;
+            if (canonicalPath.equals(root) || canonicalPath.startsWith(root + File.separator)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         final Uri data = intent.getData();
@@ -206,9 +233,8 @@ public class TermuxOpenReceiver extends BroadcastReceiver {
                 String path = file.getCanonicalPath();
                 String callingPackageName = getCallingPackage();
                 Logger.logDebug(LOG_TAG, "Open file request received from " + callingPackageName + " for \"" + path + "\" with mode \"" + mode + "\"");
-                String storagePath = Environment.getExternalStorageDirectory().getCanonicalPath();
                 // See https://support.google.com/faqs/answer/7496913:
-                if (!(path.startsWith(TermuxConstants.TERMUX_FILES_DIR_PATH) || path.startsWith(storagePath))) {
+                if (!isAllowedProviderPath(path)) {
                     throw new IllegalArgumentException("Invalid path: " + path);
                 }
 
