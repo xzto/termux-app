@@ -5,6 +5,7 @@
 #include <ghostty/vt.h>
 
 #include <assert.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -724,6 +725,405 @@ static void test_kitty_placements_kinds(void) {
     vt_destroy(vt);
 }
 
+enum { MAX_KEY_VECTORS = 64 };
+
+typedef struct {
+    char name[64];
+    unsigned kitty_flags, cursor_app, keypad_app, backarrow, alt_esc, modify_other;
+    uint8_t key, action;
+    uint16_t mods, consumed;
+    uint8_t utf8[VT_KEY_TEXT_LIMIT];
+    size_t utf8_len;
+    uint32_t unshifted;
+    bool composing;
+    uint8_t expected[VT_KEY_OUTPUT_LIMIT];
+    size_t expected_len;
+} KeyVector;
+
+static unsigned long parse_unsigned(const char *text) {
+    char *end = NULL;
+    errno = 0;
+    unsigned long value = strtoul(text, &end, 0);
+    assert(errno == 0 && end != text && *end == '\0');
+    return value;
+}
+
+static uint8_t parse_action(const char *text) {
+    if (strcmp(text, "PRESS") == 0) return VT_KEY_ACTION_PRESS;
+    if (strcmp(text, "REPEAT") == 0) return VT_KEY_ACTION_REPEAT;
+    assert(strcmp(text, "RELEASE") == 0);
+    return VT_KEY_ACTION_RELEASE;
+}
+
+static uint8_t parse_key(const char *text) {
+    static const struct { const char *name; uint8_t id; } keys[] = {
+        {"UNIDENTIFIED", 0}, {"DIGIT_8", 14}, {"A", 19}, {"C", 21},
+        {"H", 26}, {"J", 28}, {"P", 34}, {"SEMICOLON", 48},
+        {"BACKSPACE", 52}, {"CONTROL_LEFT", 55}, {"ENTER", 57},
+        {"SHIFT_LEFT", 60}, {"SPACE", 62}, {"TAB", 63}, {"ARROW_UP", 77},
+        {"NUMPAD_1", 80}, {"NUMPAD_ENTER", 93}, {"ESCAPE", 99}, {"F1", 100},
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+        if (strcmp(text, keys[i].name) == 0) return keys[i].id;
+    fprintf(stderr, "unknown fixture key: %s\n", text);
+    abort();
+}
+
+static size_t parse_hex(const char *text, uint8_t *out, size_t capacity) {
+    if (strcmp(text, "-") == 0) return 0;
+    size_t length = strlen(text);
+    assert(length % 2 == 0 && length / 2 <= capacity);
+    for (size_t i = 0; i < length / 2; i++) {
+        unsigned value = 0;
+        assert(sscanf(text + i * 2, "%2x", &value) == 1);
+        out[i] = (uint8_t)value;
+    }
+    return length / 2;
+}
+
+static size_t load_key_vectors(KeyVector *vectors) {
+    char path[1024];
+    int path_len = snprintf(path, sizeof(path), "%s/ghostty_key_vectors.tsv",
+                            VT_KITTY_FIXTURE_DIR);
+    assert(path_len > 0 && (size_t)path_len < sizeof(path));
+    FILE *file = fopen(path, "r");
+    assert(file != NULL);
+    char line[2048];
+    size_t count = 0;
+    while (fgets(line, sizeof(line), file)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (line[0] == '#' || line[0] == '\0') continue;
+        assert(count < MAX_KEY_VECTORS);
+        char *fields[15];
+        char *field = line;
+        for (size_t i = 0; i < 15; i++) {
+            assert(field != NULL);
+            fields[i] = field;
+            char *tab = strchr(field, '\t');
+            if (i == 14) {
+                assert(tab == NULL);
+            } else {
+                assert(tab != NULL);
+                *tab = '\0';
+                field = tab + 1;
+            }
+        }
+        KeyVector *v = &vectors[count++];
+        memset(v, 0, sizeof(*v));
+        int name_len = snprintf(v->name, sizeof(v->name), "%s", fields[0]);
+        assert(name_len > 0 && (size_t)name_len < sizeof(v->name));
+        v->kitty_flags = (unsigned)parse_unsigned(fields[1]);
+        v->cursor_app = (unsigned)parse_unsigned(fields[2]);
+        v->keypad_app = (unsigned)parse_unsigned(fields[3]);
+        v->backarrow = (unsigned)parse_unsigned(fields[4]);
+        v->alt_esc = (unsigned)parse_unsigned(fields[5]);
+        v->modify_other = (unsigned)parse_unsigned(fields[6]);
+        v->key = parse_key(fields[7]);
+        v->action = parse_action(fields[8]);
+        v->mods = (uint16_t)parse_unsigned(fields[9]);
+        v->consumed = (uint16_t)parse_unsigned(fields[10]);
+        v->utf8_len = parse_hex(fields[11], v->utf8, sizeof(v->utf8));
+        v->unshifted = (uint32_t)parse_unsigned(fields[12]);
+        v->composing = parse_unsigned(fields[13]) != 0;
+        v->expected_len = parse_hex(fields[14], v->expected, sizeof(v->expected));
+    }
+    fclose(file);
+    assert(count > 30);
+    return count;
+}
+
+static void test_key_vectors_direct(void) {
+    static KeyVector vectors[MAX_KEY_VECTORS];
+    size_t vector_count = load_key_vectors(vectors);
+    GhosttyKeyEncoder encoder = NULL;
+    GhosttyKeyEvent event = NULL;
+    assert(ghostty_key_encoder_new(NULL, &encoder) == GHOSTTY_SUCCESS);
+    assert(ghostty_key_event_new(NULL, &event) == GHOSTTY_SUCCESS);
+    for (size_t i = 0; i < vector_count; i++) {
+        const KeyVector *v = &vectors[i];
+        uint8_t kitty_flags = (uint8_t)v->kitty_flags;
+        bool cursor = v->cursor_app != 0, keypad = v->keypad_app != 0;
+        bool backarrow = v->backarrow != 0, alt_esc = v->alt_esc != 0;
+        bool modify = v->modify_other != 0;
+        assert(ghostty_key_encoder_set(encoder, GHOSTTY_KEY_ENCODER_OPT_KITTY_FLAGS, &kitty_flags) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_encoder_set(encoder, GHOSTTY_KEY_ENCODER_OPT_CURSOR_KEY_APPLICATION, &cursor) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_encoder_set(encoder, GHOSTTY_KEY_ENCODER_OPT_KEYPAD_KEY_APPLICATION, &keypad) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_encoder_set(encoder, GHOSTTY_KEY_ENCODER_OPT_BACKARROW_KEY_MODE, &backarrow) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_encoder_set(encoder, GHOSTTY_KEY_ENCODER_OPT_ALT_ESC_PREFIX, &alt_esc) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_encoder_set(encoder, GHOSTTY_KEY_ENCODER_OPT_MODIFY_OTHER_KEYS_STATE_2, &modify) == GHOSTTY_SUCCESS);
+        GhosttyString utf8 = { .ptr = v->utf8_len ? v->utf8 : NULL, .len = v->utf8_len };
+        assert(ghostty_key_event_set_action(event, (GhosttyKeyAction)v->action) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_event_set_key(event, vt_ghostty_key(v->key)) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_event_set_mods(event, v->mods) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_event_set_consumed_mods(event, v->consumed) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_event_set_composing(event, v->composing) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_event_set_unshifted_codepoint(event, v->unshifted) == GHOSTTY_SUCCESS);
+        assert(ghostty_key_event_set_utf8(event, utf8) == GHOSTTY_SUCCESS);
+        uint8_t out[VT_KEY_OUTPUT_LIMIT];
+        size_t written = 0;
+        GhosttyResult result = ghostty_key_encoder_encode(encoder, event, out, sizeof(out), &written);
+        if (result != GHOSTTY_SUCCESS || written != v->expected_len ||
+            (written && memcmp(out, v->expected, written) != 0)) {
+            fprintf(stderr, "key vector failed: %s (result=%d written=%zu expected=%zu)\n",
+                    v->name, (int)result, written, v->expected_len);
+            abort();
+        }
+        assert(ghostty_key_event_set_utf8(event, (GhosttyString){0}) == GHOSTTY_SUCCESS);
+    }
+    ghostty_key_event_free(event);
+    ghostty_key_encoder_free(encoder);
+}
+
+static void apply_key_modes(GhosttyVt *vt, const KeyVector *v) {
+    if (v->kitty_flags) {
+        char sequence[32];
+        int length = snprintf(sequence, sizeof(sequence), "\033[>%uu", v->kitty_flags);
+        assert(length > 0 && (size_t)length < sizeof(sequence));
+        feed(vt, sequence);
+    }
+    feed(vt, v->cursor_app ? "\033[?1h" : "\033[?1l");
+    feed(vt, "\033[?1035l");
+    feed(vt, v->keypad_app ? "\033[?66h" : "\033[?66l");
+    feed(vt, v->backarrow ? "\033[?67h" : "\033[?67l");
+    feed(vt, v->alt_esc ? "\033[?1036h" : "\033[?1036l");
+    feed(vt, v->modify_other ? "\033[>4;2m" : "\033[>4m");
+}
+
+static void test_key_vectors_bridge(void) {
+    static KeyVector vectors[MAX_KEY_VECTORS];
+    size_t vector_count = load_key_vectors(vectors);
+    for (size_t i = 0; i < vector_count; i++) {
+        const KeyVector *v = &vectors[i];
+        GhosttyVt *vt = vt_create(10, 4);
+        assert(vt && vt_keyboard_supported(vt));
+        apply_key_modes(vt, v);
+        expect_reply(vt, "");
+        VtKeyInput input = {
+            .key = v->key,
+            .action = v->action,
+            .mods = v->mods,
+            .consumed_mods = v->consumed,
+            .utf8 = v->utf8_len ? v->utf8 : NULL,
+            .utf8_len = v->utf8_len,
+            .unshifted_codepoint = v->unshifted,
+            .composing = v->composing,
+        };
+        uint8_t *out = NULL;
+        size_t length = 0;
+        int result = vt_encode_key(vt, &input, &out, &length);
+        if (result != 0 || length != v->expected_len ||
+            (length && (!out || memcmp(out, v->expected, length) != 0))) {
+            fprintf(stderr, "bridge key vector failed: %s (result=%d length=%zu expected=%zu)\n",
+                    v->name, result, length, v->expected_len);
+            abort();
+        }
+        assert(length == 0 || out != NULL);
+        free(out);
+        vt_destroy(vt);
+    }
+}
+
+static int encode_key(GhosttyVt *vt, uint8_t key, uint8_t action, uint16_t mods,
+                      const char *text, uint8_t **out, size_t *length) {
+    VtKeyInput input = {
+        .key = key,
+        .action = action,
+        .mods = mods,
+        .utf8 = (const uint8_t *)text,
+        .utf8_len = text ? strlen(text) : 0,
+    };
+    *out = NULL;
+    *length = 0;
+    return vt_encode_key(vt, &input, out, length);
+}
+
+static void test_keyboard_modes_and_reset(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt && vt_keyboard_supported(vt));
+    assert(!vt_keyboard_supported(NULL));
+    uint8_t *out = NULL;
+    size_t length = 0;
+
+    assert(encode_key(vt, 21, VT_KEY_ACTION_PRESS, 4, "c", &out, &length) == 0);
+    assert(length == 2 && out[0] == 0x1b && out[1] == 'c');
+    free(out);
+    feed(vt, "\033[?1036l");
+    assert(encode_key(vt, 21, VT_KEY_ACTION_PRESS, 4, "c", &out, &length) == 0);
+    assert(length == 1 && out[0] == 'c');
+    free(out);
+    feed(vt, "\033[?1036h");
+
+    assert(encode_key(vt, 77, VT_KEY_ACTION_PRESS, 0, NULL, &out, &length) == 0);
+    assert(length == 3 && memcmp(out, "\033[A", 3) == 0);
+    free(out);
+    feed(vt, "\033[?1h");
+    assert(encode_key(vt, 77, VT_KEY_ACTION_PRESS, 0, NULL, &out, &length) == 0);
+    assert(length == 3 && memcmp(out, "\033OA", 3) == 0);
+    free(out);
+    feed(vt, "\033[?1l");
+
+    feed(vt, "\033[>1u");
+    assert(encode_key(vt, 57, VT_KEY_ACTION_PRESS, 1, NULL, &out, &length) == 0);
+    uint8_t main_encoded[32];
+    assert(length < sizeof(main_encoded));
+    memcpy(main_encoded, out, length);
+    size_t main_length = length;
+    free(out);
+    feed(vt, "\033[?1049h");
+    assert(encode_key(vt, 57, VT_KEY_ACTION_PRESS, 1, NULL, &out, &length) == 0);
+    assert(length != main_length || memcmp(out, main_encoded, length) != 0);
+    free(out);
+    feed(vt, "\033[?1049l");
+    assert(encode_key(vt, 57, VT_KEY_ACTION_PRESS, 1, NULL, &out, &length) == 0);
+    assert(length == main_length && memcmp(out, main_encoded, length) == 0);
+    free(out);
+
+    assert(vt_reset(vt));
+    assert(vt_keyboard_supported(vt));
+    assert(encode_key(vt, 57, VT_KEY_ACTION_PRESS, 1, NULL, &out, &length) == 0);
+    assert(length != main_length || memcmp(out, main_encoded, length) != 0);
+    free(out);
+    assert(encode_key(vt, 57, VT_KEY_ACTION_PRESS, 1, NULL, &out, &length) == 0);
+    assert(length == 10 && memcmp(out, "\033[27;2;13~", 10) == 0);
+    free(out);
+    feed(vt, "\033[>1u");
+    assert(encode_key(vt, 57, VT_KEY_ACTION_PRESS, 1, NULL, &out, &length) == 0);
+    assert(length == main_length && memcmp(out, main_encoded, length) == 0);
+    free(out);
+    feed(vt, "\033[<1u");
+    assert(encode_key(vt, 57, VT_KEY_ACTION_PRESS, 1, NULL, &out, &length) == 0);
+    assert(length == 10 && memcmp(out, "\033[27;2;13~", 10) == 0);
+    free(out);
+    vt_destroy(vt);
+}
+
+static void test_keyboard_state_is_unchanged(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt && vt_keyboard_supported(vt));
+    feed(vt, "A\033[6n\033]2;Title\033\\\033[>1u\033[?1h");
+    size_t pending = vt_reply_count(vt);
+    assert(pending == 6);
+    size_t before_count;
+    int32_t *before = snapshot(vt, &before_count);
+    size_t title_len;
+    uint8_t *title_before = vt_copy_metadata(vt, VT_METADATA_TITLE, &title_len);
+    assert(title_before && title_len == 5);
+    uint8_t *out = NULL;
+    size_t length = 0;
+    assert(encode_key(vt, 19, VT_KEY_ACTION_PRESS, 1, "A", &out, &length) == 0);
+    free(out);
+    assert(encode_key(vt, 77, VT_KEY_ACTION_PRESS, 0, NULL, &out, &length) == 0);
+    free(out);
+    assert(vt_reply_count(vt) == pending);
+    size_t after_count;
+    int32_t *after = snapshot(vt, &after_count);
+    assert(before_count == after_count &&
+           memcmp(before, after, before_count * sizeof(int32_t)) == 0);
+    size_t title_after_len;
+    uint8_t *title_after = vt_copy_metadata(vt, VT_METADATA_TITLE, &title_after_len);
+    assert(title_after && title_after_len == title_len &&
+           memcmp(title_before, title_after, title_len) == 0);
+    uint8_t replies[VT_REPLY_LIMIT];
+    size_t reply_len = vt_drain(vt, replies);
+    assert(reply_len == 6 && memcmp(replies, "\033[1;2R", 6) == 0);
+    free(before);
+    free(after);
+    free(title_before);
+    free(title_after);
+    vt_destroy(vt);
+}
+
+static void expect_key_error(GhosttyVt *vt, const VtKeyInput *input) {
+    uint8_t *out = (uint8_t *)1;
+    size_t length = 99;
+    assert(vt_encode_key(vt, input, &out, &length) == -2);
+    assert(out == NULL && length == 0);
+}
+
+static void expect_bad_text(GhosttyVt *vt, const uint8_t *text, size_t length) {
+    VtKeyInput input = {
+        .key = 0,
+        .action = VT_KEY_ACTION_PRESS,
+        .utf8 = text,
+        .utf8_len = length,
+    };
+    expect_key_error(vt, &input);
+}
+
+static void test_keyboard_validation(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt && vt_keyboard_supported(vt));
+    uint8_t *out = NULL;
+    size_t length = 0;
+    const uint8_t emoji[] = {0xf0, 0x9f, 0x98, 0x80};
+    VtKeyInput valid = {
+        .key = 0,
+        .action = VT_KEY_ACTION_PRESS,
+        .utf8 = emoji,
+        .utf8_len = sizeof(emoji),
+    };
+    assert(vt_encode_key(vt, &valid, &out, &length) == 0);
+    assert(length == sizeof(emoji) && out && memcmp(out, emoji, sizeof(emoji)) == 0);
+    free(out);
+
+    const uint8_t invalid[][4] = {
+        {0x80}, {0xc0, 0x80}, {0xc2}, {0xe0, 0x80, 0x80},
+        {0xed, 0xa0, 0x80}, {0xf4, 0x90, 0x80, 0x80},
+        {0xf0, 0x9f, 0x98}, {0xff}, {0x00}, {0x1b}, {0x7f},
+        {0xc2, 0x80}, {0xc2, 0x9f},
+    };
+    const size_t invalid_lengths[] = {1, 2, 1, 3, 3, 4, 3, 1, 1, 1, 1, 2, 2};
+    for (size_t i = 0; i < sizeof(invalid_lengths) / sizeof(invalid_lengths[0]); i++)
+        expect_bad_text(vt, invalid[i], invalid_lengths[i]);
+
+    uint8_t too_long[VT_KEY_TEXT_LIMIT + 1];
+    memset(too_long, 'a', sizeof(too_long));
+    expect_bad_text(vt, too_long, sizeof(too_long));
+
+    uint8_t long_output[VT_KEY_TEXT_LIMIT];
+    memset(long_output, 'a', sizeof(long_output));
+    VtKeyInput oversize = {
+        .key = 0,
+        .action = VT_KEY_ACTION_PRESS,
+        .utf8 = long_output,
+        .utf8_len = VT_KEY_OUTPUT_LIMIT + 1,
+    };
+    expect_key_error(vt, &oversize);
+
+    VtKeyInput bad = { .key = 0, .action = VT_KEY_ACTION_PRESS };
+    bad.action = 3;
+    expect_key_error(vt, &bad);
+    bad.action = VT_KEY_ACTION_PRESS;
+    bad.key = 130;
+    expect_key_error(vt, &bad);
+    bad.key = 0;
+    bad.mods = 1u << 10;
+    expect_key_error(vt, &bad);
+    bad.mods = 0;
+    bad.consumed_mods = 1u << 10;
+    expect_key_error(vt, &bad);
+    bad.consumed_mods = 0;
+    bad.unshifted_codepoint = 0xD800;
+    expect_key_error(vt, &bad);
+    bad.unshifted_codepoint = 0x110000;
+    expect_key_error(vt, &bad);
+    bad.unshifted_codepoint = 0;
+
+    uint8_t *tmp = (uint8_t *)1;
+    size_t tmp_len = 99;
+    assert(vt_encode_key(NULL, &bad, &tmp, &tmp_len) == -2 && tmp == NULL && tmp_len == 0);
+    tmp = (uint8_t *)1;
+    tmp_len = 99;
+    assert(vt_encode_key(vt, NULL, &tmp, &tmp_len) == -2 && tmp == NULL && tmp_len == 0);
+    assert(vt_encode_key(vt, &bad, NULL, &tmp_len) == -2);
+    assert(vt_encode_key(vt, &bad, &tmp, NULL) == -2);
+
+    feed(vt, "\033[>3u");
+    assert(encode_key(vt, 57, VT_KEY_ACTION_RELEASE, 0, NULL, &out, &length) == 0);
+    assert(out == NULL && length == 0);
+    vt_destroy(vt);
+}
+
 int main(void) {
     test_invalid_dimensions();
     test_session_operations();
@@ -741,5 +1141,10 @@ int main(void) {
     test_kitty_screens_scroll_resize_and_reset();
     test_kitty_animation();
     test_kitty_placements_kinds();
+    test_key_vectors_direct();
+    test_key_vectors_bridge();
+    test_keyboard_modes_and_reset();
+    test_keyboard_state_is_unchanged();
+    test_keyboard_validation();
     return 0;
 }

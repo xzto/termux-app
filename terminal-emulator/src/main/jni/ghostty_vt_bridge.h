@@ -6,6 +6,8 @@
 #include <stdint.h>
 
 #define VT_REPLY_LIMIT 4096
+#define VT_KEY_TEXT_LIMIT 256
+#define VT_KEY_OUTPUT_LIMIT 128
 
 // One serialized owner. No callback crosses into Java or writes to a PTY.
 typedef struct GhosttyVt GhosttyVt;
@@ -37,5 +39,29 @@ size_t vt_drain(GhosttyVt *vt, uint8_t out[VT_REPLY_LIMIT]);
 // Colors: -1 default, 0x01000000 | palette index, or 24-bit RGB.
 // The UTF-32 payload follows the last cell.
 int32_t *vt_snapshot(GhosttyVt *vt, size_t *word_count);
+
+// Native key action and input. Key IDs are TerminalKeyEvent.Key ordinals;
+// mods use the Ghostty modifier layout.
+typedef enum {
+    VT_KEY_ACTION_RELEASE = 0,
+    VT_KEY_ACTION_PRESS = 1,
+    VT_KEY_ACTION_REPEAT = 2,
+} VtKeyAction;
+
+typedef struct {
+    uint8_t key;
+    uint8_t action;
+    uint16_t mods;
+    uint16_t consumed_mods;
+    const uint8_t *utf8;
+    size_t utf8_len;
+    uint32_t unshifted_codepoint;
+    bool composing;
+} VtKeyInput;
+
+bool vt_keyboard_supported(const GhosttyVt *vt);
+// 0 = bytes or no output, -1 = unsupported, -2 = error/oversize.
+// On success *out is malloc-owned; length 0 means no output and *out is NULL.
+int vt_encode_key(GhosttyVt *vt, const VtKeyInput *in, uint8_t **out, size_t *len);
 
 #endif

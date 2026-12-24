@@ -13,7 +13,12 @@ definitions below.
 - `kitty_rgba_1200x1200_zlib_2.apc`: same payload under image id 21; feeding it
   after the first image exercises storage-limit eviction.
 
-The response/placement behavior these fixtures exercise is defined by the
-pinned Ghostty VT library at commit
+- `ghostty_key_vectors.tsv`: curated key encoding vectors from Ghostty
+  `src/input/key_encode.zig` at the same pinned commit, covering legacy,
+  modifyOtherKeys, DEC modes, and Kitty keyboard protocol output. Fields and
+  key names are documented in the file header.
+
+The response/placement and key encoding behavior these fixtures exercise is
+defined by the pinned Ghostty VT library at commit
 `5123a918e0fcac363bbeeb8fbb906a72eaa7a6d8` (MIT licensed; see
 `ghostty-LICENSE.txt`).

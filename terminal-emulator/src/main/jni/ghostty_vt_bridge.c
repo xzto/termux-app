@@ -104,6 +104,78 @@ static bool valid_pixels(int cols, int rows, int width, int height) {
            width <= INT_MAX / cols && height <= INT_MAX / rows;
 }
 
+// Indexed by TerminalKeyEvent.Key.ordinal(); keep in the same order.
+static const uint8_t ghostty_keys[] = {
+    GHOSTTY_KEY_UNIDENTIFIED, GHOSTTY_KEY_BACKQUOTE, GHOSTTY_KEY_BACKSLASH, GHOSTTY_KEY_BRACKET_LEFT, GHOSTTY_KEY_BRACKET_RIGHT, GHOSTTY_KEY_COMMA,
+    GHOSTTY_KEY_DIGIT_0, GHOSTTY_KEY_DIGIT_1, GHOSTTY_KEY_DIGIT_2, GHOSTTY_KEY_DIGIT_3, GHOSTTY_KEY_DIGIT_4, GHOSTTY_KEY_DIGIT_5,
+    GHOSTTY_KEY_DIGIT_6, GHOSTTY_KEY_DIGIT_7, GHOSTTY_KEY_DIGIT_8, GHOSTTY_KEY_DIGIT_9, GHOSTTY_KEY_EQUAL, GHOSTTY_KEY_INTL_RO,
+    GHOSTTY_KEY_INTL_YEN, GHOSTTY_KEY_A, GHOSTTY_KEY_B, GHOSTTY_KEY_C, GHOSTTY_KEY_D, GHOSTTY_KEY_E,
+    GHOSTTY_KEY_F, GHOSTTY_KEY_G, GHOSTTY_KEY_H, GHOSTTY_KEY_I, GHOSTTY_KEY_J, GHOSTTY_KEY_K,
+    GHOSTTY_KEY_L, GHOSTTY_KEY_M, GHOSTTY_KEY_N, GHOSTTY_KEY_O, GHOSTTY_KEY_P, GHOSTTY_KEY_Q,
+    GHOSTTY_KEY_R, GHOSTTY_KEY_S, GHOSTTY_KEY_T, GHOSTTY_KEY_U, GHOSTTY_KEY_V, GHOSTTY_KEY_W,
+    GHOSTTY_KEY_X, GHOSTTY_KEY_Y, GHOSTTY_KEY_Z, GHOSTTY_KEY_MINUS, GHOSTTY_KEY_PERIOD, GHOSTTY_KEY_QUOTE,
+    GHOSTTY_KEY_SEMICOLON, GHOSTTY_KEY_SLASH, GHOSTTY_KEY_ALT_LEFT, GHOSTTY_KEY_ALT_RIGHT, GHOSTTY_KEY_BACKSPACE, GHOSTTY_KEY_CAPS_LOCK,
+    GHOSTTY_KEY_CONTEXT_MENU, GHOSTTY_KEY_CONTROL_LEFT, GHOSTTY_KEY_CONTROL_RIGHT, GHOSTTY_KEY_ENTER, GHOSTTY_KEY_META_LEFT, GHOSTTY_KEY_META_RIGHT,
+    GHOSTTY_KEY_SHIFT_LEFT, GHOSTTY_KEY_SHIFT_RIGHT, GHOSTTY_KEY_SPACE, GHOSTTY_KEY_TAB, GHOSTTY_KEY_CONVERT, GHOSTTY_KEY_KANA_MODE,
+    GHOSTTY_KEY_NON_CONVERT, GHOSTTY_KEY_DELETE, GHOSTTY_KEY_END, GHOSTTY_KEY_HELP, GHOSTTY_KEY_HOME, GHOSTTY_KEY_INSERT,
+    GHOSTTY_KEY_PAGE_DOWN, GHOSTTY_KEY_PAGE_UP, GHOSTTY_KEY_ARROW_DOWN, GHOSTTY_KEY_ARROW_LEFT, GHOSTTY_KEY_ARROW_RIGHT, GHOSTTY_KEY_ARROW_UP,
+    GHOSTTY_KEY_NUM_LOCK, GHOSTTY_KEY_NUMPAD_0, GHOSTTY_KEY_NUMPAD_1, GHOSTTY_KEY_NUMPAD_2, GHOSTTY_KEY_NUMPAD_3, GHOSTTY_KEY_NUMPAD_4,
+    GHOSTTY_KEY_NUMPAD_5, GHOSTTY_KEY_NUMPAD_6, GHOSTTY_KEY_NUMPAD_7, GHOSTTY_KEY_NUMPAD_8, GHOSTTY_KEY_NUMPAD_9, GHOSTTY_KEY_NUMPAD_ADD,
+    GHOSTTY_KEY_NUMPAD_COMMA, GHOSTTY_KEY_NUMPAD_DECIMAL, GHOSTTY_KEY_NUMPAD_DIVIDE, GHOSTTY_KEY_NUMPAD_ENTER, GHOSTTY_KEY_NUMPAD_EQUAL, GHOSTTY_KEY_NUMPAD_MULTIPLY,
+    GHOSTTY_KEY_NUMPAD_PAREN_LEFT, GHOSTTY_KEY_NUMPAD_PAREN_RIGHT, GHOSTTY_KEY_NUMPAD_SUBTRACT, GHOSTTY_KEY_ESCAPE, GHOSTTY_KEY_F1, GHOSTTY_KEY_F2,
+    GHOSTTY_KEY_F3, GHOSTTY_KEY_F4, GHOSTTY_KEY_F5, GHOSTTY_KEY_F6, GHOSTTY_KEY_F7, GHOSTTY_KEY_F8,
+    GHOSTTY_KEY_F9, GHOSTTY_KEY_F10, GHOSTTY_KEY_F11, GHOSTTY_KEY_F12, GHOSTTY_KEY_FN, GHOSTTY_KEY_PRINT_SCREEN,
+    GHOSTTY_KEY_SCROLL_LOCK, GHOSTTY_KEY_PAUSE, GHOSTTY_KEY_EJECT, GHOSTTY_KEY_MEDIA_PLAY_PAUSE, GHOSTTY_KEY_MEDIA_STOP, GHOSTTY_KEY_MEDIA_TRACK_NEXT,
+    GHOSTTY_KEY_MEDIA_TRACK_PREVIOUS, GHOSTTY_KEY_AUDIO_VOLUME_DOWN, GHOSTTY_KEY_AUDIO_VOLUME_MUTE, GHOSTTY_KEY_AUDIO_VOLUME_UP, GHOSTTY_KEY_POWER, GHOSTTY_KEY_SLEEP,
+    GHOSTTY_KEY_WAKE_UP, GHOSTTY_KEY_COPY, GHOSTTY_KEY_CUT, GHOSTTY_KEY_PASTE,
+};
+
+GhosttyKey vt_ghostty_key(uint8_t id) {
+    return id < sizeof(ghostty_keys) ? (GhosttyKey)ghostty_keys[id]
+                                     : GHOSTTY_KEY_UNIDENTIFIED;
+}
+
+static bool valid_text(const uint8_t *text, size_t len) {
+    if (!text && len) return false;
+    if (len > VT_KEY_TEXT_LIMIT) return false;
+    size_t i = 0;
+    while (i < len) {
+        uint8_t b = text[i++];
+        uint32_t cp;
+        if (b < 0x80) {
+            cp = b;
+        } else if ((b & 0xE0) == 0xC0) {
+            if (i >= len || (text[i] & 0xC0) != 0x80) return false;
+            cp = ((uint32_t)(b & 0x1F) << 6) | (text[i++] & 0x3F);
+            if (cp < 0x80) return false;
+        } else if ((b & 0xF0) == 0xE0) {
+            if (i + 1 >= len || (text[i] & 0xC0) != 0x80 ||
+                (text[i + 1] & 0xC0) != 0x80) return false;
+            cp = ((uint32_t)(b & 0x0F) << 12) |
+                 ((uint32_t)(text[i] & 0x3F) << 6) | (text[i + 1] & 0x3F);
+            i += 2;
+            if (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+        } else if ((b & 0xF8) == 0xF0) {
+            if (i + 2 >= len || (text[i] & 0xC0) != 0x80 ||
+                (text[i + 1] & 0xC0) != 0x80 ||
+                (text[i + 2] & 0xC0) != 0x80) return false;
+            cp = ((uint32_t)(b & 0x07) << 18) |
+                 ((uint32_t)(text[i] & 0x3F) << 12) |
+                 ((uint32_t)(text[i + 1] & 0x3F) << 6) | (text[i + 2] & 0x3F);
+            i += 3;
+            if (cp < 0x10000 || cp > 0x10FFFF) return false;
+        } else {
+            return false;
+        }
+        if (cp <= 0x1F || (cp >= 0x7F && cp <= 0x9F)) return false;
+    }
+    return true;
+}
+
+static bool valid_codepoint(uint32_t cp) {
+    return cp == 0 || (cp <= 0x10FFFF && (cp < 0xD800 || cp > 0xDFFF));
+}
+
 // XTWINOPS and enabling mode 2048 query the embedder, not the last resize.
 static bool report_size(GhosttyTerminal terminal, void *userdata, GhosttySizeReportSize *out) {
     (void)terminal;
@@ -145,11 +217,35 @@ GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height)
         free(vt);
         return NULL;
     }
+    GhosttyResult encoder = ghostty_key_encoder_new(&vt->allocator, &vt->key_encoder);
+    GhosttyResult event = encoder == GHOSTTY_SUCCESS
+        ? ghostty_key_event_new(&vt->allocator, &vt->key_event)
+        : GHOSTTY_UNSUPPORTED;
+    if (encoder != GHOSTTY_SUCCESS && encoder != GHOSTTY_UNSUPPORTED) {
+        ghostty_terminal_free(vt->terminal);
+        ghostty_render_state_image_iterator_free(vt->image_iterator);
+        ghostty_render_state_free(vt->render_state);
+        free(vt);
+        return NULL;
+    }
+    if (encoder == GHOSTTY_SUCCESS && event != GHOSTTY_SUCCESS) {
+        ghostty_key_encoder_free(vt->key_encoder);
+        vt->key_encoder = NULL;
+        if (event != GHOSTTY_UNSUPPORTED) {
+            ghostty_terminal_free(vt->terminal);
+            ghostty_render_state_image_iterator_free(vt->image_iterator);
+            ghostty_render_state_free(vt->render_state);
+            free(vt);
+            return NULL;
+        }
+    }
     return vt;
 }
 
 void vt_destroy(GhosttyVt *vt) {
     if (!vt) return;
+    ghostty_key_event_free(vt->key_event);
+    ghostty_key_encoder_free(vt->key_encoder);
     ghostty_terminal_free(vt->terminal);
     ghostty_render_state_image_iterator_free(vt->image_iterator);
     ghostty_render_state_free(vt->render_state);
@@ -355,4 +451,57 @@ int32_t *vt_snapshot(GhosttyVt *vt, size_t *word_count) {
     }
     *word_count = used;
     return frame;
+}
+
+bool vt_keyboard_supported(const GhosttyVt *vt) {
+    return vt && vt->key_encoder && vt->key_event;
+}
+
+int vt_encode_key(GhosttyVt *vt, const VtKeyInput *in, uint8_t **out, size_t *len) {
+    if (out) *out = NULL;
+    if (len) *len = 0;
+    if (!vt || !in || !out || !len) return -2;
+    if (!vt_keyboard_supported(vt)) return -1;
+    if (in->key >= sizeof(ghostty_keys) || in->action > VT_KEY_ACTION_REPEAT ||
+        (in->mods & ~((1u << 10) - 1)) || (in->consumed_mods & ~((1u << 10) - 1)) ||
+        !valid_codepoint(in->unshifted_codepoint) ||
+        !valid_text(in->utf8, in->utf8_len)) return -2;
+    if (ghostty_key_encoder_set_from_terminal(vt->key_encoder, vt->terminal) != GHOSTTY_SUCCESS)
+        return -2;
+
+    GhosttyKeyEvent event = vt->key_event;
+    GhosttyString utf8 = { .ptr = in->utf8, .len = in->utf8_len };
+    int result = -2;
+    if (ghostty_key_event_set_action(event, (GhosttyKeyAction)in->action) == GHOSTTY_SUCCESS &&
+        ghostty_key_event_set_key(event, vt_ghostty_key(in->key)) == GHOSTTY_SUCCESS &&
+        ghostty_key_event_set_mods(event, in->mods) == GHOSTTY_SUCCESS &&
+        ghostty_key_event_set_consumed_mods(event, in->consumed_mods) == GHOSTTY_SUCCESS &&
+        ghostty_key_event_set_composing(event, in->composing) == GHOSTTY_SUCCESS &&
+        ghostty_key_event_set_unshifted_codepoint(event, in->unshifted_codepoint) == GHOSTTY_SUCCESS &&
+        ghostty_key_event_set_utf8(event, utf8) == GHOSTTY_SUCCESS) {
+        size_t required = 0;
+        GhosttyResult status = ghostty_key_encoder_encode(
+            vt->key_encoder, event, NULL, 0, &required);
+        if (status == GHOSTTY_SUCCESS) {
+            if (required == 0) result = 0;
+        } else if (status == GHOSTTY_OUT_OF_SPACE && required > 0 &&
+                   required <= VT_KEY_OUTPUT_LIMIT) {
+            uint8_t *bytes = malloc(required);
+            if (bytes) {
+                size_t written = 0;
+                status = ghostty_key_encoder_encode(
+                    vt->key_encoder, event, bytes, required, &written);
+                if (status == GHOSTTY_SUCCESS && written == required) {
+                    *out = bytes;
+                    *len = written;
+                    result = 0;
+                } else {
+                    free(bytes);
+                }
+            }
+        }
+    }
+    // The event does not copy text; clear the pointer before returning.
+    ghostty_key_event_set_utf8(event, (GhosttyString){0});
+    return result;
 }

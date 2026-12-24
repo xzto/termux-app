@@ -12,6 +12,8 @@ typedef struct {
 
 struct GhosttyVt {
     GhosttyTerminal terminal;
+    GhosttyKeyEncoder key_encoder;
+    GhosttyKeyEvent key_event;
     GhosttyRenderState render_state;
     GhosttyRenderStateImageIterator image_iterator;
     GhosttySizeReportSize size;
@@ -21,5 +23,7 @@ struct GhosttyVt {
     size_t used;
     bool overflow;
 };
+
+GhosttyKey vt_ghostty_key(uint8_t id);
 
 #endif

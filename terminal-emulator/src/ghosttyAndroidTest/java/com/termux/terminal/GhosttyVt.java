@@ -95,6 +95,30 @@ final class GhosttyVt implements AutoCloseable {
         return replies;
     }
 
+    synchronized boolean keyboardSupported() {
+        return nativeKeyboardSupported(requireOpen());
+    }
+
+    /**
+     * Encode one event using the VT's current modes. Returns null when the
+     * encoder is unavailable or rejected the input, and an empty array when
+     * the event produces no output.
+     */
+    synchronized byte[] encodeKey(TerminalKeyEvent event) {
+        long vt = requireOpen();
+        if (event == null) throw new IllegalArgumentException("event == null");
+        if (!nativeKeyboardSupported(vt)) return null;
+        int action;
+        switch (event.action) {
+            case PRESS: action = 1; break;
+            case REPEAT: action = 2; break;
+            case RELEASE: action = 0; break;
+            default: throw new IllegalArgumentException("Unknown key action");
+        }
+        return nativeEncodeKey(vt, event.key.ordinal(), action, event.mods,
+            event.consumedMods, event.getUtf8(), event.unshiftedCodepoint, event.composing);
+    }
+
     @Override
     public synchronized void close() {
         if (handle != 0) {
@@ -110,5 +134,8 @@ final class GhosttyVt implements AutoCloseable {
     private static native byte[] nativeMetadata(long handle, int field);
     private static native int[] nativeSnapshot(long handle);
     private static native byte[] nativeDrain(long handle);
+    private static native boolean nativeKeyboardSupported(long handle);
+    private static native byte[] nativeEncodeKey(long handle, int key, int action, int mods,
+        int consumedMods, byte[] utf8, int unshiftedCodepoint, boolean composing);
     private static native void nativeDestroy(long handle);
 }
