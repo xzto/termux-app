@@ -17,12 +17,13 @@ import java.util.concurrent.TimeUnit;
  * master/wake descriptor closure; main and waiter threads only signal the wake pipe.
  */
 @SuppressLint("NewApi") // Experimental path only; constructor rejects API < 23.
-final class PtyTransport {
+final class PtyTransport implements OutboundBuffer.Target {
 
     interface Listener {
         void onInputAvailable();
         void onProcessReaped();
         void onProcessExited(int status);
+        default void onOutboundAvailable() { }
     }
 
     // shortcut: descendants holding the slave open are cut off at this deadline; upgrade if longer drain is required.
@@ -127,7 +128,7 @@ final class PtyTransport {
         }
     }
 
-    ByteQueue.OfferResult offer(byte[] bytes, int offset, int count) {
+    @Override public ByteQueue.OfferResult offer(byte[] bytes, int offset, int count) {
         synchronized (mLock) {
             if (mClosed || mCloseRequested || mExited || mWriteStopped) {
                 return ByteQueue.OfferResult.CLOSED;
@@ -286,6 +287,7 @@ final class PtyTransport {
                             writeLength = 0;
                             break;
                         }
+                        mListener.onOutboundAvailable();
                     }
                     int written;
                     try {

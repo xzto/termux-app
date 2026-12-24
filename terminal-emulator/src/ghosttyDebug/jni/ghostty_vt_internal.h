@@ -34,6 +34,11 @@ struct GhosttyVt {
     uint8_t replies[VT_REPLY_LIMIT];
     size_t used;
     bool overflow;
+    uint8_t *stream_replies;
+    size_t stream_head;
+    size_t stream_used;
+    bool stream_mode;
+    bool stream_fatal;
     uint32_t events;
     int32_t scroll_counter;
     VtEventProbe probe;

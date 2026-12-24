@@ -187,6 +187,23 @@ static bool report_size(GhosttyTerminal terminal, void *userdata, GhosttySizeRep
 static void capture(GhosttyTerminal terminal, void *userdata, const uint8_t *data, size_t len) {
     (void)terminal;
     GhosttyVt *vt = userdata;
+    if (vt->stream_mode) {
+        if (!vt->stream_replies || vt->stream_fatal) {
+            vt->stream_fatal = true;
+            return;
+        }
+        if (len > VT_STREAM_REPLY_LIMIT - vt->stream_used) {
+            vt->stream_fatal = true;
+            return;
+        }
+        if (!len) return;
+        size_t tail = (vt->stream_head + vt->stream_used) % VT_STREAM_REPLY_LIMIT;
+        size_t first = len < VT_STREAM_REPLY_LIMIT - tail ? len : VT_STREAM_REPLY_LIMIT - tail;
+        memcpy(vt->stream_replies + tail, data, first);
+        if (first < len) memcpy(vt->stream_replies, data + first, len - first);
+        vt->stream_used += len;
+        return;
+    }
     if (len > sizeof(vt->replies) - vt->used) vt->overflow = true;
     if (vt->overflow || !len) return;
     memcpy(vt->replies + vt->used, data, len);
@@ -328,6 +345,7 @@ static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
 }
 
 static bool finish_batch(GhosttyVt *vt) {
+    if (vt->stream_mode && vt->stream_fatal) return false;
     if (!vt->overflow) return true;
     vt->used = 0;
     vt->overflow = false;
@@ -494,6 +512,7 @@ void vt_destroy(GhosttyVt *vt) {
     ghostty_terminal_free(vt->terminal);
     ghostty_render_state_image_iterator_free(vt->image_iterator);
     ghostty_render_state_free(vt->render_state);
+    free(vt->stream_replies);
     free(vt);
 }
 
@@ -502,6 +521,82 @@ bool vt_feed(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
     if (len) ghostty_terminal_vt_write(vt->terminal, bytes, len);
     finish_events(vt);
     return finish_batch(vt);
+}
+
+static bool ensure_stream_mode(GhosttyVt *vt) {
+    if (vt->stream_mode) return true;
+    if (!vt->stream_replies) {
+        vt->stream_replies = malloc(VT_STREAM_REPLY_LIMIT);
+        if (!vt->stream_replies) {
+            vt->stream_fatal = true;
+            return false;
+        }
+    }
+    vt->stream_mode = true;
+    if (vt->used) {
+        if (vt->used > VT_STREAM_REPLY_LIMIT) {
+            vt->stream_fatal = true;
+            return false;
+        }
+        memcpy(vt->stream_replies, vt->replies, vt->used);
+        vt->stream_used = vt->used;
+    }
+    vt->used = 0;
+    vt->overflow = false;
+    return true;
+}
+
+size_t vt_stream_reply_count(const GhosttyVt *vt) {
+    return vt && vt->stream_mode ? vt->stream_used : 0;
+}
+
+size_t vt_stream_drain(GhosttyVt *vt, uint8_t *out, size_t max_len) {
+    if (!vt || !vt->stream_mode || (!out && max_len)) return 0;
+    size_t len = vt->stream_used < max_len ? vt->stream_used : max_len;
+    if (!len) return 0;
+    size_t tail = VT_STREAM_REPLY_LIMIT - vt->stream_head;
+    size_t first = len < tail ? len : tail;
+    memcpy(out, vt->stream_replies + vt->stream_head, first);
+    if (first < len) memcpy(out + first, vt->stream_replies, len - first);
+    vt->stream_head = (vt->stream_head + len) % VT_STREAM_REPLY_LIMIT;
+    vt->stream_used -= len;
+    return len;
+}
+
+VtFeedStatus vt_feed_chunked(GhosttyVt *vt, const uint8_t *bytes, size_t len,
+                             size_t *consumed) {
+    if (!vt || !consumed || (!bytes && len)) return VT_FEED_STATUS_FATAL;
+    *consumed = 0;
+    if (!len) return VT_FEED_STATUS_OK;
+    if (!ensure_stream_mode(vt) || vt->stream_fatal) return VT_FEED_STATUS_FATAL;
+
+    size_t written = 0;
+    while (written < len) {
+        if (VT_STREAM_REPLY_LIMIT - vt->stream_used < VT_STREAM_REPLY_RESERVE)
+            break;
+        size_t chunk = len - written;
+        if (chunk > VT_FEED_CHUNK_LIMIT) chunk = VT_FEED_CHUNK_LIMIT;
+        GhosttyTerminalWriteStop stop = GHOSTTY_INIT_SIZED(GhosttyTerminalWriteStop);
+        GhosttyResult result = ghostty_terminal_vt_write_until(
+            vt->terminal, bytes + written, chunk,
+            GHOSTTY_TERMINAL_BOUNDARY_APC_END | GHOSTTY_TERMINAL_BOUNDARY_OSC_END |
+                GHOSTTY_TERMINAL_BOUNDARY_DCS_END,
+            &stop);
+        if (result != GHOSTTY_SUCCESS && result != GHOSTTY_NO_VALUE) {
+            vt->stream_fatal = true;
+            break;
+        }
+        if (!stop.consumed || stop.consumed > chunk) {
+            vt->stream_fatal = true;
+            break;
+        }
+        written += stop.consumed;
+        if (vt->stream_fatal) break;
+    }
+    finish_events(vt);
+    *consumed = written;
+    if (vt->stream_fatal) return VT_FEED_STATUS_FATAL;
+    return written == len ? VT_FEED_STATUS_OK : VT_FEED_STATUS_PAUSED;
 }
 
 bool vt_resize(GhosttyVt *vt, int cols, int rows) {

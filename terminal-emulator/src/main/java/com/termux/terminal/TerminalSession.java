@@ -32,8 +32,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class TerminalSession extends TerminalOutput {
 
     private static final int MSG_NEW_INPUT = 1;
+    private static final int MSG_RESUME = 2;
     private static final int MSG_PROCESS_EXITED = 4;
     private static final byte[] EMPTY_KEY_TEXT = new byte[0];
+    private static final int NATIVE_FEED_CHUNK = 4096;
+    private static final int OUTBOUND_STAGE_LIMIT = 64 * 1024;
+    private static final int OUTBOUND_SCRATCH_LIMIT = 4096;
 
     /** Outbound slice sink; package-private so JVM tests can capture writes without a PTY. */
     interface OutboundSink {
@@ -63,6 +67,14 @@ public final class TerminalSession extends TerminalOutput {
     final ByteQueue mProcessToTerminalIOQueue = new ByteQueue(64 * 1024);
     /** Whether a {@link #MSG_NEW_INPUT} wakeup is already queued for the main thread. */
     private final AtomicBoolean mNewInputMessagePending = new AtomicBoolean();
+    /** Whether a {@link #MSG_RESUME} wakeup is already queued for the main thread. */
+    private final AtomicBoolean mResumeMessagePending = new AtomicBoolean();
+    /** Staging FIFO for native-session user input and parser replies. */
+    private final OutboundBuffer mOutboundBuffer =
+        new OutboundBuffer(OUTBOUND_STAGE_LIMIT, OUTBOUND_SCRATCH_LIMIT);
+    /** Remaining bytes of a partially consumed native feed chunk. */
+    private int mInboundOffset;
+    private int mInboundLength;
     /**
      * A queue written to from the main thread due to user interaction, and read by another thread which forwards by
      * writing to the {@link #mTerminalFileDescriptor}.
@@ -169,6 +181,8 @@ public final class TerminalSession extends TerminalOutput {
         mBackendClosed = false;
         mTransport = null;
         mOutboundSink = null;
+        mInboundOffset = 0;
+        mInboundLength = 0;
         synchronized (this) {
             mReaped = false;
             mProcessExitHandled = false;
@@ -271,6 +285,15 @@ public final class TerminalSession extends TerminalOutput {
                     public void onProcessExited(int status) {
                         mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_PROCESS_EXITED, status));
                     }
+
+                    @Override
+                    public void onOutboundAvailable() {
+                        if (mProcessExitHandled || mBackend == null || mBackendClosed) return;
+                        if (mResumeMessagePending.compareAndSet(false, true) &&
+                            !mMainThreadHandler.sendEmptyMessage(MSG_RESUME)) {
+                            mResumeMessagePending.set(false);
+                        }
+                    }
                 };
                 transportOwnsMaster = true;
                 mTransport = new PtyTransport(masterFd, mShellPid, mProcessToTerminalIOQueue, outbound, listener);
@@ -307,6 +330,8 @@ public final class TerminalSession extends TerminalOutput {
             if (mLegacyJava) {
                 mTerminalToProcessIOQueue.write(data, offset, count);
             } else {
+                // Parser replies were emitted before this user input; never let input overtake them.
+                drainReplies();
                 sendOutbound(data, offset, count);
             }
         }
@@ -458,14 +483,18 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     private void sendOutbound(byte[] data, int offset, int count) {
-        // shortcut: a full outbound queue drops the whole slice instead of blocking the UI thread; upgrade if bursts exceed 64 KiB.
+        if (count <= 0) return;
         OutboundSink sink = mOutboundSink;
-        ByteQueue.OfferResult result = (sink == null)
-            ? ByteQueue.OfferResult.CLOSED
-            : sink.offer(data, offset, count);
-        if (result != ByteQueue.OfferResult.ACCEPTED) {
-            Logger.logWarn(mClient, LOG_TAG, "Dropped outbound terminal data: " + result);
+        if (sink == null) {
+            Logger.logWarn(mClient, LOG_TAG, "Dropped outbound terminal data: transport closed");
+            return;
         }
+        if (!mOutboundBuffer.offer(data, offset, count)) {
+            Logger.logError(mClient, LOG_TAG,
+                "Outbound terminal staging buffer full: dropped " + count + " bytes");
+            return;
+        }
+        mOutboundBuffer.flush(sink::offer);
     }
 
     private void mutateBackend(Runnable operation) {
@@ -480,10 +509,10 @@ public final class TerminalSession extends TerminalOutput {
         }
     }
 
-    private void drainRepliesAndTitle() {
+    private int drainRepliesAndTitle() {
+        int drained;
         try {
-            byte[] replies = mBackend.drainReplies();
-            if (replies != null && replies.length > 0) sendOutbound(replies, 0, replies.length);
+            drained = drainReplies();
         } finally {
             String title = mBackend.getTitle();
             if (!Objects.equals(mLastTitle, title)) {
@@ -492,6 +521,45 @@ public final class TerminalSession extends TerminalOutput {
                 titleChanged(oldTitle, title);
             }
         }
+        return drained;
+    }
+
+    /** Moves pending replies toward the PTY; returns how many bytes left the backend. */
+    private int drainReplies() {
+        PtyTransport transport = mTransport;
+        if (mLegacyJava || transport == null) {
+            // No live transport: drain bounded replies explicitly so native memory
+            // stays bounded; replies are discarded only after the process exited.
+            int drained = 0;
+            if (!mLegacyJava) {
+                while (true) {
+                    byte[] replies = mBackend.drainReplies(OUTBOUND_STAGE_LIMIT);
+                    if (replies == null || replies.length == 0) break;
+                    drained += replies.length;
+                    Logger.logWarn(mClient, LOG_TAG,
+                        "Dropped " + replies.length + " terminal replies after transport closed");
+                }
+            } else {
+                byte[] replies = mBackend.drainReplies();
+                if (replies != null && replies.length > 0) {
+                    drained = replies.length;
+                    sendOutbound(replies, 0, replies.length);
+                }
+            }
+            return drained;
+        }
+        int drained = 0;
+        while (true) {
+            int room = mOutboundBuffer.remainingCapacity();
+            if (room <= 0) break;
+            byte[] replies = mBackend.drainReplies(room);
+            if (replies == null || replies.length == 0) break;
+            if (!mOutboundBuffer.offer(replies, 0, replies.length))
+                throw new IllegalStateException("Terminal reply staging buffer overflow");
+            drained += replies.length;
+            mOutboundBuffer.flush(transport);
+        }
+        return drained;
     }
 
     private void closeBackendOnce() {
@@ -590,16 +658,48 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     private void drainInboundOnce() {
-        int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
-        if (bytesRead <= 0) return;
-        if (!mLegacyJava && mTransport != null) mTransport.onInboundConsumed();
-        final int length = bytesRead;
         if (mLegacyJava) {
+            int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
+            if (bytesRead <= 0) return;
+            final int length = bytesRead;
             mBackend.feed(mReceiveBuffer, length);
-        } else {
-            mutateBackend(() -> mBackend.feed(mReceiveBuffer, length));
+            notifyScreenUpdate();
+            return;
         }
-        notifyScreenUpdate();
+        drainNativeInbound();
+    }
+
+    private void drainNativeInbound() {
+        PtyTransport transport = mTransport;
+        if (transport == null) return;
+        boolean fedAny = false;
+        boolean refilled = false;
+        while (true) {
+            if (!mOutboundBuffer.flush(transport)) break;
+            // Replies from earlier input must move ahead of older staged bytes and new input.
+            int drained = drainReplies();
+            if (mInboundLength == 0) {
+                if (refilled) break;
+                int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
+                if (bytesRead <= 0) break;
+                transport.onInboundConsumed();
+                mInboundOffset = 0;
+                mInboundLength = bytesRead;
+                refilled = true;
+            }
+            int length = Math.min(mInboundLength, NATIVE_FEED_CHUNK);
+            int consumed = mBackend.feedChunk(mReceiveBuffer, mInboundOffset, length);
+            if (consumed > 0) {
+                mInboundOffset += consumed;
+                mInboundLength -= consumed;
+                fedAny = true;
+            }
+            int released = drainRepliesAndTitle();
+            if (consumed == length) continue;
+            // Feed paused on the reply reserve; retry only if draining made room.
+            if (consumed == 0 && released == 0 && drained == 0) break;
+        }
+        if (fedAny) notifyScreenUpdate();
     }
 
     private void handleLegacyExit(int exitCode) {
@@ -618,17 +718,42 @@ public final class TerminalSession extends TerminalOutput {
 
     private void handleExperimentalExit(int exitCode) {
         try {
-            while (true) {
-                int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
-                if (bytesRead <= 0) break;
-                if (mTransport != null) mTransport.onInboundConsumed();
-                final int length = bytesRead;
-                mutateBackend(() -> mBackend.feed(mReceiveBuffer, length));
-                notifyScreenUpdate();
-            }
+            drainNativeInboundOnExit();
         } finally {
             finishExperimentalExit(exitCode);
         }
+    }
+
+    private void drainNativeInboundOnExit() {
+        boolean fedAny = false;
+        while (true) {
+            if (mInboundLength == 0) {
+                int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
+                if (bytesRead <= 0) break;
+                if (mTransport != null) mTransport.onInboundConsumed();
+                mInboundOffset = 0;
+                mInboundLength = bytesRead;
+            }
+            int length = Math.min(mInboundLength, NATIVE_FEED_CHUNK);
+            int consumed = mBackend.feedChunk(mReceiveBuffer, mInboundOffset, length);
+            if (consumed > 0) {
+                mInboundOffset += consumed;
+                mInboundLength -= consumed;
+                fedAny = true;
+            }
+            boolean dropped = false;
+            while (true) {
+                byte[] replies = mBackend.drainReplies(OUTBOUND_STAGE_LIMIT);
+                if (replies == null || replies.length == 0) break;
+                dropped = true;
+                Logger.logWarn(mClient, LOG_TAG,
+                    "Dropped " + replies.length + " terminal replies after process exit");
+            }
+            // Retry a paused feed once draining made room for the rest of the batch.
+            if (consumed == 0 && dropped) continue;
+            if (consumed == 0) break;
+        }
+        if (fedAny) notifyScreenUpdate();
     }
 
     private void finishExperimentalExit(int exitCode) {
@@ -646,6 +771,7 @@ public final class TerminalSession extends TerminalOutput {
             try {
                 closeBackendOnce();
             } finally {
+                mOutboundBuffer.close();
                 mTerminalToProcessIOQueue.close();
                 mProcessToTerminalIOQueue.close();
                 mClient.onSessionFinished(TerminalSession.this);
@@ -664,6 +790,11 @@ public final class TerminalSession extends TerminalOutput {
                 mNewInputMessagePending.set(false);
                 if (mProcessExitHandled || mBackend == null || mBackendClosed) return;
                 drainInboundOnce();
+            } else if (msg.what == MSG_RESUME) {
+                mResumeMessagePending.set(false);
+                if (mProcessExitHandled || mBackend == null || mBackendClosed) return;
+                if (mLegacyJava) return;
+                drainNativeInbound();
             } else if (msg.what == MSG_PROCESS_EXITED) {
                 if (mProcessExitHandled || mBackend == null || mBackendClosed) return;
                 mProcessExitHandled = true;

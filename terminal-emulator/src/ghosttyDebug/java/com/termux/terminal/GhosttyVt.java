@@ -75,8 +75,14 @@ final class GhosttyVt implements AutoCloseable {
 
     private static final int GRAPHICS_FRAME_HEADER = 4;
     private static final int GRAPHICS_PLACEMENT_FIELDS = 19;
+    private static final int DRAIN_MAX = 65536;
+
+    static final int FEED_STATUS_OK = 0;
+    static final int FEED_STATUS_PAUSED = 1;
+    static final int FEED_STATUS_FATAL = 2;
 
     private long handle;
+    private boolean streamMode;
 
     GhosttyVt(int cols, int rows) {
         this(cols, rows, 8, 16);
@@ -112,6 +118,23 @@ final class GhosttyVt implements AutoCloseable {
         if (length > 65536) throw new IllegalArgumentException("Feed exceeds 64 KiB");
         if (length > 0 && !nativeFeed(vt, bytes, offset, length))
             throw new IllegalStateException("VT reply buffer overflow after input consumption");
+    }
+
+    /**
+     * Feed up to length bytes, pausing before input whose replies do not fit.
+     * Returns {consumed, status}; consumed bytes must never be replayed.
+     */
+    synchronized int[] feedChunked(byte[] bytes, int offset, int length) {
+        long vt = requireOpen();
+        if (offset < 0 || length < 0 || offset > bytes.length - length)
+            throw new IndexOutOfBoundsException();
+        if (length > 65536) throw new IllegalArgumentException("Feed exceeds 64 KiB");
+        if (length == 0) return new int[]{0, FEED_STATUS_OK};
+        int[] result = nativeFeedChunked(vt, bytes, offset, length);
+        if (result == null || result.length != 2)
+            throw new IllegalStateException("VT chunked feed failed");
+        streamMode = true;
+        return result;
     }
 
     synchronized void resize(int cols, int rows) {
@@ -317,7 +340,20 @@ final class GhosttyVt implements AutoCloseable {
     }
 
     synchronized byte[] drainReplies() {
-        byte[] replies = nativeDrain(requireOpen());
+        return drainReplies(DRAIN_MAX);
+    }
+
+    /**
+     * Drain at most maxBytes pending replies in order. Legacy feeds drain the
+     * complete bounded 4 KiB batch; chunked feeds leave the remainder queued.
+     */
+    synchronized byte[] drainReplies(int maxBytes) {
+        long vt = requireOpen();
+        if (maxBytes < 0) throw new IllegalArgumentException("maxBytes < 0");
+        if (maxBytes == 0) return new byte[0];
+        byte[] replies = streamMode
+            ? nativeDrainStream(vt, maxBytes)
+            : nativeDrain(vt);
         if (replies == null) throw new IllegalStateException("VT reply allocation failed");
         return replies;
     }
@@ -438,6 +474,7 @@ final class GhosttyVt implements AutoCloseable {
 
     private static native long nativeCreate(int cols, int rows, int cellWidth, int cellHeight);
     private static native boolean nativeFeed(long handle, byte[] bytes, int offset, int length);
+    private static native int[] nativeFeedChunked(long handle, byte[] bytes, int offset, int length);
     private static native boolean nativeResize(long handle, int cols, int rows, int cellWidth, int cellHeight);
     private static native boolean nativeReset(long handle);
     private static native long nativeGraphicsPrepare(long handle, long nowMs);
@@ -453,6 +490,7 @@ final class GhosttyVt implements AutoCloseable {
     private static native byte[] nativeHyperlink(long handle, int x, int y);
     private static native int[] nativeSnapshot(long handle);
     private static native byte[] nativeDrain(long handle);
+    private static native byte[] nativeDrainStream(long handle, int maxLength);
     private static native int[] nativeState(long handle);
     private static native int[] nativeCopyRow(long handle, int externalRow);
     private static native int[] nativeCopyPalette(long handle);

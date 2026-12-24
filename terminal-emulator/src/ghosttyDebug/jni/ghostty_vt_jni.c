@@ -41,6 +41,30 @@ Java_com_termux_terminal_GhosttyVt_nativeFeed(JNIEnv *env, jclass cls, jlong han
     return ok;
 }
 
+JNIEXPORT jintArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeFeedChunked(JNIEnv *env, jclass cls, jlong handle,
+                                                   jbyteArray bytes, jint offset, jint length) {
+    (void)cls;
+    if (!bytes || length < 0 || offset < 0) return NULL;
+    uint8_t *copy = length ? malloc((size_t)length) : NULL;
+    if (length && !copy) {
+        jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (error) (*env)->ThrowNew(env, error, "VT input allocation failed");
+        return NULL;
+    }
+    if (length) (*env)->GetByteArrayRegion(env, bytes, offset, length, (jbyte *)copy);
+    if ((*env)->ExceptionCheck(env)) {
+        free(copy);
+        return NULL;
+    }
+    size_t consumed = 0;
+    VtFeedStatus status = vt_feed_chunked(owner(handle), copy, (size_t)length, &consumed);
+    free(copy);
+    if (consumed > INT_MAX) return NULL;
+    jint words[2] = { (jint)consumed, (jint)status };
+    return copy_int_array(env, words, 2);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeResize(JNIEnv *env, jclass cls, jlong handle,
                                               jint cols, jint rows, jint cell_width, jint cell_height) {
@@ -126,6 +150,27 @@ Java_com_termux_terminal_GhosttyVt_nativeDrain(JNIEnv *env, jclass cls, jlong ha
     if (!result) return NULL;
     vt_drain(owner(handle), replies);
     if (count) (*env)->SetByteArrayRegion(env, result, 0, count, (jbyte *)replies);
+    return result;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeDrainStream(JNIEnv *env, jclass cls, jlong handle,
+                                                   jint max_length) {
+    (void)cls;
+    if (max_length < 0) return NULL;
+    size_t pending = vt_stream_reply_count(owner(handle));
+    size_t count = pending < (size_t)max_length ? pending : (size_t)max_length;
+    if (count > INT_MAX) return NULL;
+    uint8_t *copy = count ? malloc(count) : NULL;
+    if (count && !copy) {
+        jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (error) (*env)->ThrowNew(env, error, "VT reply allocation failed");
+        return NULL;
+    }
+    size_t drained = copy ? vt_stream_drain(owner(handle), copy, count) : 0;
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)drained);
+    if (result && drained) (*env)->SetByteArrayRegion(env, result, 0, (jsize)drained, (jbyte *)copy);
+    free(copy);
     return result;
 }
 

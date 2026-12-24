@@ -100,6 +100,33 @@ final class GhosttySessionBackend implements SessionBackend {
         mutate(() -> vt.feed(bytes, 0, length));
     }
 
+    @Override public int feedChunk(byte[] bytes, int offset, int length) {
+        if (completed || closed) throw new IllegalStateException("Session backend is closed");
+        int[] result;
+        try {
+            result = vt.feedChunked(bytes, offset, length);
+        } catch (RuntimeException | Error failure) {
+            try {
+                refresh();
+            } catch (RuntimeException | Error snapshotFailure) {
+                failure.addSuppressed(snapshotFailure);
+            }
+            throw failure;
+        }
+        if (result[1] == GhosttyVt.FEED_STATUS_FATAL) {
+            IllegalStateException failure =
+                new IllegalStateException("VT reply overflow after input consumption");
+            try {
+                refresh();
+            } catch (RuntimeException | Error snapshotFailure) {
+                failure.addSuppressed(snapshotFailure);
+            }
+            throw failure;
+        }
+        if (result[0] > 0) refresh();
+        return result[0];
+    }
+
     @Override public void resize(int columns, int rows, int cellWidth, int cellHeight) {
         if (completed || closed) return;
         mutate(() -> vt.resize(columns, rows, cellWidth, cellHeight));
@@ -145,7 +172,14 @@ final class GhosttySessionBackend implements SessionBackend {
         return vt.fetchImage(protocol, imageId, generation, maxBytes);
     }
 
-    @Override public byte[] drainReplies() { return closed ? new byte[0] : vt.drainReplies(); }
+    @Override public synchronized byte[] drainReplies() { return drainReplies(65536); }
+
+    @Override public synchronized byte[] drainReplies(int maxBytes) {
+        if (closed) return new byte[0];
+        if (maxBytes < 0) throw new IllegalArgumentException("maxBytes < 0");
+        if (maxBytes == 0) return new byte[0];
+        return vt.drainReplies(maxBytes);
+    }
 
     @Override public void complete(int exitStatus) {
         if (completed || closed) return;

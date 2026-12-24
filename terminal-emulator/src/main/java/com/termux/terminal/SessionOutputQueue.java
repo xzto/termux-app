@@ -1,7 +1,7 @@
 package com.termux.terminal;
 
 /** Bounded FIFO for all outbound bytes of a native session, consumed by its PTY writer. */
-final class SessionOutputQueue {
+final class SessionOutputQueue implements OutboundBuffer.Target {
     private final ByteQueue mQueue;
 
     SessionOutputQueue(int capacity) {
@@ -13,7 +13,7 @@ final class SessionOutputQueue {
      * Copies the entire slice in FIFO order or returns FULL or CLOSED without appending bytes.
      * Never waits for space. A slice larger than capacity always returns FULL while open.
      */
-    ByteQueue.OfferResult offer(byte[] bytes, int offset, int count) {
+    @Override public ByteQueue.OfferResult offer(byte[] bytes, int offset, int count) {
         return mQueue.offer(bytes, offset, count);
     }
 

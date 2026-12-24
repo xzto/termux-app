@@ -6,6 +6,12 @@
 #include <stdint.h>
 
 #define VT_REPLY_LIMIT 4096
+
+// Chunked feed keeps each parser call bounded and reserves reply space before
+// consuming input that can generate replies.
+#define VT_FEED_CHUNK_LIMIT 4096u
+#define VT_STREAM_REPLY_LIMIT (256u * 1024u)
+#define VT_STREAM_REPLY_RESERVE (32u * 1024u)
 #define VT_KEY_TEXT_LIMIT 256
 #define VT_KEY_OUTPUT_LIMIT 128
 
@@ -147,6 +153,21 @@ uint8_t *vt_copy_hyperlink(GhosttyVt *vt, int x, int y, size_t *length);
 bool vt_feed(GhosttyVt *vt, const uint8_t *bytes, size_t len);
 size_t vt_reply_count(const GhosttyVt *vt);
 size_t vt_drain(GhosttyVt *vt, uint8_t out[VT_REPLY_LIMIT]);
+
+typedef enum {
+    VT_FEED_STATUS_OK = 0,
+    VT_FEED_STATUS_PAUSED = 1,
+    VT_FEED_STATUS_FATAL = 2,
+} VtFeedStatus;
+
+// Feed at most len bytes, stopping at a control-string boundary or before the
+// reply queue drops below its reserve. *consumed bytes were consumed in order
+// and must not be replayed; retry from *consumed after draining replies.
+// FATAL is after consumption: discard the session, never retry.
+VtFeedStatus vt_feed_chunked(GhosttyVt *vt, const uint8_t *bytes, size_t len,
+                             size_t *consumed);
+size_t vt_stream_reply_count(const GhosttyVt *vt);
+size_t vt_stream_drain(GhosttyVt *vt, uint8_t *out, size_t max_len);
 
 // Caller frees the frame. Header: cols, rows, cursor x, y, visible.
 // Row-major cells: absolute UTF-32 word offset, length, width, flags, fg, bg.

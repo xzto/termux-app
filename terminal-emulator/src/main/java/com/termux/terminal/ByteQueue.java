@@ -57,6 +57,11 @@ final class ByteQueue {
         return offer(bytes, 0, bytes.length) == OfferResult.ACCEPTED;
     }
 
+    /** Free bytes available for a non-blocking offer while open. */
+    synchronized int remainingCapacity() {
+        return mOpen ? mBuffer.length - mStoredBytes : 0;
+    }
+
     /** Copy an entire slice without waiting for space, or leave the queue unchanged. */
     synchronized OfferResult offer(byte[] bytes, int offset, int count) {
         if (offset < 0 || count < 0 || offset > bytes.length - count) {

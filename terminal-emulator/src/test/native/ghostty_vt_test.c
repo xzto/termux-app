@@ -122,6 +122,112 @@ static void test_replies_and_instances(void) {
     vt_destroy(NULL);
 }
 
+static void feed_chunked_expect(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
+    size_t consumed = 0;
+    VtFeedStatus status = vt_feed_chunked(vt, bytes, len, &consumed);
+    assert(status == VT_FEED_STATUS_OK);
+    assert(consumed == len);
+}
+
+static void test_chunked_feed_split_and_abort(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt != NULL);
+    const char title[] = "\033]2;SPLIT\033\\Z";
+    for (size_t i = 0; i < sizeof(title) - 1; i++) {
+        size_t consumed = 0;
+        VtFeedStatus status = vt_feed_chunked(vt, (const uint8_t *)&title[i], 1, &consumed);
+        assert(status == VT_FEED_STATUS_OK && consumed == 1);
+    }
+    size_t length = 0;
+    uint8_t *value = vt_copy_metadata(vt, VT_METADATA_TITLE, &length);
+    assert(value && length == 5 && memcmp(value, "SPLIT", 5) == 0);
+    free(value);
+
+    // A DCS split at its ESC/ST terminator must consume every byte.
+    const char dcs[] = "\033P1$r0m\033\\D";
+    for (size_t i = 0; i < sizeof(dcs) - 1; i++) {
+        size_t consumed = 0;
+        VtFeedStatus status = vt_feed_chunked(vt, (const uint8_t *)&dcs[i], 1, &consumed);
+        assert(status == VT_FEED_STATUS_OK && consumed == 1);
+    }
+
+    // CAN aborts an in-progress OSC without applying the title and keeps
+    // consuming following input.
+    const char aborted[] = "\033]2;ABORT\030Q";
+    feed_chunked_expect(vt, (const uint8_t *)aborted, sizeof(aborted) - 1);
+    value = vt_copy_metadata(vt, VT_METADATA_TITLE, &length);
+    assert(value && length == 5 && memcmp(value, "SPLIT", 5) == 0);
+    free(value);
+    size_t count;
+    int32_t *frame = snapshot(vt, &count);
+    const int32_t q[] = {'Q'};
+    text(frame, count, 2, 0, q, 1);
+    free(frame);
+
+    // Input larger than the per-call chunk limit consumes cleanly in order.
+    uint8_t big[10000];
+    memset(big, 'A', sizeof(big));
+    size_t used = 0;
+    VtFeedStatus broad = vt_feed_chunked(vt, big, sizeof(big), &used);
+    assert(broad == VT_FEED_STATUS_OK && used == sizeof(big));
+    vt_destroy(vt);
+}
+
+static void test_chunked_feed_backpressure_and_reset(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt != NULL);
+    const char query[] = "\033[6n";
+    feed_chunked_expect(vt, (const uint8_t *)query, 4);
+    assert(vt_stream_reply_count(vt) == 6);
+    uint8_t part[3];
+    assert(vt_stream_drain(vt, part, sizeof(part)) == 3);
+    assert(vt_stream_reply_count(vt) == 3);
+    assert(vt_stream_drain(vt, part, sizeof(part)) == 3);
+    assert(vt_stream_reply_count(vt) == 0);
+
+    // Reset retains already queued stream replies.
+    feed_chunked_expect(vt, (const uint8_t *)query, 4);
+    assert(vt_stream_reply_count(vt) == 6);
+    assert(vt_reset(vt));
+    uint8_t out[4096];
+    assert(vt_stream_drain(vt, out, sizeof(out)) == 6);
+    assert(memcmp(out, "\033[1;1R", 6) == 0);
+
+    const size_t queries = 60000;
+    const size_t total = queries * 4;
+    const size_t expected = queries * 6;
+    uint8_t *input = malloc(total);
+    uint8_t *replies = malloc(expected);
+    assert(input && replies);
+    for (size_t i = 0; i < queries; i++) memcpy(input + i * 4, query, 4);
+    size_t offset = 0, drained = 0;
+    int pauses = 0;
+    while (offset < total) {
+        size_t consumed = 0;
+        VtFeedStatus status = vt_feed_chunked(vt, input + offset, total - offset, &consumed);
+        assert(status != VT_FEED_STATUS_FATAL);
+        assert(consumed > 0);
+        offset += consumed;
+        if (status == VT_FEED_STATUS_PAUSED) {
+            pauses++;
+            size_t n;
+            while ((n = vt_stream_drain(vt, replies + drained, expected - drained)) > 0)
+                drained += n;
+            assert(vt_stream_reply_count(vt) == 0);
+        }
+    }
+    size_t n;
+    while ((n = vt_stream_drain(vt, replies + drained, expected - drained)) > 0)
+        drained += n;
+    assert(pauses > 0);
+    assert(drained == expected);
+    for (size_t i = 0; i < queries; i++)
+        assert(memcmp(replies + i * 6, "\033[1;1R", 6) == 0);
+    free(input);
+    free(replies);
+    vt_destroy(vt);
+}
+
 static void test_alternate_screen(void) {
     GhosttyVt *vt = vt_create(10, 4);
     assert(vt != NULL);
@@ -1914,6 +2020,8 @@ int main(void) {
     test_title_byte_limit();
     test_content_and_snapshot();
     test_replies_and_instances();
+    test_chunked_feed_split_and_abort();
+    test_chunked_feed_backpressure_and_reset();
     test_alternate_screen();
     test_utf8_split_decoding();
     test_metadata_tracking();

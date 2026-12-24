@@ -13,6 +13,34 @@ interface SessionBackend extends AutoCloseable {
     void feed(byte[] bytes, int length);
 
     /**
+     * Consume up to length bytes from offset, returning how many were consumed.
+     * A backend may return less than length when its bounded reply buffer is full;
+     * leave the remainder queued and retry after draining replies. Never replay
+     * consumed bytes. Default consumes all through the legacy feed path.
+     */
+    default int feedChunk(byte[] bytes, int offset, int length) {
+        if (length == 0) return 0;
+        if (offset == 0) {
+            feed(bytes, length);
+            return length;
+        }
+        byte[] slice = new byte[length];
+        System.arraycopy(bytes, offset, slice, 0, length);
+        feed(slice, length);
+        return length;
+    }
+
+    /**
+     * Transfer at most maxBytes pending replies in order. Returns an empty array
+     * when none are pending or the backend is closed. maxBytes must be >= 0.
+     */
+    default byte[] drainReplies(int maxBytes) {
+        if (maxBytes < 0) throw new IllegalArgumentException("maxBytes < 0");
+        if (maxBytes == 0) return new byte[0];
+        return drainReplies();
+    }
+
+    /**
      * Accept pixel-only changes as well as grid changes. After complete or close,
      * reflow the live Java emulator or leave the retained native frame unchanged.
      */
@@ -59,6 +87,8 @@ interface SessionBackend extends AutoCloseable {
      * Java replies already go directly to TerminalOutput, so its drain is always empty.
      * Native replies use only this path. Return an empty array if empty or closed.
      * A native overflow is a fatal operation failure after consumption, never a retry.
+     * Implementations with more pending replies than the legacy 4 KiB cap may keep
+     * the rest queued for drainReplies(int).
      */
     byte[] drainReplies();
 
