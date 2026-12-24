@@ -660,12 +660,34 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return newTermuxSession;
     }
 
-    /** Remove a TermuxSession. */
+    /** Remove a TermuxSession, killing its process first if it is still running. */
     public synchronized int removeTermuxSession(TerminalSession sessionToRemove) {
         int index = getIndexOfSession(sessionToRemove);
+        if (index < 0) return index;
 
-        if (index >= 0)
-            mShellManager.mTermuxSessions.get(index).finish();
+        TermuxSession termuxSession = mShellManager.mTermuxSessions.get(index);
+
+        if (sessionToRemove.isRunning()) {
+            ExecutionCommand executionCommand = termuxSession.getExecutionCommand();
+            if (executionCommand == null || executionCommand.hasExecuted()) {
+                // killIfExecuting() no-ops once the execution command is terminal, so make sure
+                // the terminal process itself is still killed.
+                sessionToRemove.finishIfRunning();
+            } else {
+                termuxSession.killIfExecuting(this, true);
+            }
+        } else {
+            termuxSession.finish();
+        }
+
+        // killIfExecuting()/finish() remove the session via onTermuxSessionExited(), except when
+        // the execution command already reached a terminal state; remove it explicitly then.
+        sessionToRemove.clearProgress();
+        if (mShellManager.mTermuxSessions.remove(termuxSession)) {
+            if (mTermuxTerminalSessionActivityClient != null)
+                mTermuxTerminalSessionActivityClient.termuxSessionListNotifyUpdated();
+            updateNotification();
+        }
 
         return index;
     }

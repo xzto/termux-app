@@ -8,6 +8,7 @@ import android.content.Context;
 import android.media.AudioManager;
 import android.os.Environment;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -20,6 +21,7 @@ import android.widget.Toast;
 import com.termux.R;
 import com.termux.app.TermuxActivity;
 import com.termux.app.TermuxOpenReceiver;
+import com.termux.app.TermuxService;
 import com.termux.shared.file.FileUtils;
 import com.termux.shared.interact.MessageDialogUtils;
 import com.termux.shared.interact.ShareUtils;
@@ -51,9 +53,11 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import androidx.drawerlayout.widget.DrawerLayout;
 
@@ -74,14 +78,16 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     private boolean mTerminalCursorBlinkerStateAlreadySet;
 
     private List<KeyboardShortcut> mSessionShortcuts;
-    private int mConsumedSessionShortcutKeyCode = -1;
+    private final Set<Integer> mConsumedKeyCodes = new HashSet<>();
     private AlertDialog mHyperlinkActionsDialog;
 
+    private static final int DEFAULT_SESSION_LIST_PAGE_SIZE = 5;
     private static final String LOG_TAG = "TermuxTerminalViewClient";
 
     public TermuxTerminalViewClient(TermuxActivity activity, TermuxTerminalSessionActivityClient termuxTerminalSessionActivityClient) {
         this.mActivity = activity;
         this.mTermuxTerminalSessionActivityClient = termuxTerminalSessionActivityClient;
+        attachDrawerListener();
     }
 
     public TermuxActivity getActivity() {
@@ -139,6 +145,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         dismissHyperlinkActionsDialog();
         // Stop terminal cursor blinking if enabled
         setTerminalCursorBlinkerState(false);
+        clearConsumedKeyCodes();
+    }
+
+    public void onWindowFocusChanged(boolean hasFocus) {
+        if (!hasFocus) clearConsumedKeyCodes();
     }
 
     /**
@@ -343,27 +354,41 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     @SuppressLint("RtlHardcoded")
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent e, TerminalSession currentSession) {
+        // A fresh down event makes any stale swallowed down for this key obsolete.
+        mConsumedKeyCodes.remove(keyCode);
+
         if (keyCode == KeyEvent.KEYCODE_ESCAPE && closeDrawerOnEscape()) {
-            if (e.getAction() != KeyEvent.ACTION_UP) mConsumedSessionShortcutKeyCode = keyCode;
-            return true;
+            return consumeKeyDown(keyCode, e);
         }
 
         if (handleVirtualKeys(keyCode, e, true)) return true;
 
-        if (keyCode == KeyEvent.KEYCODE_ENTER && !currentSession.isRunning()) {
+        if (handleSessionManagerKey(keyCode, e)) return true;
+
+        if (keyCode == KeyEvent.KEYCODE_ENTER && currentSession != null && !currentSession.isRunning()) {
             mTermuxTerminalSessionActivityClient.removeFinishedSession(currentSession);
             return true;
         }
 
         if (e.getAction() != KeyEvent.ACTION_MULTIPLE) {
-            KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts,
-                getSessionShortcutCodePoint(keyCode, e),
-                e.isCtrlPressed() || readControlKey(),
-                e.isShiftPressed() || readShiftKey(),
-                e.isAltPressed() || readAltKey());
+            int codePoint = getSessionShortcutCodePoint(keyCode, e);
+            boolean ctrlDown = e.isCtrlPressed() || readControlKey();
+            boolean shiftDown = e.isShiftPressed() || readShiftKey();
+            boolean altDown = e.isAltPressed() || readAltKey();
+
+            KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts, codePoint,
+                ctrlDown, shiftDown, altDown);
             if (shortcut != null) {
-                if (e.getAction() != KeyEvent.ACTION_UP) mConsumedSessionShortcutKeyCode = keyCode;
+                consumeKeyDown(keyCode, e);
                 if (e.getRepeatCount() == 0) handleSessionShortcut(shortcut);
+                return true;
+            }
+
+            // Ctrl+Shift+W is reserved for a future pane-kill shortcut and is not consumed yet.
+            int sessionIndex = getBuiltinSessionShortcutIndex(keyCode, codePoint, ctrlDown, shiftDown, altDown);
+            if (sessionIndex >= 0) {
+                consumeKeyDown(keyCode, e);
+                if (e.getRepeatCount() == 0) switchToSession(sessionIndex);
                 return true;
             }
         }
@@ -372,6 +397,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             e.isCtrlPressed() && e.isAltPressed()) {
             // Get the unmodified code point:
             int unicodeChar = e.getUnicodeChar(0);
+            boolean shiftDown = e.isShiftPressed() || readShiftKey();
 
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || unicodeChar == 'n'/* next */) {
                 mTermuxTerminalSessionActivityClient.switchToSession(true);
@@ -399,6 +425,10 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 changeFontSize(true);
             } else if (unicodeChar == '-') {
                 changeFontSize(false);
+            } else if (shiftDown && (getSessionNumberForKeyCode(keyCode) > 0
+                    || (unicodeChar >= '1' && unicodeChar <= '8'))) {
+                // Alt+Ctrl+Shift+1..8 is a terminal chord, not a session switch.
+                return false;
             } else if (unicodeChar >= '1' && unicodeChar <= '9') {
                 int index = unicodeChar - '1';
                 mTermuxTerminalSessionActivityClient.switchToSession(index);
@@ -422,8 +452,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             return true;
         }
 
-        if (keyCode == mConsumedSessionShortcutKeyCode) {
-            mConsumedSessionShortcutKeyCode = -1;
+        if (mConsumedKeyCodes.remove(keyCode)) {
             return true;
         }
 
@@ -489,12 +518,19 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     @Override
     public boolean onCodePoint(final int codePoint, boolean ctrlDown, TerminalSession session) {
+        return onCodePoint(codePoint, ctrlDown, readAltKey(), session);
+    }
+
+    @Override
+    public boolean onCodePoint(final int codePoint, boolean ctrlDown, boolean altDown, TerminalSession session) {
         if (codePoint == 27 && closeDrawerOnEscape()) return true;
+
+        if (handleSessionManagerCodePoint(codePoint, ctrlDown, altDown)) return true;
 
         if (mVirtualFnKeyDown) {
             int resultingKeyCode = -1;
             int resultingCodePoint = -1;
-            boolean altDown = false;
+            boolean fnAltDown = false;
             int lowerCase = Character.toLowerCase(codePoint);
             switch (lowerCase) {
                 // Arrow keys.
@@ -566,7 +602,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 case 'f': // alf+f, jumping forward in readline.
                 case 'x': // alt+x, common in emacs.
                     resultingCodePoint = lowerCase;
-                    altDown = true;
+                    fnAltDown = true;
                     break;
 
                 // Volume control.
@@ -590,11 +626,13 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                     session.write(KeyHandler.getCode(resultingKeyCode, 0, viewport.isCursorKeysApplicationMode(), viewport.isKeypadApplicationMode()));
                 }
             } else if (resultingCodePoint != -1) {
-                session.writeCodePoint(altDown, resultingCodePoint);
+                session.writeCodePoint(fnAltDown, resultingCodePoint);
             }
             return true;
         } else if (ctrlDown) {
-            if (codePoint == 106 /* Ctrl+j or \n */ && !session.isRunning()) {
+            if (altDown || readAltKey()) return false;
+
+            if (codePoint == 106 /* Ctrl+j or \n */ && session != null && !session.isRunning()) {
                 mTermuxTerminalSessionActivityClient.removeFinishedSession(session);
                 return true;
             }
@@ -602,22 +640,265 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             // Hardware KeyEvents are matched in onKeyDown with full modifiers. This fallback keeps
             // virtual keyboard and extra-key code point input working; shifted code points only
             // match Ctrl+Shift+<key>.
-            boolean shiftDown = codePoint != Character.toLowerCase(codePoint);
-            KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts, codePoint, true, shiftDown, false);
+            boolean shiftDown = codePoint != Character.toLowerCase(codePoint) || readShiftKey();
+            KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts, codePoint, true, shiftDown, altDown);
             if (shortcut != null && handleSessionShortcut(shortcut)) return true;
+
+            int sessionNumber = getSessionNumberForCodePoint(codePoint);
+            if (sessionNumber >= 1 && sessionNumber <= 8 && (shiftDown || isShiftedDigitCodePoint(codePoint))) {
+                int digitCodePoint = '0' + sessionNumber;
+                KeyboardShortcut digitShortcut = KeyboardShortcut.find(mSessionShortcuts,
+                    digitCodePoint, true, true, altDown);
+                if (digitShortcut != null && handleSessionShortcut(digitShortcut)) return true;
+                switchToSession(sessionNumber - 1);
+                return true;
+            }
         }
 
         return false;
     }
 
     private static int getSessionShortcutCodePoint(int keyCode, KeyEvent event) {
+        int digitNumber = getSessionNumberForKeyCode(keyCode);
+        if (digitNumber >= 0) return '0' + digitNumber;
+        if (keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9)
+            return '0' + (keyCode - KeyEvent.KEYCODE_0);
+        if (keyCode >= KeyEvent.KEYCODE_NUMPAD_0 && keyCode <= KeyEvent.KEYCODE_NUMPAD_9)
+            return '0' + (keyCode - KeyEvent.KEYCODE_NUMPAD_0);
         int codePoint = event.getUnicodeChar(0);
         if (codePoint > 0) return codePoint;
         if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z)
             return 'a' + (keyCode - KeyEvent.KEYCODE_A);
-        if (keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9)
-            return '0' + (keyCode - KeyEvent.KEYCODE_0);
         return -1;
+    }
+
+    private static int getSessionNumberForKeyCode(int keyCode) {
+        if (keyCode >= KeyEvent.KEYCODE_1 && keyCode <= KeyEvent.KEYCODE_8)
+            return keyCode - KeyEvent.KEYCODE_1 + 1;
+        if (keyCode >= KeyEvent.KEYCODE_NUMPAD_1 && keyCode <= KeyEvent.KEYCODE_NUMPAD_8)
+            return keyCode - KeyEvent.KEYCODE_NUMPAD_1 + 1;
+        return -1;
+    }
+
+    private static int getSessionNumberForCodePoint(int codePoint) {
+        if (codePoint >= '1' && codePoint <= '8') return codePoint - '0';
+        switch (codePoint) {
+            case '!': return 1;
+            case '@': return 2;
+            case '#': return 3;
+            case '$': return 4;
+            case '%': return 5;
+            case '^': return 6;
+            case '&': return 7;
+            case '*': return 8;
+            default: return -1;
+        }
+    }
+
+    private static boolean isShiftedDigitCodePoint(int codePoint) {
+        switch (codePoint) {
+            case '!': case '@': case '#': case '$':
+            case '%': case '^': case '&': case '*':
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static int getBuiltinSessionShortcutIndex(int keyCode, int codePoint,
+                                                       boolean ctrlDown, boolean shiftDown, boolean altDown) {
+        if (!ctrlDown || !shiftDown || altDown) return -1;
+        int sessionNumber = getSessionNumberForKeyCode(keyCode);
+        if (sessionNumber < 0) sessionNumber = getSessionNumberForCodePoint(codePoint);
+        return sessionNumber >= 1 && sessionNumber <= 8 ? sessionNumber - 1 : -1;
+    }
+
+    private void switchToSession(int index) {
+        if (mTermuxTerminalSessionActivityClient != null)
+            mTermuxTerminalSessionActivityClient.switchToSession(index);
+    }
+
+    private boolean consumeKeyDown(int keyCode, KeyEvent e) {
+        if (e.getAction() != KeyEvent.ACTION_UP) mConsumedKeyCodes.add(keyCode);
+        return true;
+    }
+
+    private void clearConsumedKeyCodes() {
+        mConsumedKeyCodes.clear();
+    }
+
+    private void attachDrawerListener() {
+        DrawerLayout drawer = mActivity.getDrawer();
+        if (drawer == null) return;
+        drawer.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
+            @Override
+            public void onDrawerOpened(View drawerView) {
+                highlightCurrentSessionInDrawer();
+            }
+        });
+    }
+
+    private boolean handleSessionManagerKey(int keyCode, KeyEvent e) {
+        if (!isDrawerOpen()) return false;
+
+        boolean ctrlDown = e.isCtrlPressed() || readControlKey();
+        boolean shiftDown = e.isShiftPressed() || readShiftKey();
+        boolean altDown = e.isAltPressed() || readAltKey();
+
+        if (!ctrlDown && !shiftDown && !altDown) {
+            int sessionNumber = getSessionNumberForKeyCode(keyCode);
+            if (sessionNumber >= 0) {
+                if (e.getRepeatCount() == 0) activateSessionFromSessionManager(sessionNumber - 1);
+                return consumeKeyDown(keyCode, e);
+            }
+            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (e.getRepeatCount() == 0) activateHighlightedSessionFromSessionManager();
+                return consumeKeyDown(keyCode, e);
+            }
+        }
+
+        if (!ctrlDown && !altDown) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                case KeyEvent.KEYCODE_PAGE_UP:
+                case KeyEvent.KEYCODE_PAGE_DOWN:
+                case KeyEvent.KEYCODE_MOVE_HOME:
+                case KeyEvent.KEYCODE_MOVE_END:
+                    ListView listView = getSessionsListView();
+                    int count = getSessionListCount(listView);
+                    if (listView != null && count > 0) {
+                        int current = getHighlightedSessionIndex(listView, count);
+                        int target = current;
+                        switch (keyCode) {
+                            case KeyEvent.KEYCODE_DPAD_UP:
+                                target = current < 0 ? 0 : Math.max(0, current - 1);
+                                break;
+                            case KeyEvent.KEYCODE_DPAD_DOWN:
+                                target = current < 0 ? 0 : Math.min(count - 1, current + 1);
+                                break;
+                            case KeyEvent.KEYCODE_PAGE_UP:
+                                target = current < 0 ? 0 : Math.max(0, current - getSessionListPageSize(listView));
+                                break;
+                            case KeyEvent.KEYCODE_PAGE_DOWN:
+                                target = current < 0 ? 0 : Math.min(count - 1, current + getSessionListPageSize(listView));
+                                break;
+                            case KeyEvent.KEYCODE_MOVE_HOME:
+                                target = 0;
+                                break;
+                            case KeyEvent.KEYCODE_MOVE_END:
+                                target = count - 1;
+                                break;
+                        }
+                        setHighlightedSessionIndex(listView, target);
+                    }
+                    return consumeKeyDown(keyCode, e);
+            }
+        }
+
+        return false;
+    }
+
+    private boolean handleSessionManagerCodePoint(int codePoint, boolean ctrlDown, boolean altDown) {
+        if (!isDrawerOpen()) return false;
+        if (altDown || readAltKey() || readShiftKey() || readFnKey()) return false;
+
+        // IMEs commit Enter as '\n', which TerminalView maps to Ctrl+M ('m'); Ctrl+J ('j')/106
+        // is the other common Enter encoding.
+        boolean imeEnter = ctrlDown && (codePoint == 'm' || codePoint == 106);
+        if (imeEnter || (!ctrlDown && (codePoint == '\r' || codePoint == '\n'))) {
+            activateHighlightedSessionFromSessionManager();
+            return true;
+        }
+        if (ctrlDown) return false;
+
+        int sessionNumber = codePoint >= '1' && codePoint <= '8' ? codePoint - '0' : -1;
+        if (sessionNumber >= 1 && sessionNumber <= 8) {
+            activateSessionFromSessionManager(sessionNumber - 1);
+            return true;
+        }
+        return false;
+    }
+
+    private void activateHighlightedSessionFromSessionManager() {
+        ListView listView = getSessionsListView();
+        int count = getSessionListCount(listView);
+        int index = getHighlightedSessionIndex(listView, count);
+        if (index < 0 && count > 0) index = 0;
+        if (index >= 0 && index < count) switchToSession(index);
+        closeDrawer();
+    }
+
+    private void activateSessionFromSessionManager(int index) {
+        int count = getSessionListCount(getSessionsListView());
+        if (index >= 0 && index < count) switchToSession(index);
+        closeDrawer();
+    }
+
+    private void highlightCurrentSessionInDrawer() {
+        ListView listView = getSessionsListView();
+        if (listView == null) return;
+        TermuxService service = mActivity.getTermuxService();
+        if (service == null) return;
+        int count = getSessionListCount(listView);
+        int index = service.getIndexOfSession(mActivity.getCurrentSession());
+        if (index >= 0 && index < count) setHighlightedSessionIndex(listView, index);
+    }
+
+    private ListView getSessionsListView() {
+        return mActivity.findViewById(R.id.terminal_sessions_list);
+    }
+
+    private int getSessionListCount(ListView listView) {
+        if (listView != null && listView.getAdapter() != null) return listView.getAdapter().getCount();
+        TermuxService service = mActivity.getTermuxService();
+        return service != null ? service.getTermuxSessionsSize() : 0;
+    }
+
+    private int getHighlightedSessionIndex(ListView listView, int count) {
+        int checked = listView != null ? listView.getCheckedItemPosition() : -1;
+        if (checked >= 0 && checked < count) return checked;
+        TermuxService service = mActivity.getTermuxService();
+        if (service != null) {
+            int current = service.getIndexOfSession(mActivity.getCurrentSession());
+            if (current >= 0 && current < count) return current;
+        }
+        return -1;
+    }
+
+    private static int getSessionListPageSize(ListView listView) {
+        if (listView == null) return 1;
+        int childCount = listView.getChildCount();
+        if (childCount > 0) return childCount;
+
+        int listHeight = listView.getHeight();
+        if (listHeight > 0) {
+            TypedValue rowHeight = new TypedValue();
+            if (listView.getContext().getTheme().resolveAttribute(
+                    android.R.attr.listPreferredItemHeight, rowHeight, true)
+                && rowHeight.type == TypedValue.TYPE_DIMENSION) {
+                int rowHeightPx = TypedValue.complexToDimensionPixelSize(
+                    rowHeight.data, listView.getResources().getDisplayMetrics());
+                if (rowHeightPx > 0) return Math.max(1, listHeight / rowHeightPx);
+            }
+        }
+        return DEFAULT_SESSION_LIST_PAGE_SIZE;
+    }
+
+    private void setHighlightedSessionIndex(ListView listView, int index) {
+        if (index < 0) return;
+        listView.setItemChecked(index, true);
+        listView.setSelection(index);
+    }
+
+    private boolean isDrawerOpen() {
+        DrawerLayout drawer = mActivity.getDrawer();
+        return drawer != null && drawer.isDrawerOpen(Gravity.LEFT);
+    }
+
+    private void closeDrawer() {
+        DrawerLayout drawer = mActivity.getDrawer();
+        if (drawer != null) drawer.closeDrawer(Gravity.LEFT);
     }
 
     private boolean handleSessionShortcut(KeyboardShortcut shortcut) {
@@ -636,6 +917,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 return true;
             case TermuxPropertyConstants.ACTION_SHORTCUT_SESSION_MANAGER:
                 mActivity.getDrawer().openDrawer(Gravity.LEFT);
+                highlightCurrentSessionInDrawer();
+                return true;
+            case TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION:
+                if (mTermuxTerminalSessionActivityClient != null)
+                    mTermuxTerminalSessionActivityClient.showKillSessionDialog(mActivity.getCurrentSession());
                 return true;
             default:
                 return false;
@@ -765,6 +1051,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         mActivity.getTerminalView().setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View view, boolean hasFocus) {
+                clearConsumedKeyCodes();
                 // Force show soft keyboard if TerminalView or toolbar text input view has
                 // focus and close it if they don't
                 boolean textInputViewHasFocus = false;

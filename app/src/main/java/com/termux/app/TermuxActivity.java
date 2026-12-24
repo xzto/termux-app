@@ -358,6 +358,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (mTermuxTerminalViewClient != null)
+            mTermuxTerminalViewClient.onWindowFocusChanged(hasFocus);
+    }
+
+    @Override
     public void onDestroy() {
         super.onDestroy();
 

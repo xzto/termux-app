@@ -31,6 +31,7 @@ public class TermuxPropertySpecTest {
 
     @Test
     public void coversEveryUserEditableTermuxProperty() {
+        Assert.assertEquals(34, TermuxPropertySpec.getSpecs().size());
         Assert.assertEquals(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.size(),
             TermuxPropertySpec.getSpecs().size());
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
@@ -172,6 +173,8 @@ public class TermuxPropertySpecTest {
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+t"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER, "Ctrl+Shift+S"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION, "Ctrl+Shift+Q"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+1"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "ctrl+shift+t"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Alt+t"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+"));

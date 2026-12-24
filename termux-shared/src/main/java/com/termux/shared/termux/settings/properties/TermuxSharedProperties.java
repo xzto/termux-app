@@ -295,6 +295,7 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_SHORTCUT_PREVIOUS_SESSION:
             case TermuxPropertyConstants.KEY_SHORTCUT_RENAME_SESSION:
             case TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER:
+            case TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION:
                 return (Integer) getCodePointForSessionShortcuts(key, value);
 
             /* String (may be null) */

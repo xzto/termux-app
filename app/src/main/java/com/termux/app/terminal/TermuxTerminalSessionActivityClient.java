@@ -450,12 +450,38 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         return service.getTerminalSessionForHandle(sessionHandle);
     }
 
+    public void showKillSessionDialog(@Nullable TerminalSession session) {
+        if (session == null) return;
+
+        mActivity.runOnUiThread(() -> {
+            String identifier = toToastTitle(session);
+            if (TextUtils.isEmpty(identifier)) {
+                identifier = !TextUtils.isEmpty(session.mSessionName) ? session.mSessionName : session.getTitle();
+            }
+
+            new AlertDialog.Builder(mActivity)
+                .setIcon(android.R.drawable.ic_dialog_alert)
+                .setTitle(R.string.title_kill_session)
+                .setMessage(mActivity.getString(R.string.msg_confirm_kill_session, identifier))
+                .setPositiveButton(R.string.action_kill_session, (dialog, which) -> {
+                    dialog.dismiss();
+                    closeSession(session);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+        });
+    }
+
     public void removeFinishedSession(TerminalSession finishedSession) {
         // Return pressed with finished session - remove it.
-        TermuxService service = mActivity.getTermuxService();
-        if (service == null) return;
+        closeSession(finishedSession);
+    }
 
-        int index = service.removeTermuxSession(finishedSession);
+    public void closeSession(TerminalSession session) {
+        TermuxService service = mActivity.getTermuxService();
+        if (service == null || session == null) return;
+
+        int index = service.removeTermuxSession(session);
 
         int size = service.getTermuxSessionsSize();
         if (size == 0) {

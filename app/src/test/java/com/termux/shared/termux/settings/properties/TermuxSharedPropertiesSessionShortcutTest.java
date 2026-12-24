@@ -38,6 +38,20 @@ public class TermuxSharedPropertiesSessionShortcutTest {
     }
 
     @Test
+    public void parsesKillSessionAndDigitShortcuts() {
+        SessionShortcut kill = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION, "Ctrl+Shift+Q");
+        Assert.assertNotNull(kill);
+        Assert.assertEquals('q', kill.codePoint);
+        Assert.assertTrue(kill.shiftRequired);
+
+        SessionShortcut digit = TermuxSharedProperties.parseSessionShortcut("test", "Ctrl+Shift+1");
+        Assert.assertNotNull(digit);
+        Assert.assertEquals('1', digit.codePoint);
+        Assert.assertTrue(digit.shiftRequired);
+    }
+
+    @Test
     public void rejectsUnsupportedShortcutFormats() {
         for (String value : new String[]{
             null, "", "t", "Ctrl", "Shift+t", "Alt+t", "Ctrl+Alt+t", "Ctrl+Shift+Alt+t",

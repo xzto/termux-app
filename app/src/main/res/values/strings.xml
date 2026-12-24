@@ -86,6 +86,9 @@
 
     <string name="action_kill_process">Kill process (%d)</string>
     <string name="title_confirm_kill_process">Really kill this session?</string>
+    <string name="title_kill_session">Kill session</string>
+    <string name="action_kill_session">Kill</string>
+    <string name="msg_confirm_kill_session">Kill session %1$s?</string>
 
     <string name="action_style_terminal">Style</string>
     <string name="action_toggle_keep_screen_on">Keep screen on</string>
@@ -323,6 +326,7 @@
             <string name="termux_shortcut_previous_session_title">Previous Session Shortcut</string>
             <string name="termux_shortcut_rename_session_title">Rename Session Shortcut</string>
             <string name="termux_shortcut_session_manager_title">Session Manager Shortcut</string>
+            <string name="termux_shortcut_kill_session_title">Kill Session Shortcut</string>
 
 
         <!-- Terminal Behavior Preferences -->

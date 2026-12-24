@@ -281,12 +281,16 @@ public final class TermuxPropertyConstants {
     public static final String KEY_SHORTCUT_RENAME_SESSION =  "shortcut.rename-session"; // Default: "shortcut.rename-session"
     /** Defines the key for session manager shortcut */
     public static final String KEY_SHORTCUT_SESSION_MANAGER =  "shortcut.session-manager"; // Default: "shortcut.session-manager"
+    /** Defines the key for kill session shortcut */
+    public static final String KEY_SHORTCUT_KILL_SESSION =  "shortcut.kill-session"; // Default: "shortcut.kill-session"
+    // Ctrl+Shift+W is reserved for a future pane-kill shortcut and is intentionally not consumed yet.
 
     public static final int ACTION_SHORTCUT_CREATE_SESSION = 1;
     public static final int ACTION_SHORTCUT_NEXT_SESSION = 2;
     public static final int ACTION_SHORTCUT_PREVIOUS_SESSION = 3;
     public static final int ACTION_SHORTCUT_RENAME_SESSION = 4;
     public static final int ACTION_SHORTCUT_SESSION_MANAGER = 5;
+    public static final int ACTION_SHORTCUT_KILL_SESSION = 6;
 
     /** Defines the bidirectional map for session shortcut values and their internal actions */
     public static final ImmutableBiMap<String, Integer> MAP_SESSION_SHORTCUTS =
@@ -296,6 +300,7 @@ public final class TermuxPropertyConstants {
             .put(KEY_SHORTCUT_PREVIOUS_SESSION, ACTION_SHORTCUT_PREVIOUS_SESSION)
             .put(KEY_SHORTCUT_RENAME_SESSION, ACTION_SHORTCUT_RENAME_SESSION)
             .put(KEY_SHORTCUT_SESSION_MANAGER, ACTION_SHORTCUT_SESSION_MANAGER)
+            .put(KEY_SHORTCUT_KILL_SESSION, ACTION_SHORTCUT_KILL_SESSION)
             .build();
 
 
@@ -427,6 +432,7 @@ public final class TermuxPropertyConstants {
         KEY_SHORTCUT_PREVIOUS_SESSION,
         KEY_SHORTCUT_RENAME_SESSION,
         KEY_SHORTCUT_SESSION_MANAGER,
+        KEY_SHORTCUT_KILL_SESSION,
 
         /* String */
         KEY_BACK_KEY_BEHAVIOUR,

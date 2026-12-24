@@ -1,18 +1,39 @@
 package com.termux.terminal;
 
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.widget.ArrayAdapter;
+import android.widget.FrameLayout;
+import android.widget.ListView;
 
+import androidx.drawerlayout.widget.DrawerLayout;
+
+import com.termux.R;
+import com.termux.app.TermuxActivity;
+import com.termux.shared.termux.extrakeys.ExtraKeyButton;
+import com.termux.shared.termux.extrakeys.ExtraKeysConstants;
+import com.termux.shared.termux.terminal.io.TerminalExtraKeys;
+import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
+import com.termux.app.terminal.TermuxTerminalViewClient;
 import com.termux.app.terminal.io.KeyboardShortcut;
+import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
 import com.termux.shared.termux.terminal.TermuxTerminalViewClientBase;
 import com.termux.view.TerminalView;
 
+import org.json.JSONObject;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.shadows.ShadowAlertDialog;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -152,12 +173,103 @@ public class SessionShortcutRoutingTest {
             KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
             view.onKeyDown(keyCode, event);
         }
+
+        void keyUp(int keyCode, int metaState) {
+            KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState);
+            view.onKeyUp(keyCode, event);
+        }
+    }
+
+    private static final class RecordingActivityClient extends TermuxTerminalSessionActivityClient {
+        final List<Integer> switched = new ArrayList<>();
+        final List<TerminalSession> closed = new ArrayList<>();
+
+        RecordingActivityClient(TermuxActivity activity) {
+            super(activity);
+        }
+
+        @Override
+        public void switchToSession(int index) {
+            switched.add(index);
+        }
+
+        @Override
+        public void closeSession(TerminalSession session) {
+            closed.add(session);
+        }
+    }
+
+    private static final class ActualClient {
+        final TermuxTerminalViewClient viewClient;
+        final RecordingActivityClient sessionClient;
+        final TermuxActivity activity;
+
+        ActualClient(TermuxTerminalViewClient viewClient, RecordingActivityClient sessionClient,
+                TermuxActivity activity) {
+            this.viewClient = viewClient;
+            this.sessionClient = sessionClient;
+            this.activity = activity;
+        }
+    }
+
+    private static ActualClient useActualClient(Harness harness) throws Exception {
+        return useActualClient(harness, false);
+    }
+
+    private static ActualClient useActualClient(Harness harness, boolean readAlt) throws Exception {
+        TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
+        setField(activity, "mProperties", TermuxAppSharedProperties.init(activity));
+        setField(activity, "mTerminalView", harness.view);
+        RecordingActivityClient sessionClient = new RecordingActivityClient(activity);
+        TermuxTerminalViewClient viewClient = readAlt
+            ? new TermuxTerminalViewClient(activity, sessionClient) {
+                @Override
+                public boolean readAltKey() {
+                    return true;
+                }
+            }
+            : new TermuxTerminalViewClient(activity, sessionClient);
+        setField(viewClient, "mSessionShortcuts", Arrays.asList(
+            new KeyboardShortcut('q', true, TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION),
+            new KeyboardShortcut('t', true, TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION)));
+        harness.view.setTerminalViewClient(viewClient);
+        return new ActualClient(viewClient, sessionClient, activity);
+    }
+
+    private static DrawerLayout attachOpenDrawer(TermuxActivity activity, int sessionCount) {
+        DrawerLayout drawer = new DrawerLayout(activity);
+        drawer.setId(R.id.drawer_layout);
+        ListView listView = new ListView(activity);
+        listView.setId(R.id.terminal_sessions_list);
+        listView.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
+        List<String> items = new ArrayList<>();
+        for (int i = 0; i < sessionCount; i++) items.add("session " + (i + 1));
+        listView.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_list_item_1, items));
+        FrameLayout content = new FrameLayout(activity);
+        content.addView(listView, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        DrawerLayout.LayoutParams layoutParams = new DrawerLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        layoutParams.gravity = Gravity.LEFT;
+        drawer.addView(content, layoutParams);
+        activity.setContentView(drawer);
+        drawer.openDrawer(Gravity.LEFT);
+        return drawer;
     }
 
     private static void setField(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass().getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
+        Class<?> type = target.getClass();
+        while (type != null) {
+            try {
+                Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                field.set(target, value);
+                return;
+            } catch (NoSuchFieldException ignored) {
+                type = type.getSuperclass();
+            }
+        }
+        throw new NoSuchFieldException(name);
     }
 
     private static Harness harness(boolean supportsKeyEncoding, List<KeyboardShortcut> shortcuts) throws Exception {
@@ -225,6 +337,153 @@ public class SessionShortcutRoutingTest {
             Assert.assertEquals(1, harness.client.actions.size());
             Assert.assertTrue(harness.backend.events.isEmpty());
             Assert.assertTrue(harness.writes.isEmpty());
+        }
+    }
+
+    private static final int CTRL_SHIFT = KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON
+        | KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+
+    @Test
+    public void builtinCtrlShiftDigitIsConsumedBeforeJavaAndGhosttyKeyEncoding() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            harness.keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT);
+            harness.keyUp(KeyEvent.KEYCODE_1, CTRL_SHIFT);
+
+            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+                Collections.singletonList(0), actual.sessionClient.switched);
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void extraKeyCtrlShiftDigitFallbackIsConsumedBeforeEncoding() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            harness.view.sendExtraKey(KeyEvent.KEYCODE_2, CTRL_SHIFT);
+
+            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+                Collections.singletonList(1), actual.sessionClient.switched);
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void killSessionChordIsConsumedBeforeEncoding() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            harness.session.mSessionName = "work";
+            ActualClient actual = useActualClient(harness);
+            harness.keyDown(KeyEvent.KEYCODE_Q, CTRL_SHIFT);
+            harness.keyUp(KeyEvent.KEYCODE_Q, CTRL_SHIFT);
+
+            Assert.assertNotNull(keyEncoding ? "Ghostty" : "Java", ShadowAlertDialog.getLatestAlertDialog());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.closed.isEmpty());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void extraKeyShiftedDigitMacroIsConsumedBeforeEncoding() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            TerminalExtraKeys extraKeys = new TerminalExtraKeys(harness.view);
+            ExtraKeyButton button = new ExtraKeyButton(
+                new JSONObject("{\"macro\":\"CTRL SHIFT 1\"}"),
+                ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+                ExtraKeysConstants.CONTROL_CHARS_ALIASES);
+
+            extraKeys.onExtraKeyButtonClick(null, button, null);
+
+            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+                Collections.singletonList(0), actual.sessionClient.switched);
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void unmatchedCtrlShiftWStillPassesThrough() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            harness.keyDown(KeyEvent.KEYCODE_W, CTRL_SHIFT);
+
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.switched.isEmpty());
+            if (keyEncoding) {
+                Assert.assertEquals(1, harness.backend.events.size());
+                Assert.assertEquals(TerminalKeyEvent.Key.W, harness.backend.events.get(0).key);
+            } else {
+                Assert.assertFalse("Java session should receive Ctrl+Shift+W", harness.writes.isEmpty());
+            }
+        }
+    }
+
+    @Test
+    public void imeNewlineInOpenDrawerActivatesHighlightedSessionWithoutPtyInput() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            DrawerLayout drawer = attachOpenDrawer(actual.activity, 3);
+            ListView listView = drawer.findViewById(R.id.terminal_sessions_list);
+            listView.setItemChecked(1, true);
+
+            InputConnection inputConnection = harness.view.onCreateInputConnection(new EditorInfo());
+            Assert.assertNotNull(keyEncoding ? "Ghostty" : "Java", inputConnection);
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", inputConnection.commitText("\n", 1));
+
+            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+                Collections.singletonList(1), actual.sessionClient.switched);
+            Assert.assertFalse(keyEncoding ? "Ghostty" : "Java", drawer.isDrawerOpen(Gravity.LEFT));
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void hardwareAltCtrlShiftDigitPassesThroughForJavaAndGhostty() throws Exception {
+        int metaState = CTRL_SHIFT | KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            harness.keyDown(KeyEvent.KEYCODE_1, metaState);
+
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.switched.isEmpty());
+            if (keyEncoding) {
+                Assert.assertFalse("Ghostty should receive the Alt chord",
+                    harness.backend.events.isEmpty() && harness.writes.isEmpty());
+            } else {
+                Assert.assertFalse("Java session should receive the Alt chord", harness.writes.isEmpty());
+            }
+        }
+    }
+
+    @Test
+    public void extraKeyAltCtrlShiftDigitPassesThroughForJavaAndGhostty() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness, true);
+            TerminalExtraKeys extraKeys = new TerminalExtraKeys(harness.view);
+            ExtraKeyButton button = new ExtraKeyButton(
+                new JSONObject("{\"macro\":\"CTRL SHIFT 1\"}"),
+                ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+                ExtraKeysConstants.CONTROL_CHARS_ALIASES);
+
+            extraKeys.onExtraKeyButtonClick(null, button, null);
+
+            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.switched.isEmpty());
+            if (keyEncoding) {
+                Assert.assertFalse("Ghostty should receive the Alt chord",
+                    harness.backend.events.isEmpty() && harness.writes.isEmpty());
+            } else {
+                Assert.assertFalse("Java session should receive the Alt chord", harness.writes.isEmpty());
+            }
         }
     }
 

@@ -41,4 +41,13 @@ public class KeyboardShortcutTest {
         Assert.assertNull(KeyboardShortcut.find(shortcuts, -1, true, false, false));
     }
 
+    @Test
+    public void matchesShiftedDigitShortcuts() {
+        KeyboardShortcut ctrlShiftOne = new KeyboardShortcut('1', true,
+            TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION);
+        Assert.assertTrue(ctrlShiftOne.matches('1', true, true, false));
+        Assert.assertFalse(ctrlShiftOne.matches('1', true, false, false));
+        Assert.assertFalse(ctrlShiftOne.matches('1', true, true, true));
+    }
+
 }

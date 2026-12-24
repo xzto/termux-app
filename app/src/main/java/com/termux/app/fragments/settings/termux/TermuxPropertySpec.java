@@ -240,6 +240,7 @@ public final class TermuxPropertySpec {
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_PREVIOUS_SESSION);
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_RENAME_SESSION);
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION);
 
         addChoice(specs, TermuxPropertyConstants.KEY_BACK_KEY_BEHAVIOUR,
             TermuxPropertyConstants.DEFAULT_IVALUE_BACK_KEY_BEHAVIOUR,
