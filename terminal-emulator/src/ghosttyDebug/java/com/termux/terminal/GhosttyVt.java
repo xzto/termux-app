@@ -54,6 +54,21 @@ final class GhosttyVt implements AutoCloseable {
     static final int COLOR_BACKGROUND = 1;
     static final int COLOR_CURSOR = 2;
 
+    static final int MODE_FOCUS_EVENT = 1004;
+    static final int MODE_SYNCHRONIZED_OUTPUT = 2026;
+    static final int MODE_REPORT_COLOR_SCHEME = 2031;
+    static final int MODE_IN_BAND_SIZE_REPORTS = 2048;
+
+    static final int NOTIFICATION_TITLE = 0;
+    static final int NOTIFICATION_BODY = 1;
+    static final int PROGRESS_WORD_COUNT = 3;
+    static final int RESIZE_REQUEST_WORD_COUNT = 2;
+    static final int PROGRESS_STATE_REMOVE = 0;
+    static final int PROGRESS_STATE_SET = 1;
+    static final int PROGRESS_STATE_ERROR = 2;
+    static final int PROGRESS_STATE_INDETERMINATE = 3;
+    static final int PROGRESS_STATE_PAUSE = 4;
+
     static final int PALETTE_SIZE = 256;
     static final int ROW_HEADER = 6;
     static final int ROW_CELL = 5;
@@ -139,6 +154,79 @@ final class GhosttyVt implements AutoCloseable {
 
     synchronized boolean consumeWorkingDirectoryChanged() {
         return nativeConsumeMetadataChanged(requireOpen(), 1);
+    }
+
+    synchronized int notificationCount() {
+        return nativeNotificationCount(requireOpen());
+    }
+
+    /** Title of a queued OSC 9/777 notification, or null when out of range. */
+    synchronized String notificationTitle(int index) {
+        return notificationText(index, NOTIFICATION_TITLE);
+    }
+
+    /** Body of a queued OSC 9/777 notification, or null when out of range. */
+    synchronized String notificationBody(int index) {
+        return notificationText(index, NOTIFICATION_BODY);
+    }
+
+    private String notificationText(int index, int field) {
+        long vt = requireOpen();
+        if (index < 0) return null;
+        byte[] bytes = nativeNotification(vt, index, field);
+        if (bytes == null) return null;
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    synchronized void clearNotifications() {
+        nativeClearNotifications(requireOpen());
+    }
+
+    /** Latest OSC 9;4 progress as {state, percent, valid ? 1 : 0}; state uses PROGRESS_STATE_*. */
+    synchronized int[] progress() {
+        int[] value = nativeProgress(requireOpen());
+        if (value == null || value.length != PROGRESS_WORD_COUNT)
+            throw new IllegalStateException("VT progress copy failed");
+        return value;
+    }
+
+    synchronized boolean renderHeld() {
+        return nativeRenderHeld(requireOpen());
+    }
+
+    /** Current DEC private mode value; throws for an unknown mode. */
+    synchronized boolean mode(int mode) {
+        int value = nativeMode(requireOpen(), mode);
+        if (value < 0) throw new IllegalArgumentException("Unknown or unsupported VT mode");
+        return value != 0;
+    }
+
+    synchronized void setColorScheme(boolean valid, boolean dark) {
+        if (!nativeSetColorScheme(requireOpen(), valid, dark))
+            throw new IllegalStateException("VT color scheme update failed");
+    }
+
+    /** Encodes CSI I/O when focus reporting (mode 1004) is enabled, else null. */
+    synchronized byte[] encodeFocus(boolean gained) {
+        return nativeEncodeFocus(requireOpen(), gained);
+    }
+
+    /** Encodes CSI ? 997;1/2 n when mode 2031 is enabled and a scheme is set, else null. */
+    synchronized byte[] encodeColorScheme() {
+        return nativeEncodeColorScheme(requireOpen());
+    }
+
+    synchronized void setResizeWindowEnabled(boolean enabled) {
+        if (!nativeSetResizeWindowEnabled(requireOpen(), enabled))
+            throw new IllegalStateException("VT resize window state update failed");
+    }
+
+    /** Latest pending resize request as {rows, columns}, or null; zero keeps current. */
+    synchronized int[] takeResizeRequest() {
+        int[] request = nativeTakeResizeRequest(requireOpen());
+        if (request != null && request.length != RESIZE_REQUEST_WORD_COUNT)
+            throw new IllegalStateException("VT resize request copy failed");
+        return request;
     }
 
     /** Effective foreground, background, cursor, then 256 palette entries; -1 when unset. */
@@ -379,5 +467,16 @@ final class GhosttyVt implements AutoCloseable {
     private static native boolean nativeKeyboardSupported(long handle);
     private static native byte[] nativeEncodeKey(long handle, int key, int action, int mods,
         int consumedMods, byte[] utf8, int unshiftedCodepoint, boolean composing);
+    private static native int nativeNotificationCount(long handle);
+    private static native byte[] nativeNotification(long handle, int index, int field);
+    private static native void nativeClearNotifications(long handle);
+    private static native int[] nativeProgress(long handle);
+    private static native boolean nativeRenderHeld(long handle);
+    private static native int nativeMode(long handle, int mode);
+    private static native boolean nativeSetColorScheme(long handle, boolean valid, boolean dark);
+    private static native byte[] nativeEncodeFocus(long handle, boolean gained);
+    private static native byte[] nativeEncodeColorScheme(long handle);
+    private static native boolean nativeSetResizeWindowEnabled(long handle, boolean enabled);
+    private static native int[] nativeTakeResizeRequest(long handle);
     private static native void nativeDestroy(long handle);
 }

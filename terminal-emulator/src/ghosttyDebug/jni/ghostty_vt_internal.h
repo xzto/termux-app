@@ -38,6 +38,23 @@ struct GhosttyVt {
     int32_t scroll_counter;
     VtEventProbe probe;
     bool metadata_changed[2];
+    size_t notification_count;
+    struct {
+        uint8_t title[VT_NOTIFICATION_TEXT_LIMIT];
+        uint8_t body[VT_NOTIFICATION_TEXT_LIMIT];
+        size_t title_length;
+        size_t body_length;
+    } notifications[VT_NOTIFICATION_MAX];
+    int32_t progress_state;
+    int32_t progress_percent;
+    bool progress_valid;
+    bool render_held;
+    bool color_scheme_valid;
+    bool color_scheme_dark;
+    bool resize_window_enabled;
+    bool resize_request_valid;
+    uint16_t resize_rows;
+    uint16_t resize_columns;
 };
 
 GhosttyKey vt_ghostty_key(uint8_t id);

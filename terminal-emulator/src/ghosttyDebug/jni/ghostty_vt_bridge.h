@@ -68,6 +68,17 @@ typedef enum {
 #define VT_COLOR_COUNT 259
 #define VT_HYPERLINK_LIMIT 2048
 
+// Bounded OSC 9/777 notification queue; oversize fields are truncated
+// (possibly mid-UTF-8) and notifications beyond the queue capacity are dropped.
+#define VT_NOTIFICATION_MAX 4u
+#define VT_NOTIFICATION_TEXT_LIMIT 1024u
+#define VT_FOCUS_OUTPUT_LIMIT 8u
+#define VT_COLOR_SCHEME_OUTPUT_LIMIT 16u
+#define VT_MODE_FOCUS_EVENT 1004u
+#define VT_MODE_SYNCHRONIZED_OUTPUT 2026u
+#define VT_MODE_REPORT_COLOR_SCHEME 2031u
+#define VT_MODE_IN_BAND_SIZE_REPORTS 2048u
+
 // One serialized owner. No callback crosses into Java or writes to a PTY.
 typedef struct GhosttyVt GhosttyVt;
 
@@ -96,6 +107,34 @@ bool vt_take_metadata_changed(GhosttyVt *vt, VtMetadata field);
 // Copies effective foreground, background, cursor, then the 256-color palette
 // as 0xRRGGBB; unset colors are -1. out must hold VT_COLOR_COUNT entries.
 bool vt_copy_colors(const GhosttyVt *vt, int32_t out[VT_COLOR_COUNT]);
+
+size_t vt_notification_count(const GhosttyVt *vt);
+// Caller frees both NUL-terminated copies, including for empty strings.
+bool vt_copy_notification(const GhosttyVt *vt, size_t index,
+                          uint8_t **title, size_t *title_length,
+                          uint8_t **body, size_t *body_length);
+void vt_clear_notifications(GhosttyVt *vt);
+
+// Latest OSC 9;4 progress report; remove, RIS and explicit reset leave valid false.
+bool vt_get_progress(const GhosttyVt *vt, int32_t *state, int32_t *percent, bool *valid);
+bool vt_render_held(const GhosttyVt *vt);
+// Query a DEC private mode value (focus 1004, sync 2026, color scheme 2031, size 2048).
+bool vt_mode(const GhosttyVt *vt, uint16_t mode, bool *out);
+
+// Host color scheme answers CSI ? 996 n while valid; unsolicited reports are
+// only encoded while mode 2031 is enabled.
+bool vt_set_color_scheme(GhosttyVt *vt, bool valid, bool dark);
+// False when mode 1004 is disabled. Output is CSI I/O.
+bool vt_encode_focus(const GhosttyVt *vt, bool gained,
+                     uint8_t out[VT_FOCUS_OUTPUT_LIMIT], size_t *length);
+// False when mode 2031 is disabled or no scheme is set. Output is CSI ? 997;1/2 n.
+bool vt_encode_color_scheme(const GhosttyVt *vt,
+                            uint8_t out[VT_COLOR_SCHEME_OUTPUT_LIMIT], size_t *length);
+
+// Window resize requests are ignored until explicitly enabled.
+bool vt_set_resize_window_enabled(GhosttyVt *vt, bool enabled);
+// Takes the latest pending request; zeros mean keep the current dimension.
+bool vt_take_resize_request(GhosttyVt *vt, int32_t *rows, int32_t *columns);
 
 // Caller frees the copied URI (including empty). Coordinates are in the
 // visible viewport. Returns NULL for invalid arguments/bounds, URI read

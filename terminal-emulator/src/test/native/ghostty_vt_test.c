@@ -1542,6 +1542,368 @@ static void test_hyperlink_limits(void) {
     vt_destroy(vt);
 }
 
+static void expect_notification(GhosttyVt *vt, size_t index,
+                                const char *title, const char *body) {
+    uint8_t *title_copy = NULL, *body_copy = NULL;
+    size_t title_length = 0, body_length = 0;
+    assert(vt_copy_notification(vt, index, &title_copy, &title_length,
+                                &body_copy, &body_length));
+    assert(title_copy && title_length == strlen(title));
+    assert(title_length == 0 || memcmp(title_copy, title, title_length) == 0);
+    assert(title_copy[title_length] == 0);
+    assert(body_copy && body_length == strlen(body));
+    assert(body_length == 0 || memcmp(body_copy, body, body_length) == 0);
+    assert(body_copy[body_length] == 0);
+    free(title_copy);
+    free(body_copy);
+}
+
+static void test_notification_queue(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    assert(vt_notification_count(vt) == 0);
+    uint8_t *title = NULL, *body = NULL;
+    size_t title_length = 9, body_length = 9;
+    assert(!vt_copy_notification(vt, 0, &title, &title_length, &body, &body_length));
+    assert(!title && title_length == 0 && !body && body_length == 0);
+    assert(!vt_copy_notification(vt, 0, NULL, &title_length, &body, &body_length));
+    assert(vt_notification_count(NULL) == 0);
+
+    const char split_osc9[] = "\033]9;he";
+    feed(vt, split_osc9);
+    feed(vt, "llo\007");
+    assert(vt_notification_count(vt) == 1);
+    expect_notification(vt, 0, "", "hello");
+
+    feed(vt, "\033]777;notify;Title;Body\033");
+    feed(vt, "\\");
+    assert(vt_notification_count(vt) == 2);
+    expect_notification(vt, 1, "Title", "Body");
+
+    const char bytewise[] = "\033]777;notify;Split;Data\007";
+    for (size_t i = 0; i < sizeof(bytewise) - 1; i++)
+        assert(vt_feed(vt, (const uint8_t *)&bytewise[i], 1));
+    assert(vt_notification_count(vt) == 3);
+    expect_notification(vt, 2, "Split", "Data");
+
+    // Oversize title and body are truncated to the per-field cap.
+    char long_text[1500];
+    memset(long_text, 'T', sizeof(long_text));
+    feed(vt, "\033]777;notify;");
+    assert(vt_feed(vt, (const uint8_t *)long_text, sizeof(long_text)));
+    feed(vt, ";body\007");
+    uint8_t *copy = NULL;
+    assert(vt_copy_notification(vt, 3, &title, &title_length, &copy, &body_length));
+    assert(title && title_length == VT_NOTIFICATION_TEXT_LIMIT);
+    assert(memcmp(title, long_text, VT_NOTIFICATION_TEXT_LIMIT) == 0);
+    assert(title[title_length] == 0);
+    assert(copy && body_length == 4 && memcmp(copy, "body", 4) == 0);
+    assert(copy[body_length] == 0);
+    free(title);
+    free(copy);
+
+    vt_clear_notifications(vt);
+    assert(vt_notification_count(vt) == 0);
+    memset(long_text, 'B', sizeof(long_text));
+    feed(vt, "\033]9;");
+    assert(vt_feed(vt, (const uint8_t *)long_text, sizeof(long_text)));
+    feed(vt, "\007");
+    assert(vt_notification_count(vt) == 1);
+    assert(vt_copy_notification(vt, 0, &title, &title_length, &copy, &body_length));
+    assert(title && title_length == 0 && title[0] == 0);
+    assert(copy && body_length == VT_NOTIFICATION_TEXT_LIMIT);
+    assert(memcmp(copy, long_text, VT_NOTIFICATION_TEXT_LIMIT) == 0);
+    assert(copy[body_length] == 0);
+    free(title);
+    free(copy);
+    vt_clear_notifications(vt);
+
+    // A full queue drops new notifications without failing input consumption.
+    for (size_t i = 0; i < VT_NOTIFICATION_MAX + 1; i++) {
+        char sequence[32];
+        int length = snprintf(sequence, sizeof(sequence), "\033]9;n%zu\007", i);
+        assert(length > 0 && (size_t)length < sizeof(sequence));
+        feed(vt, sequence);
+    }
+    assert(vt_notification_count(vt) == VT_NOTIFICATION_MAX);
+    for (size_t i = 0; i < VT_NOTIFICATION_MAX; i++) {
+        char expected[16];
+        int length = snprintf(expected, sizeof(expected), "n%zu", i);
+        assert(length > 0);
+        expect_notification(vt, i, "", expected);
+    }
+    feed(vt, "\033]9;dropped\007");
+    assert(vt_notification_count(vt) == VT_NOTIFICATION_MAX);
+
+    // RIS and explicit reset clear queued notifications.
+    feed(vt, "\033c");
+    assert(vt_notification_count(vt) == 0);
+    feed(vt, "\033]9;before-reset\007");
+    assert(vt_notification_count(vt) == 1);
+    assert(vt_reset(vt));
+    assert(vt_notification_count(vt) == 0);
+    vt_clear_notifications(NULL);
+    vt_destroy(vt);
+}
+
+static void test_progress_state(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    int32_t state = 7, percent = 7;
+    bool valid = true;
+    assert(vt_get_progress(vt, &state, &percent, &valid));
+    assert(!valid && state == GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE && percent == -1);
+    assert(!vt_get_progress(NULL, &state, &percent, &valid));
+    assert(!vt_get_progress(vt, NULL, &percent, &valid));
+    assert(!vt_get_progress(vt, &state, NULL, &valid));
+    assert(!vt_get_progress(vt, &state, &percent, NULL));
+
+    feed(vt, "\033]9;4;1");
+    feed(vt, ";42\007");
+    assert(vt_get_progress(vt, &state, &percent, &valid));
+    assert(valid && state == GHOSTTY_TERMINAL_PROGRESS_STATE_SET && percent == 42);
+    assert(vt_notification_count(vt) == 0);
+
+    feed(vt, "\033]9;4;3\033\\");
+    assert(vt_get_progress(vt, &state, &percent, &valid));
+    assert(valid && state == GHOSTTY_TERMINAL_PROGRESS_STATE_INDETERMINATE && percent == -1);
+    feed(vt, "\033]9;4;2;7\007");
+    assert(vt_get_progress(vt, &state, &percent, &valid));
+    assert(valid && state == GHOSTTY_TERMINAL_PROGRESS_STATE_ERROR && percent == 7);
+    feed(vt, "\033]9;4;4;75\033\\");
+    assert(vt_get_progress(vt, &state, &percent, &valid));
+    assert(valid && state == GHOSTTY_TERMINAL_PROGRESS_STATE_PAUSE && percent == 75);
+
+    feed(vt, "\033]9;4;0;\033\\");
+    assert(vt_get_progress(vt, &state, &percent, &valid));
+    assert(!valid && percent == -1);
+
+    feed(vt, "\033]9;4;1;88\033\\\033c");
+    assert(vt_get_progress(vt, &state, &percent, &valid));
+    assert(!valid && percent == -1);
+    feed(vt, "\033]9;4;1;88\033\\");
+    assert(vt_reset(vt));
+    assert(vt_get_progress(vt, &state, &percent, &valid));
+    assert(!valid && percent == -1);
+    vt_destroy(vt);
+}
+
+static void test_render_hold_and_modes(void) {
+    GhosttyVt *vt = vt_create_pixels(10, 4, 9, 18);
+    assert(vt);
+    bool on = true;
+    assert(vt_mode(vt, VT_MODE_SYNCHRONIZED_OUTPUT, &on) && !on);
+    assert(vt_mode(vt, VT_MODE_FOCUS_EVENT, &on) && !on);
+    assert(vt_mode(vt, VT_MODE_REPORT_COLOR_SCHEME, &on) && !on);
+    assert(vt_mode(vt, VT_MODE_IN_BAND_SIZE_REPORTS, &on) && !on);
+    assert(!vt_mode(vt, 0x8000, &on));
+    assert(!vt_mode(vt, VT_MODE_SYNCHRONIZED_OUTPUT, NULL));
+    assert(!vt_mode(NULL, VT_MODE_SYNCHRONIZED_OUTPUT, &on));
+    assert(!vt_render_held(NULL));
+
+    feed(vt, "\033[?2026h");
+    assert(vt_render_held(vt));
+    assert(vt_mode(vt, VT_MODE_SYNCHRONIZED_OUTPUT, &on) && on);
+    feed(vt, "\033[?2026h");
+    assert(vt_render_held(vt));
+    feed(vt, "\033[?20");
+    feed(vt, "26l");
+    assert(!vt_render_held(vt));
+    assert(vt_mode(vt, VT_MODE_SYNCHRONIZED_OUTPUT, &on) && !on);
+
+    feed(vt, "\033[?2026h");
+    assert(vt_resize_pixels(vt, 12, 5, 11, 19));
+    assert(!vt_render_held(vt));
+    assert(vt_mode(vt, VT_MODE_SYNCHRONIZED_OUTPUT, &on) && !on);
+    feed(vt, "\033[?2026h");
+    assert(vt_resize(vt, 10, 4));
+    assert(!vt_render_held(vt));
+
+    feed(vt, "\033[?2026h");
+    assert(vt_render_held(vt));
+    feed(vt, "\033c");
+    assert(!vt_render_held(vt));
+    assert(vt_mode(vt, VT_MODE_SYNCHRONIZED_OUTPUT, &on) && !on);
+
+    feed(vt, "\033[?2026h");
+    assert(vt_render_held(vt));
+    assert(vt_reset(vt));
+    assert(!vt_render_held(vt));
+    assert(vt_mode(vt, VT_MODE_SYNCHRONIZED_OUTPUT, &on) && !on);
+    vt_destroy(vt);
+}
+
+static void test_focus_and_color_scheme(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    bool on = true;
+    uint8_t focus[VT_FOCUS_OUTPUT_LIMIT];
+    size_t length = 99;
+    assert(!vt_encode_focus(vt, true, focus, &length));
+    assert(length == 0);
+    feed(vt, "\033[?10");
+    feed(vt, "04h");
+    assert(vt_mode(vt, VT_MODE_FOCUS_EVENT, &on) && on);
+    assert(vt_encode_focus(vt, true, focus, &length));
+    assert(length == 3 && memcmp(focus, "\033[I", 3) == 0);
+    assert(vt_encode_focus(vt, false, focus, &length));
+    assert(length == 3 && memcmp(focus, "\033[O", 3) == 0);
+    assert(!vt_encode_focus(vt, true, NULL, &length));
+    assert(!vt_encode_focus(vt, true, focus, NULL));
+    assert(!vt_encode_focus(NULL, true, focus, &length));
+    feed(vt, "\033c");
+    assert(vt_mode(vt, VT_MODE_FOCUS_EVENT, &on) && !on);
+    assert(!vt_encode_focus(vt, true, focus, &length));
+    assert(length == 0);
+    feed(vt, "\033[?1004h");
+    assert(vt_reset(vt));
+    assert(vt_mode(vt, VT_MODE_FOCUS_EVENT, &on) && !on);
+    assert(!vt_encode_focus(vt, true, focus, &length) && length == 0);
+
+    uint8_t scheme[VT_COLOR_SCHEME_OUTPUT_LIMIT];
+    expect_reply(vt, "");
+    feed(vt, "\033[?996n");
+    expect_reply(vt, "");
+    assert(!vt_set_color_scheme(NULL, true, true));
+    assert(vt_set_color_scheme(vt, true, true));
+    assert(!vt_encode_color_scheme(vt, scheme, &length));
+    assert(length == 0);
+    feed(vt, "\033[?996n");
+    expect_reply(vt, "\033[?997;1n");
+    feed(vt, "\033[?99");
+    feed(vt, "6n");
+    expect_reply(vt, "\033[?997;1n");
+
+    feed(vt, "\033[?2031h");
+    assert(vt_mode(vt, VT_MODE_REPORT_COLOR_SCHEME, &on) && on);
+    assert(vt_encode_color_scheme(vt, scheme, &length));
+    assert(length == 9 && memcmp(scheme, "\033[?997;1n", 9) == 0);
+    assert(vt_set_color_scheme(vt, true, false));
+    feed(vt, "\033[?996n");
+    expect_reply(vt, "\033[?997;2n");
+    assert(vt_encode_color_scheme(vt, scheme, &length));
+    assert(length == 9 && memcmp(scheme, "\033[?997;2n", 9) == 0);
+    assert(!vt_encode_color_scheme(vt, NULL, &length));
+    assert(!vt_encode_color_scheme(vt, scheme, NULL));
+
+    assert(vt_set_color_scheme(vt, false, true));
+    feed(vt, "\033[?996n");
+    expect_reply(vt, "");
+    assert(!vt_encode_color_scheme(vt, scheme, &length) && length == 0);
+
+    // Host color scheme survives RIS and explicit reset; mode 2031 does not.
+    assert(vt_set_color_scheme(vt, true, true));
+    feed(vt, "\033c");
+    assert(vt_mode(vt, VT_MODE_REPORT_COLOR_SCHEME, &on) && !on);
+    assert(!vt_encode_color_scheme(vt, scheme, &length));
+    feed(vt, "\033[?996n");
+    expect_reply(vt, "\033[?997;1n");
+    feed(vt, "\033[?2031h");
+    assert(vt_reset(vt));
+    assert(vt_mode(vt, VT_MODE_REPORT_COLOR_SCHEME, &on) && !on);
+    assert(!vt_encode_color_scheme(vt, scheme, &length));
+    feed(vt, "\033[?996n");
+    expect_reply(vt, "\033[?997;1n");
+    vt_destroy(vt);
+}
+
+static void test_resize_request_and_2048(void) {
+    GhosttyVt *vt = vt_create_pixels(10, 4, 9, 18);
+    assert(vt);
+    int32_t rows = 7, columns = 7;
+    assert(!vt_take_resize_request(NULL, &rows, &columns));
+    assert(!vt_take_resize_request(vt, NULL, &columns));
+    assert(!vt_take_resize_request(vt, &rows, NULL));
+    assert(!vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 0 && columns == 0);
+
+    feed(vt, "\033[8;30;100t");
+    assert(!vt_take_resize_request(vt, &rows, &columns));
+    VtState state;
+    assert(vt_get_state(vt, &state) && state.columns == 10 && state.rows == 4);
+    assert(!vt_set_resize_window_enabled(NULL, true));
+    assert(vt_set_resize_window_enabled(vt, true));
+
+    feed(vt, "\033[8;2");
+    feed(vt, "0;80t");
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 20 && columns == 80);
+    assert(!vt_take_resize_request(vt, &rows, &columns));
+
+    feed(vt, "\033[8;30;100t\033[8;;120t");
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 0 && columns == 120);
+    feed(vt, "\033[8;0;0t");
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 0 && columns == 0);
+    feed(vt, "\033[?40h\033[?3h");
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 0 && columns == 132);
+    assert(vt_get_state(vt, &state) && state.columns == 10 && state.rows == 4);
+
+    feed(vt, "\033[8;21;81t");
+    assert(vt_set_resize_window_enabled(vt, false));
+    assert(!vt_take_resize_request(vt, &rows, &columns));
+    feed(vt, "\033[8;22;82t");
+    assert(!vt_take_resize_request(vt, &rows, &columns));
+    assert(vt_set_resize_window_enabled(vt, true));
+
+    feed(vt, "\033[8;23;83t");
+    feed(vt, "\033c");
+    assert(!vt_take_resize_request(vt, &rows, &columns));
+    feed(vt, "\033[8;24;84t");
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 24 && columns == 84);
+    feed(vt, "\033[8;25;85t");
+    assert(vt_reset(vt));
+    assert(!vt_take_resize_request(vt, &rows, &columns));
+    feed(vt, "\033[8;26;86t");
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 26 && columns == 86);
+
+    bool on = true;
+    assert(vt_mode(vt, VT_MODE_IN_BAND_SIZE_REPORTS, &on) && !on);
+    feed(vt, "\033[?2048h");
+    assert(vt_mode(vt, VT_MODE_IN_BAND_SIZE_REPORTS, &on) && on);
+    expect_reply(vt, "\033[48;4;10;72;90t");
+    assert(vt_resize_pixels(vt, 12, 5, 11, 19));
+    expect_reply(vt, "\033[48;5;12;95;132t");
+    feed(vt, "\033[?2048l");
+    assert(vt_mode(vt, VT_MODE_IN_BAND_SIZE_REPORTS, &on) && !on);
+    assert(vt_resize_pixels(vt, 10, 4, 9, 18));
+    expect_reply(vt, "");
+
+    feed(vt, "\033[?2048h");
+    expect_reply(vt, "\033[48;4;10;72;90t");
+    assert(vt_reset(vt));
+    assert(vt_mode(vt, VT_MODE_IN_BAND_SIZE_REPORTS, &on) && !on);
+    assert(vt_resize_pixels(vt, 11, 4, 9, 18));
+    expect_reply(vt, "");
+    feed(vt, "\033[?2048h");
+    expect_reply(vt, "\033[48;4;11;72;99t");
+    feed(vt, "\033c");
+    assert(vt_mode(vt, VT_MODE_IN_BAND_SIZE_REPORTS, &on) && !on);
+    assert(vt_resize_pixels(vt, 10, 4, 9, 18));
+    expect_reply(vt, "");
+    feed(vt, "\033[?2048h");
+    expect_reply(vt, "\033[48;4;10;72;90t");
+
+    // Enabling after a nearly full reply batch still sets the mode; overflow drops the batch.
+    feed(vt, "\033[?2048l");
+    char queries[682 * 4];
+    for (size_t i = 0; i < 682; i++) memcpy(queries + i * 4, "\033[6n", 4);
+    assert(vt_feed(vt, (const uint8_t *)queries, sizeof(queries)));
+    assert(!vt_feed(vt, (const uint8_t *)"\033[?2048h", 8));
+    uint8_t discarded[VT_REPLY_LIMIT];
+    assert(vt_drain(vt, discarded) == 0);
+    assert(vt_mode(vt, VT_MODE_IN_BAND_SIZE_REPORTS, &on) && on);
+    feed(vt, "\033[?2048l");
+    expect_reply(vt, "");
+    feed(vt, "\033[?2048h");
+    expect_reply(vt, "\033[48;4;10;72;90t");
+    vt_destroy(vt);
+}
+
 int main(void) {
     test_viewport_state_modes_and_events();
     test_scrollback_and_viewport_scroll();
@@ -1557,6 +1919,11 @@ int main(void) {
     test_metadata_tracking();
     test_colors_snapshot();
     test_hyperlink_limits();
+    test_notification_queue();
+    test_progress_state();
+    test_render_hold_and_modes();
+    test_focus_and_color_scheme();
+    test_resize_request_and_2048();
     test_kitty_direct_and_fetch();
     test_kitty_storage_formats_and_caps();
     test_kitty_allocator_budget();

@@ -181,6 +181,121 @@ Java_com_termux_terminal_GhosttyVt_nativeEncodeKey(
     return output;
 }
 
+JNIEXPORT jint JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeNotificationCount(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    return (jint)vt_notification_count(owner(handle));
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeNotification(JNIEnv *env, jclass cls, jlong handle,
+                                                     jint index, jint field) {
+    (void)cls;
+    if (index < 0 || (field != 0 && field != 1)) return NULL;
+    uint8_t *title = NULL, *body = NULL;
+    size_t title_length = 0, body_length = 0;
+    if (!vt_copy_notification(owner(handle), (size_t)index, &title, &title_length,
+                              &body, &body_length)) return NULL;
+    const uint8_t *copy = field == 0 ? title : body;
+    size_t length = field == 0 ? title_length : body_length;
+    jbyteArray result = NULL;
+    if (length <= INT_MAX) {
+        result = (*env)->NewByteArray(env, (jsize)length);
+        if (result && length)
+            (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (jbyte *)copy);
+    }
+    free(title);
+    free(body);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeClearNotifications(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    vt_clear_notifications(owner(handle));
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeProgress(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    int32_t state, percent;
+    bool valid;
+    if (!vt_get_progress(owner(handle), &state, &percent, &valid)) return NULL;
+    int32_t words[3] = {state, percent, valid ? 1 : 0};
+    return copy_int_array(env, words, 3);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeRenderHeld(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    return vt_render_held(owner(handle)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeMode(JNIEnv *env, jclass cls, jlong handle, jint mode) {
+    (void)env;
+    (void)cls;
+    if (mode < 0 || mode > 0x7fff) return -1;
+    bool enabled;
+    if (!vt_mode(owner(handle), (uint16_t)mode, &enabled)) return -1;
+    return enabled ? 1 : 0;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeSetColorScheme(JNIEnv *env, jclass cls, jlong handle,
+                                                       jboolean valid, jboolean dark) {
+    (void)env;
+    (void)cls;
+    return vt_set_color_scheme(owner(handle), valid == JNI_TRUE, dark == JNI_TRUE)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeEncodeFocus(JNIEnv *env, jclass cls, jlong handle,
+                                                    jboolean gained) {
+    (void)cls;
+    uint8_t output[VT_FOCUS_OUTPUT_LIMIT];
+    size_t length = 0;
+    if (!vt_encode_focus(owner(handle), gained == JNI_TRUE, output, &length)) return NULL;
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)length);
+    if (result && length)
+        (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (jbyte *)output);
+    return result;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeEncodeColorScheme(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    uint8_t output[VT_COLOR_SCHEME_OUTPUT_LIMIT];
+    size_t length = 0;
+    if (!vt_encode_color_scheme(owner(handle), output, &length)) return NULL;
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)length);
+    if (result && length)
+        (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (jbyte *)output);
+    return result;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeSetResizeWindowEnabled(JNIEnv *env, jclass cls,
+                                                               jlong handle, jboolean enabled) {
+    (void)env;
+    (void)cls;
+    return vt_set_resize_window_enabled(owner(handle), enabled == JNI_TRUE)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeTakeResizeRequest(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    int32_t rows, columns;
+    if (!vt_take_resize_request(owner(handle), &rows, &columns)) return NULL;
+    int32_t words[2] = {rows, columns};
+    return copy_int_array(env, words, 2);
+}
+
 JNIEXPORT void JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeDestroy(JNIEnv *env, jclass cls, jlong handle) {
     (void)env;

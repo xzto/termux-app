@@ -203,18 +203,90 @@ static void pwd_changed(GhosttyTerminal terminal, void *userdata) {
     ((GhosttyVt *)userdata)->metadata_changed[VT_METADATA_PWD] = true;
 }
 
+static void clear_transient_state(GhosttyVt *vt) {
+    vt->notification_count = 0;
+    vt->progress_state = GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE;
+    vt->progress_percent = -1;
+    vt->progress_valid = false;
+    vt->render_held = false;
+    vt->resize_request_valid = false;
+    vt->resize_rows = 0;
+    vt->resize_columns = 0;
+}
+
 static void reset_callback(GhosttyTerminal terminal, void *userdata) {
     (void)terminal;
     GhosttyVt *vt = userdata;
     // RIS clears title and pwd without firing their changed callbacks.
     vt->metadata_changed[VT_METADATA_TITLE] = true;
     vt->metadata_changed[VT_METADATA_PWD] = true;
+    clear_transient_state(vt);
 }
 
 static void bell_callback(GhosttyTerminal terminal, void *userdata) {
     (void)terminal;
     GhosttyVt *vt = userdata;
     vt->events |= VT_EVENT_BELL;
+}
+
+static void desktop_notification_callback(
+    GhosttyTerminal terminal, void *userdata,
+    const GhosttyTerminalDesktopNotification *notification) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    if (!notification || vt->notification_count >= VT_NOTIFICATION_MAX) return;
+    GhosttyString title = notification->title;
+    GhosttyString body = notification->body;
+    if ((!title.ptr && title.len) || (!body.ptr && body.len)) return;
+    size_t title_length = title.len > VT_NOTIFICATION_TEXT_LIMIT
+        ? VT_NOTIFICATION_TEXT_LIMIT : title.len;
+    size_t body_length = body.len > VT_NOTIFICATION_TEXT_LIMIT
+        ? VT_NOTIFICATION_TEXT_LIMIT : body.len;
+    size_t index = vt->notification_count++;
+    if (title_length) memcpy(vt->notifications[index].title, title.ptr, title_length);
+    if (body_length) memcpy(vt->notifications[index].body, body.ptr, body_length);
+    vt->notifications[index].title_length = title_length;
+    vt->notifications[index].body_length = body_length;
+}
+
+static void progress_report_callback(GhosttyTerminal terminal, void *userdata,
+                                     const GhosttyTerminalProgressReport *report) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    if (!report) return;
+    vt->progress_state = (int32_t)report->state;
+    vt->progress_percent = (int32_t)report->progress;
+    vt->progress_valid = report->state != GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE;
+    if (!vt->progress_valid) {
+        vt->progress_state = GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE;
+        vt->progress_percent = -1;
+    }
+}
+
+static void render_hold_callback(GhosttyTerminal terminal, void *userdata, bool held) {
+    (void)terminal;
+    ((GhosttyVt *)userdata)->render_held = held;
+}
+
+static bool color_scheme_callback(GhosttyTerminal terminal, void *userdata,
+                                  GhosttyColorScheme *out_scheme) {
+    (void)terminal;
+    const GhosttyVt *vt = userdata;
+    if (!out_scheme || !vt->color_scheme_valid) return false;
+    *out_scheme = vt->color_scheme_dark ? GHOSTTY_COLOR_SCHEME_DARK
+                                        : GHOSTTY_COLOR_SCHEME_LIGHT;
+    return true;
+}
+
+static void resize_window_callback(GhosttyTerminal terminal, void *userdata,
+                                   const GhosttyTerminalResizeWindow *request) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    if (!vt->resize_window_enabled || !request ||
+        request->tag != GHOSTTY_TERMINAL_RESIZE_WINDOW_GRID) return;
+    vt->resize_rows = request->value.grid.rows;
+    vt->resize_columns = request->value.grid.columns;
+    vt->resize_request_valid = true;
 }
 
 static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
@@ -233,6 +305,16 @@ static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, title_changed) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_PWD_CHANGED, pwd_changed) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESET, reset_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION,
+                                desktop_notification_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT,
+                                progress_report_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RENDER_HOLD,
+                                render_hold_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME,
+                                color_scheme_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESIZE_WINDOW,
+                                resize_window_callback) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
                                 &image_limit) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_APC_MAX_BYTES_KITTY,
@@ -508,6 +590,7 @@ bool vt_reset(GhosttyVt *vt) {
     vt->render_state = next_state;
     vt->image_iterator = next_images;
     vt->scroll_counter = 0;
+    clear_transient_state(vt);
     if (had_terminal)
         finish_events(vt);
     else
@@ -539,6 +622,129 @@ bool vt_take_metadata_changed(GhosttyVt *vt, VtMetadata field) {
     bool changed = vt->metadata_changed[field];
     vt->metadata_changed[field] = false;
     return changed;
+}
+
+static uint8_t *copy_bounded_string(const uint8_t *source, size_t length) {
+    uint8_t *copy = malloc(length + 1);
+    if (!copy) return NULL;
+    if (length) memcpy(copy, source, length);
+    copy[length] = 0;
+    return copy;
+}
+
+size_t vt_notification_count(const GhosttyVt *vt) {
+    return vt ? vt->notification_count : 0;
+}
+
+bool vt_copy_notification(const GhosttyVt *vt, size_t index,
+                          uint8_t **title, size_t *title_length,
+                          uint8_t **body, size_t *body_length) {
+    if (!vt || !title || !title_length || !body || !body_length) return false;
+    *title = NULL;
+    *title_length = 0;
+    *body = NULL;
+    *body_length = 0;
+    if (index >= vt->notification_count) return false;
+    const size_t title_len = vt->notifications[index].title_length;
+    const size_t body_len = vt->notifications[index].body_length;
+    uint8_t *title_copy = copy_bounded_string(vt->notifications[index].title, title_len);
+    uint8_t *body_copy = copy_bounded_string(vt->notifications[index].body, body_len);
+    if (!title_copy || !body_copy) {
+        free(title_copy);
+        free(body_copy);
+        return false;
+    }
+    *title = title_copy;
+    *title_length = title_len;
+    *body = body_copy;
+    *body_length = body_len;
+    return true;
+}
+
+void vt_clear_notifications(GhosttyVt *vt) {
+    if (vt) vt->notification_count = 0;
+}
+
+bool vt_get_progress(const GhosttyVt *vt, int32_t *state, int32_t *percent, bool *valid) {
+    if (!vt || !state || !percent || !valid) return false;
+    *valid = vt->progress_valid;
+    *state = vt->progress_valid ? vt->progress_state : GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE;
+    *percent = vt->progress_valid ? vt->progress_percent : -1;
+    return true;
+}
+
+bool vt_render_held(const GhosttyVt *vt) {
+    return vt && vt->render_held;
+}
+
+bool vt_mode(const GhosttyVt *vt, uint16_t mode, bool *out) {
+    if (!vt || !out || mode > 0x7fffu) return false;
+    *out = false;
+    return read_mode(vt->terminal, ghostty_mode_new(mode, false), out);
+}
+
+bool vt_set_color_scheme(GhosttyVt *vt, bool valid, bool dark) {
+    if (!vt) return false;
+    vt->color_scheme_valid = valid;
+    vt->color_scheme_dark = dark;
+    return true;
+}
+
+bool vt_encode_focus(const GhosttyVt *vt, bool gained,
+                     uint8_t out[VT_FOCUS_OUTPUT_LIMIT], size_t *length) {
+    if (!vt || !out || !length) return false;
+    *length = 0;
+    bool enabled = false;
+    if (!read_mode(vt->terminal, GHOSTTY_MODE_FOCUS_EVENT, &enabled) || !enabled)
+        return false;
+    size_t written = 0;
+    GhosttyResult result = ghostty_focus_encode(
+        gained ? GHOSTTY_FOCUS_GAINED : GHOSTTY_FOCUS_LOST,
+        out, VT_FOCUS_OUTPUT_LIMIT, &written);
+    if (result != GHOSTTY_SUCCESS || written > VT_FOCUS_OUTPUT_LIMIT) return false;
+    *length = written;
+    return true;
+}
+
+bool vt_encode_color_scheme(const GhosttyVt *vt,
+                            uint8_t out[VT_COLOR_SCHEME_OUTPUT_LIMIT], size_t *length) {
+    if (!vt || !out || !length) return false;
+    *length = 0;
+    bool enabled = false;
+    if (!vt->color_scheme_valid ||
+        !read_mode(vt->terminal, GHOSTTY_MODE_REPORT_COLOR_SCHEME, &enabled) || !enabled)
+        return false;
+    size_t written = 0;
+    GhosttyResult result = ghostty_color_scheme_report_encode(
+        vt->color_scheme_dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT,
+        out, VT_COLOR_SCHEME_OUTPUT_LIMIT, &written);
+    if (result != GHOSTTY_SUCCESS || written > VT_COLOR_SCHEME_OUTPUT_LIMIT) return false;
+    *length = written;
+    return true;
+}
+
+bool vt_set_resize_window_enabled(GhosttyVt *vt, bool enabled) {
+    if (!vt) return false;
+    vt->resize_window_enabled = enabled;
+    if (!enabled) {
+        vt->resize_request_valid = false;
+        vt->resize_rows = 0;
+        vt->resize_columns = 0;
+    }
+    return true;
+}
+
+bool vt_take_resize_request(GhosttyVt *vt, int32_t *rows, int32_t *columns) {
+    if (!vt || !rows || !columns) return false;
+    *rows = 0;
+    *columns = 0;
+    if (!vt->resize_request_valid) return false;
+    *rows = vt->resize_rows;
+    *columns = vt->resize_columns;
+    vt->resize_request_valid = false;
+    vt->resize_rows = 0;
+    vt->resize_columns = 0;
+    return true;
 }
 
 static int32_t rgb(GhosttyColorRgb value) {
