@@ -196,7 +196,10 @@ public class GhosttyGraphicsBridgeTest extends TestCase {
         try {
             TerminalGraphics graphics = backend.getGraphics();
             feed(backend, "\033_Ga=T,f=32,i=1,s=1,v=1,q=2;/wAA/w==\033\\");
+            feed(backend, "\033_Ga=f,f=32,i=1,s=1,v=1,z=40,q=2;AAD//w==\033\\");
             feed(backend, "\033_Ga=a,i=1,r=1,z=30,q=2\033\\");
+            assertEquals(-1L, backend.getGraphicsFrame().getNextAnimationMs());
+            feed(backend, "\033_Ga=a,i=1,s=3,q=2\033\\");
             long nextMs = backend.getGraphicsFrame().getNextAnimationMs();
             assertTrue(nextMs >= 0);
             GraphicsFrame clamped = graphics.prepareGraphics(0);
