@@ -10,14 +10,14 @@ import android.graphics.Typeface;
 import android.os.Build;
 
 import com.termux.terminal.TerminalBitmap;
-import com.termux.terminal.TerminalBuffer;
+import com.termux.terminal.TerminalCellRow;
 import com.termux.terminal.TerminalEmulator;
-import com.termux.terminal.TerminalRow;
+import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
 import com.termux.terminal.WcWidth;
 
 /**
- * Renderer of a {@link TerminalEmulator} into a {@link Canvas}.
+ * Renderer of a {@link TerminalViewport} into a {@link Canvas}.
  * <p/>
  * Saves font metrics, so needs to be recreated each time the typeface or font size changes.
  */
@@ -84,17 +84,16 @@ public final class TerminalRenderer {
     }
 
     /** Render the terminal to a canvas with at a specified row scroll, and an optional rectangular selection. */
-    public final void render(TerminalEmulator mEmulator, Canvas canvas, int topRow,
+    public final void render(TerminalViewport viewport, Canvas canvas, int topRow,
                              int selectionY1, int selectionY2, int selectionX1, int selectionX2) {
-        final boolean reverseVideo = mEmulator.isReverseVideo();
-        final int endRow = topRow + mEmulator.mRows;
-        final int columns = mEmulator.mColumns;
-        final int cursorCol = mEmulator.getCursorCol();
-        final int cursorRow = mEmulator.getCursorRow();
-        final boolean cursorVisible = mEmulator.shouldCursorBeVisible();
-        final TerminalBuffer screen = mEmulator.getScreen();
-        final int[] palette = mEmulator.mColors.mCurrentColors;
-        final int cursorShape = mEmulator.getCursorStyle();
+        final boolean reverseVideo = viewport.isReverseVideo();
+        final int endRow = topRow + viewport.getRows();
+        final int columns = viewport.getColumns();
+        final int cursorCol = viewport.getCursorCol();
+        final int cursorRow = viewport.getCursorRow();
+        final boolean cursorVisible = viewport.shouldCursorBeVisible();
+        final int[] palette = viewport.getColors().mCurrentColors;
+        final int cursorShape = viewport.getCursorStyle();
 
         if (reverseVideo)
             canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
@@ -107,11 +106,12 @@ public final class TerminalRenderer {
             int selx1 = -1, selx2 = -1;
             if (row >= selectionY1 && row <= selectionY2) {
                 if (row == selectionY1) selx1 = selectionX1;
-                selx2 = (row == selectionY2) ? selectionX2 : mEmulator.mColumns;
+                selx2 = (row == selectionY2) ? selectionX2 : columns;
             }
 
-            TerminalRow lineObject = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(row));
-            final char[] line = lineObject.mText;
+            TerminalCellRow lineObject = viewport.getRow(row);
+            if (lineObject == null) continue;
+            final char[] line = lineObject.getText();
             final int charsUsedInLine = lineObject.getSpaceUsed();
 
             long lastRunStyle = 0;
@@ -170,10 +170,10 @@ public final class TerminalRenderer {
 
                     // Draw the batched bitmap slice spanning (bitmapRunStartColumn, bitmapRunEndColumn).
                     final float bitmapTop = heightOffset - mFontLineSpacing;
-                    final TerminalBitmap terminalBitmap = screen.getTerminalBitmap(style);
+                    final TerminalBitmap terminalBitmap = viewport.getTerminalBitmap(style);
                     final Bitmap bitmap = terminalBitmap != null ? terminalBitmap.getBitmap() : null;
                     if (bitmap != null && !bitmap.isRecycled()) {
-                        screen.setSixelRect(style, terminalBitmap, mReusableBitmapSrcRect);
+                        viewport.setSixelRect(style, terminalBitmap, mReusableBitmapSrcRect);
 
                         final int runColumns = bitmapRunEndColumn - bitmapRunStartColumn;
                         final int srcCellWidth = mReusableBitmapSrcRect.width();
