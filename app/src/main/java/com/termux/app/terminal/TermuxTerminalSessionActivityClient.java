@@ -30,6 +30,7 @@ import com.termux.shared.logger.Logger;
 import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
+import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
 
 import java.io.File;
@@ -185,8 +186,27 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (!mActivity.isVisible()) return;
 
         String text = ShareUtils.getTextStringFromClipboardIfSet(mActivity, true);
-        if (text != null)
-            mActivity.getTerminalView().mEmulator.paste(text);
+        if (text == null) return;
+        TerminalSession targetSession = session != null ? session : mActivity.getCurrentSession();
+        if (targetSession != null)
+            pasteText(targetSession, text);
+    }
+
+    /** Mirrors the existing emulator paste policy until the session exposes a backend-neutral paste. */
+    static void pasteText(@NonNull TerminalSession session, @NonNull String text) {
+        TerminalViewport viewport = session.getViewport();
+        if (viewport == null) return;
+
+        // First: Always remove escape key and C1 control characters [0x80,0x9F]:
+        text = text.replaceAll("(\u001B|[\u0080-\u009F])", "");
+        // Second: Replace all newlines (\n) or CRLF (\r\n) with carriage returns (\r).
+        text = text.replaceAll("\r?\n", "\r");
+
+        // Then: Implement bracketed paste mode if enabled:
+        boolean bracketed = viewport.isBracketedPasteMode();
+        if (bracketed) session.write("\033[200~");
+        session.write(text);
+        if (bracketed) session.write("\033[201~");
     }
 
     @Override
@@ -498,8 +518,10 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
             TerminalColors.COLOR_SCHEME.updateWith(props);
             TerminalSession session = mActivity.getCurrentSession();
-            if (session != null && session.getEmulator() != null) {
-                session.getEmulator().mColors.reset();
+            TerminalViewport viewport = session != null ? session.getViewport() : null;
+            TerminalColors colors = viewport != null ? viewport.getColors() : null;
+            if (colors != null) {
+                colors.reset();
             }
             updateBackgroundColor();
 
@@ -513,8 +535,10 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     public void updateBackgroundColor() {
         if (!mActivity.isVisible()) return;
         TerminalSession session = mActivity.getCurrentSession();
-        if (session != null && session.getEmulator() != null) {
-            mActivity.getWindow().getDecorView().setBackgroundColor(session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
+        TerminalViewport viewport = session != null ? session.getViewport() : null;
+        TerminalColors colors = viewport != null ? viewport.getColors() : null;
+        if (colors != null) {
+            mActivity.getWindow().getDecorView().setBackgroundColor(colors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
         }
     }
 
