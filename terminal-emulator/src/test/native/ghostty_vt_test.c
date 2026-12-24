@@ -724,7 +724,233 @@ static void test_kitty_placements_kinds(void) {
     vt_destroy(vt);
 }
 
+static void test_viewport_state_modes_and_events(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt != NULL);
+    VtState state;
+    assert(vt_get_state(vt, &state));
+    assert(state.columns == 10 && state.rows == 4);
+    assert(state.history_rows == 0 && state.viewport_top_row == 0);
+    assert(state.cursor_col == 0 && state.cursor_row == 0);
+    assert(state.cursor_style == VT_CURSOR_STYLE_BLOCK);
+    assert((state.flags & VT_STATE_CURSOR_VISIBLE) != 0);
+    assert((state.flags & VT_STATE_VIEWPORT_ACTIVE) != 0);
+    assert((state.flags & (VT_STATE_ALTERNATE_SCREEN | VT_STATE_REVERSE_VIDEO |
+                           VT_STATE_MOUSE_TRACKING | VT_STATE_CURSOR_KEYS_APP |
+                           VT_STATE_KEYPAD_APP | VT_STATE_BRACKETED_PASTE |
+                           VT_STATE_CURSOR_BLINKING)) == 0);
+    assert(vt_take_events(vt) == 0);
+
+    feed(vt, "\033[?1049h\033[?5h\033[?1000h\033[?1h\033[?66h\033[?2004h\033[?12h\033[3;4H\033[3 q");
+    assert(vt_get_state(vt, &state));
+    assert((state.flags & VT_STATE_ALTERNATE_SCREEN) != 0);
+    assert((state.flags & VT_STATE_REVERSE_VIDEO) != 0);
+    assert((state.flags & VT_STATE_MOUSE_TRACKING) != 0);
+    assert((state.flags & VT_STATE_CURSOR_KEYS_APP) != 0);
+    assert((state.flags & VT_STATE_KEYPAD_APP) != 0);
+    assert((state.flags & VT_STATE_BRACKETED_PASTE) != 0);
+    assert((state.flags & VT_STATE_CURSOR_BLINKING) != 0);
+    assert(state.cursor_col == 3 && state.cursor_row == 2);
+    assert(state.cursor_style == VT_CURSOR_STYLE_UNDERLINE);
+    assert(vt_take_events(vt) & VT_EVENT_CURSOR);
+
+    feed(vt, "\033[6 q");
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_style == VT_CURSOR_STYLE_BAR);
+    feed(vt, "\033[?25l");
+    assert(vt_get_state(vt, &state));
+    assert((state.flags & VT_STATE_CURSOR_VISIBLE) == 0);
+    assert(vt_take_events(vt) & VT_EVENT_CURSOR);
+    feed(vt, "\033[?25h");
+    assert(vt_take_events(vt) & VT_EVENT_CURSOR);
+
+    feed(vt, "\a");
+    assert((vt_take_events(vt) & VT_EVENT_BELL) != 0);
+    assert(vt_take_events(vt) == 0);
+
+    assert(vt_set_color(vt, VT_COLOR_FOREGROUND, 0xff112233));
+    assert(vt_get_state(vt, &state));
+    assert(state.foreground == (int32_t)0xff112233u);
+    assert((state.flags & VT_STATE_FOREGROUND_SET) != 0);
+    assert((vt_take_events(vt) & VT_EVENT_COLORS) != 0);
+    assert(vt_reset_color(vt, VT_COLOR_FOREGROUND));
+    assert(vt_get_state(vt, &state));
+    assert(state.foreground == -1);
+    assert((state.flags & VT_STATE_FOREGROUND_SET) == 0);
+    assert((vt_take_events(vt) & VT_EVENT_COLORS) != 0);
+    vt_destroy(vt);
+}
+
+static void test_scrollback_and_viewport_scroll(void) {
+    GhosttyVt *vt = vt_create(10, 3);
+    assert(vt != NULL);
+    char line[32];
+    for (int i = 0; i < 8; i++) {
+        int length = snprintf(line, sizeof(line), "L%d\r\n", i);
+        assert(vt_feed(vt, (const uint8_t *)line, (size_t)length));
+    }
+    VtState state;
+    assert(vt_get_state(vt, &state));
+    assert(state.history_rows > 0);
+    assert(state.viewport_top_row == 0);
+    assert((state.flags & VT_STATE_VIEWPORT_ACTIVE) != 0);
+    assert(vt_scroll_counter(vt) > 0);
+    vt_clear_scroll_counter(vt);
+    assert(vt_scroll_counter(vt) == 0);
+    assert(vt_get_state(vt, &state));
+    assert(state.scroll_counter == 0);
+
+    assert(vt_scroll_viewport(vt, -1));
+    assert(vt_get_state(vt, &state));
+    assert(state.viewport_top_row == -1);
+    assert((state.flags & VT_STATE_VIEWPORT_ACTIVE) == 0);
+    assert(vt_set_viewport_row(vt, 0));
+    assert(vt_get_state(vt, &state));
+    assert(state.viewport_top_row == -state.history_rows);
+    assert(vt_set_viewport_row(vt, (uint32_t)state.history_rows));
+    assert(vt_get_state(vt, &state));
+    assert(state.viewport_top_row == 0);
+    assert((state.flags & VT_STATE_VIEWPORT_ACTIVE) != 0);
+
+    // The oldest history row is addressable with a negative external row.
+    size_t count;
+    int32_t *row = vt_copy_row(vt, -state.history_rows, &count);
+    assert(row != NULL && count >= (size_t)VT_ROW_HEADER);
+    assert(row[0] == -state.history_rows && row[1] == 10);
+    free(row);
+
+    // Scrollback stays under the configured line limit even with a long run.
+    size_t batch = 4096;
+    uint8_t *newlines = malloc(batch);
+    assert(newlines != NULL);
+    memset(newlines, '\n', batch);
+    for (int i = 0; i < 5; i++) assert(vt_feed(vt, newlines, batch));
+    free(newlines);
+    assert(vt_get_state(vt, &state));
+    assert(state.history_rows >= 2000);
+    assert(state.history_rows <= 6000);
+    vt_destroy(vt);
+}
+
+static void test_row_copy_utf16_styles_and_history(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt != NULL);
+    feed(vt, "\033[1;1H\xe4\xb8\xad");            // Wide CJK at column 0.
+    feed(vt, "\033[1;3HA\xcc\x81");              // Combining acute at column 2.
+    feed(vt, "\033[1;5H\033[1;2;3;4;5;7;8;9;38;5;123;48;2;12;34;56mZ");
+    size_t count;
+    int32_t *row = vt_copy_row(vt, 0, &count);
+    assert(row != NULL);
+    assert(row[0] == 0 && row[1] == 10);
+    assert(row[2] == 0);
+    size_t base = (size_t)VT_ROW_HEADER + (size_t)row[1] * VT_ROW_CELL;
+    assert(row[3] > 0);
+    assert(row[4] == (int32_t)(base + (size_t)row[3]));
+    assert(count == base + (size_t)row[3]);
+    assert((size_t)row[4] == count);
+
+    // Wide cell text/width followed by a spacer tail with no text.
+    int32_t *wide = row + VT_ROW_HEADER;
+    assert(wide[0] == 0 && wide[1] == 1 && wide[2] == 2);
+    assert(row[base] == 0x4e2d);
+    int32_t *spacer = row + VT_ROW_HEADER + VT_ROW_CELL;
+    assert(spacer[1] == 0 && spacer[2] == 0);
+    int32_t *combined = row + VT_ROW_HEADER + 2 * VT_ROW_CELL;
+    assert(combined[1] == 2 && combined[2] == 1);
+    assert(row[base + combined[0]] == 'A');
+    assert(row[base + combined[0] + 1] == 0x0301);
+
+    int32_t *styled = row + VT_ROW_HEADER + 4 * VT_ROW_CELL;
+    assert(styled[1] == 1 && styled[2] == 1);
+    assert(row[base + styled[0]] == 'Z');
+    uint64_t style = ((uint64_t)(uint32_t)styled[4] << 32) | (uint32_t)styled[3];
+    assert((style & 0x1ffu) == (1u | 2u | 4u | 8u | 16u | 32u | 64u | 256u));
+    assert(((style >> 40) & 0x1ffu) == 123);
+    assert((style & (UINT64_C(1) << 10)) != 0);
+    assert(((style >> 16) & 0xffffffu) == 0x0c2238u);
+
+    // A blank cell emits a space so the row covers every column.
+    int32_t *blank = row + VT_ROW_HEADER + 3 * VT_ROW_CELL;
+    assert(blank[1] == 1 && blank[2] == 1);
+    assert(row[base + blank[0]] == ' ');
+    free(row);
+
+    // Soft wrap flag and wrapped active row content.
+    feed(vt, "\033[2;1H0123456789X");
+    row = vt_copy_row(vt, 1, &count);
+    assert(row != NULL);
+    assert(row[0] == 1 && row[2] == 1);
+    free(row);
+    row = vt_copy_row(vt, 2, &count);
+    assert(row != NULL && row[0] == 2);
+    assert(row[VT_ROW_HEADER + 0] == 0);
+    free(row);
+
+    // History row copy with negative external coordinate.
+    feed(vt, "\033[4;1H\r\nA\r\nB\r\nC");
+    VtState state;
+    assert(vt_get_state(vt, &state));
+    assert(state.history_rows > 0);
+    row = vt_copy_row(vt, -1, &count);
+    assert(row != NULL && row[0] == -1);
+    free(row);
+
+    // Invalid rows and arguments fail without returning a partial frame.
+    assert(vt_copy_row(vt, -state.history_rows - 1, &count) == NULL && count == 0);
+    assert(vt_copy_row(vt, state.rows, &count) == NULL && count == 0);
+    assert(vt_copy_row(vt, INT32_MIN, &count) == NULL && count == 0);
+    assert(vt_copy_row(NULL, 0, &count) == NULL);
+    assert(vt_copy_row(vt, 0, NULL) == NULL);
+    vt_destroy(vt);
+}
+
+static void test_palette_and_mode_colors(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt != NULL);
+    int32_t original[VT_PALETTE_SIZE];
+    int32_t palette[VT_PALETTE_SIZE];
+    assert(vt_copy_palette(vt, original));
+    memcpy(palette, original, sizeof(palette));
+    palette[1] = 0xff123456;
+    assert(vt_set_palette(vt, palette));
+    assert((vt_take_events(vt) & VT_EVENT_COLORS) != 0);
+    assert(vt_copy_palette(vt, palette));
+    assert(palette[1] == (int32_t)0xff123456u);
+    assert(vt_reset_palette(vt));
+    assert(vt_copy_palette(vt, palette));
+    assert(memcmp(palette, original, sizeof(palette)) == 0);
+    assert((vt_take_events(vt) & VT_EVENT_COLORS) != 0);
+
+    feed(vt, "\033]4;2;#010203\033\\");
+    assert(vt_copy_palette(vt, palette));
+    assert(palette[2] == (int32_t)0xff010203u);
+    assert((vt_take_events(vt) & VT_EVENT_COLORS) != 0);
+
+    VtState state;
+    assert(vt_set_color(vt, VT_COLOR_BACKGROUND, 0xff010203));
+    assert(vt_get_state(vt, &state));
+    assert(state.background == (int32_t)0xff010203u);
+    assert(vt_set_color(vt, VT_COLOR_CURSOR, 0xff102030));
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_color == (int32_t)0xff102030u);
+    assert((vt_take_events(vt) & VT_EVENT_COLORS) != 0);
+    assert(vt_reset_color(vt, VT_COLOR_BACKGROUND));
+    assert(vt_get_state(vt, &state));
+    assert(state.background == -1);
+
+    // Invalid color/palette values fail without mutating.
+    assert(!vt_set_palette(vt, NULL));
+    assert(!vt_set_color(vt, (VtColorSlot)7, 0xff000000));
+    assert(!vt_get_state(vt, NULL));
+    assert(!vt_get_state(NULL, &state));
+    vt_destroy(vt);
+}
+
 int main(void) {
+    test_viewport_state_modes_and_events();
+    test_scrollback_and_viewport_scroll();
+    test_row_copy_utf16_styles_and_history();
+    test_palette_and_mode_colors();
     test_invalid_dimensions();
     test_session_operations();
     test_title_byte_limit();

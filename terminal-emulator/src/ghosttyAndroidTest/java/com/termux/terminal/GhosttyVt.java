@@ -12,6 +12,45 @@ final class GhosttyVt implements AutoCloseable {
         System.loadLibrary("termux-ghostty");
     }
 
+    static final int STATE_COLUMNS = 0;
+    static final int STATE_ROWS = 1;
+    static final int STATE_HISTORY_ROWS = 2;
+    static final int STATE_VIEWPORT_TOP_ROW = 3;
+    static final int STATE_CURSOR_COL = 4;
+    static final int STATE_CURSOR_ROW = 5;
+    static final int STATE_CURSOR_STYLE = 6;
+    static final int STATE_SCROLL_COUNTER = 7;
+    static final int STATE_FOREGROUND = 8;
+    static final int STATE_BACKGROUND = 9;
+    static final int STATE_CURSOR_COLOR = 10;
+    static final int STATE_FLAGS = 11;
+    static final int STATE_WORD_COUNT = 12;
+
+    static final int STATE_CURSOR_VISIBLE = 1 << 0;
+    static final int STATE_ALTERNATE_SCREEN = 1 << 1;
+    static final int STATE_REVERSE_VIDEO = 1 << 2;
+    static final int STATE_MOUSE_TRACKING = 1 << 3;
+    static final int STATE_CURSOR_KEYS_APP = 1 << 4;
+    static final int STATE_KEYPAD_APP = 1 << 5;
+    static final int STATE_BRACKETED_PASTE = 1 << 6;
+    static final int STATE_CURSOR_BLINKING = 1 << 7;
+    static final int STATE_VIEWPORT_ACTIVE = 1 << 8;
+    static final int STATE_FOREGROUND_SET = 1 << 9;
+    static final int STATE_BACKGROUND_SET = 1 << 10;
+    static final int STATE_CURSOR_COLOR_SET = 1 << 11;
+
+    static final int EVENT_BELL = 1 << 0;
+    static final int EVENT_COLORS = 1 << 1;
+    static final int EVENT_CURSOR = 1 << 2;
+
+    static final int COLOR_FOREGROUND = 0;
+    static final int COLOR_BACKGROUND = 1;
+    static final int COLOR_CURSOR = 2;
+
+    static final int PALETTE_SIZE = 256;
+    static final int ROW_HEADER = 6;
+    static final int ROW_CELL = 5;
+
     private long handle;
 
     GhosttyVt(int cols, int rows) {
@@ -89,6 +128,73 @@ final class GhosttyVt implements AutoCloseable {
         return words;
     }
 
+    synchronized int[] state() {
+        int[] words = nativeState(requireOpen());
+        if (words == null || words.length != STATE_WORD_COUNT)
+            throw new IllegalStateException("VT state copy failed");
+        return words;
+    }
+
+    synchronized int[] copyRow(int externalRow) {
+        int[] words = nativeCopyRow(requireOpen(), externalRow);
+        if (words == null)
+            throw new IllegalStateException("VT row copy failed or row out of range");
+        return words;
+    }
+
+    synchronized int[] palette() {
+        int[] palette = nativeCopyPalette(requireOpen());
+        if (palette == null || palette.length != PALETTE_SIZE)
+            throw new IllegalStateException("VT palette copy failed");
+        return palette;
+    }
+
+    synchronized void setPalette(int[] palette) {
+        requireOpen();
+        if (palette == null || palette.length != PALETTE_SIZE)
+            throw new IllegalArgumentException("Palette must have 256 entries");
+        if (!nativeSetPalette(handle, palette))
+            throw new IllegalStateException("VT palette update failed");
+    }
+
+    synchronized void resetPalette() {
+        if (!nativeResetPalette(requireOpen()))
+            throw new IllegalStateException("VT palette reset failed");
+    }
+
+    synchronized void setColor(int slot, int argb) {
+        if (slot < COLOR_FOREGROUND || slot > COLOR_CURSOR)
+            throw new IllegalArgumentException("Invalid color slot");
+        if (!nativeSetColor(requireOpen(), slot, argb))
+            throw new IllegalStateException("VT color update failed");
+    }
+
+    synchronized void resetColor(int slot) {
+        if (slot < COLOR_FOREGROUND || slot > COLOR_CURSOR)
+            throw new IllegalArgumentException("Invalid color slot");
+        if (!nativeResetColor(requireOpen(), slot))
+            throw new IllegalStateException("VT color reset failed");
+    }
+
+    synchronized void scrollViewport(int deltaRows) {
+        if (!nativeScrollViewport(requireOpen(), deltaRows))
+            throw new IllegalStateException("VT viewport scroll failed");
+    }
+
+    synchronized void setViewportRow(int row) {
+        if (row < 0) throw new IllegalArgumentException("Viewport row must be non-negative");
+        if (!nativeSetViewportRow(requireOpen(), row))
+            throw new IllegalStateException("VT viewport row update failed");
+    }
+
+    synchronized void clearScrollCounter() {
+        nativeClearScrollCounter(requireOpen());
+    }
+
+    synchronized int takeEvents() {
+        return nativeTakeEvents(requireOpen());
+    }
+
     synchronized byte[] drainReplies() {
         byte[] replies = nativeDrain(requireOpen());
         if (replies == null) throw new IllegalStateException("VT reply allocation failed");
@@ -110,5 +216,16 @@ final class GhosttyVt implements AutoCloseable {
     private static native byte[] nativeMetadata(long handle, int field);
     private static native int[] nativeSnapshot(long handle);
     private static native byte[] nativeDrain(long handle);
+    private static native int[] nativeState(long handle);
+    private static native int[] nativeCopyRow(long handle, int externalRow);
+    private static native int[] nativeCopyPalette(long handle);
+    private static native boolean nativeSetPalette(long handle, int[] palette);
+    private static native boolean nativeResetPalette(long handle);
+    private static native boolean nativeSetColor(long handle, int slot, int argb);
+    private static native boolean nativeResetColor(long handle, int slot);
+    private static native boolean nativeScrollViewport(long handle, int deltaRows);
+    private static native boolean nativeSetViewportRow(long handle, int row);
+    private static native void nativeClearScrollCounter(long handle);
+    private static native int nativeTakeEvents(long handle);
     private static native void nativeDestroy(long handle);
 }
