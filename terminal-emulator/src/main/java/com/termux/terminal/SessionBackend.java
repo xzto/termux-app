@@ -33,6 +33,16 @@ interface SessionBackend extends AutoCloseable {
     /** Java selection returns its live emulator; other selections return null. */
     TerminalEmulator getEmulator();
 
+    /** Whether this backend can encode platform-neutral key events without legacy host fallback. */
+    default boolean supportsKeyEncoding() { return false; }
+
+    /**
+     * Encode one key event using the terminal's current modes without mutating the VT.
+     * Returns null when unsupported or on encode failure, and an empty array when the
+     * event is consumed with no output.
+     */
+    default byte[] encodeKey(TerminalKeyEvent event) { return null; }
+
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 

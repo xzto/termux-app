@@ -39,6 +39,7 @@ import androidx.annotation.RequiresApi;
 
 import com.termux.terminal.KeyHandler;
 import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalKeyEvent;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalViewport;
 import com.termux.view.textselection.TextSelectionCursorController;
@@ -92,6 +93,7 @@ public final class TerminalView extends View {
 
     /** If non-zero, this is the last unicode code point received if that was a combining character. */
     int mCombiningAccent;
+    private AndroidKeyEventAdapter mKeyEventAdapter = new AndroidKeyEventAdapter();
 
     /**
      * The current AutoFill type returned for {@link View#getAutofillType()} by {@link #getAutofillType()}.
@@ -305,6 +307,7 @@ public final class TerminalView extends View {
         mViewport = null;
         mEmulator = null;
         mCombiningAccent = 0;
+        mKeyEventAdapter = new AndroidKeyEventAdapter();
 
         // The emulator's cached value will be read in `updateSize()` when emulator is set.
         setTopRow(0, false);
@@ -359,7 +362,7 @@ public final class TerminalView extends View {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "IME: finishComposingText()");
                 super.finishComposingText();
 
-                sendTextToTerminal(getEditable());
+                if (isSessionInputReady()) sendTextToTerminal(getEditable());
                 getEditable().clear();
                 return true;
             }
@@ -371,7 +374,7 @@ public final class TerminalView extends View {
                 }
                 super.commitText(text, newCursorPosition);
 
-                if (mViewport == null) return true;
+                if (!isSessionInputReady()) return true;
 
                 Editable content = getEditable();
                 sendTextToTerminal(content);
@@ -385,8 +388,16 @@ public final class TerminalView extends View {
                     mClient.logInfo(LOG_TAG, "IME: deleteSurroundingText(" + leftLength + ", " + rightLength + ")");
                 }
                 // The stock Samsung keyboard with 'Auto check spelling' enabled sends leftLength > 1.
-                KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
-                for (int i = 0; i < leftLength; i++) sendKeyEvent(deleteKey);
+                if (leftLength > 0) {
+                    if (isKeyEncodingSession()) {
+                        TerminalKeyEvent backspace = new TerminalKeyEvent(TerminalKeyEvent.Key.BACKSPACE,
+                            TerminalKeyEvent.Action.PRESS, 0, 0, new byte[0], 0, false);
+                        for (int i = 0; i < leftLength; i++) mTermSession.sendKeyTap(backspace);
+                    } else {
+                        KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
+                        for (int i = 0; i < leftLength; i++) sendKeyEvent(deleteKey);
+                    }
+                }
                 return super.deleteSurroundingText(leftLength, rightLength);
             }
 
@@ -688,6 +699,20 @@ public final class TerminalView extends View {
         return super.onKeyPreIme(keyCode, event);
     }
 
+    private boolean isSessionInputReady() {
+        return mTermSession != null && (mEmulator != null || mTermSession.supportsKeyEncoding());
+    }
+
+    private boolean isKeyEncodingSession() {
+        return mTermSession != null && mTermSession.supportsKeyEncoding();
+    }
+
+    private AndroidKeyEventAdapter.Result mapKeyEvent(KeyEvent event) {
+        return mKeyEventAdapter.map(event,
+            mClient.readControlKey(), mClient.readAltKey(), mClient.readShiftKey(),
+            mClient.readFnKey(), mClient.shouldBackButtonBeMappedToEscape());
+    }
+
     /**
      * Key presses in software keyboards will generally NOT trigger this listener, although some
      * may elect to do so in some situations. Do not rely on this to catch software key presses.
@@ -788,7 +813,7 @@ public final class TerminalView extends View {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logInfo(LOG_TAG, "onKeyDown(keyCode=" + keyCode + ", isSystem()=" + event.isSystem() + ", event=" + event + ")");
-        if (mViewport == null) return true;
+        if (!isSessionInputReady()) return true;
         if (isSelectingText()) {
             stopTextSelectionMode();
         }
@@ -816,6 +841,24 @@ public final class TerminalView extends View {
         if (event.isAltPressed() || leftAltDown) keyMod |= KeyHandler.KEYMOD_ALT;
         if (shiftDown) keyMod |= KeyHandler.KEYMOD_SHIFT;
         if (event.isNumLockOn()) keyMod |= KeyHandler.KEYMOD_NUM_LOCK;
+        if (isKeyEncodingSession()) {
+            if (mViewport != null) mViewport.setCursorBlinkState(true);
+            if (!event.isFunctionPressed() && handleKeyCodeAction(keyCode, keyMod)) {
+                if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCodeAction() took key event");
+                return true;
+            }
+            AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event);
+            if (mapped == null) return false;
+            if (mapped.isKeyEvent()) {
+                mTermSession.sendKey(mapped.keyEvent);
+                return true;
+            }
+            if (mapped.isTextEvent()) {
+                mTermSession.write(mapped.text.toString());
+                return true;
+            }
+            return false;
+        }
         // https://github.com/termux/termux-app/issues/731
         if (!event.isFunctionPressed() && handleKeyCode(keyCode, keyMod)) {
             if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCode() took key event");
@@ -980,17 +1023,51 @@ public final class TerminalView extends View {
 
         // Do not return for KEYCODE_BACK and send it to the client since user may be trying
         // to exit the activity.
-        if (mViewport == null && keyCode != KeyEvent.KEYCODE_BACK) return true;
+        if (!isSessionInputReady() && keyCode != KeyEvent.KEYCODE_BACK) return true;
 
         if (mClient.onKeyUp(keyCode, event)) {
             invalidate();
             return true;
+        } else if (isKeyEncodingSession()) {
+            boolean mappedBack = keyCode == KeyEvent.KEYCODE_BACK
+                && mClient.shouldBackButtonBeMappedToEscape();
+            if (event.isSystem() && !mappedBack) return super.onKeyUp(keyCode, event);
+            AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event);
+            if (mapped == null) return false;
+            if (mapped.isKeyEvent()) {
+                mTermSession.sendKey(mapped.keyEvent);
+                return true;
+            }
+            return mapped.isTextEvent();
         } else if (event.isSystem()) {
             // Let system key events through.
             return super.onKeyUp(keyCode, event);
         }
 
         return true;
+    }
+
+    /** Emit one extra-key tap; key-encoding sessions use the encoder, Java keeps the legacy path. */
+    public void sendExtraKey(int keyCode, int metaState) {
+        if (!isKeyEncodingSession()) {
+            KeyEvent keyEvent = new KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState);
+            onKeyDown(keyCode, keyEvent);
+            return;
+        }
+        KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
+        int keyMod = 0;
+        if (event.isCtrlPressed() || mClient.readControlKey()) keyMod |= KeyHandler.KEYMOD_CTRL;
+        if (event.isAltPressed() || mClient.readAltKey()) keyMod |= KeyHandler.KEYMOD_ALT;
+        if (event.isShiftPressed() || mClient.readShiftKey()) keyMod |= KeyHandler.KEYMOD_SHIFT;
+        if (!event.isFunctionPressed() && handleKeyCodeAction(keyCode, keyMod)) return;
+        AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event);
+        if (mapped == null) return;
+        if (mapped.isKeyEvent()) {
+            if (mViewport != null) mViewport.setCursorBlinkState(true);
+            mTermSession.sendKeyTap(mapped.keyEvent);
+        } else if (mapped.isTextEvent()) {
+            mTermSession.write(mapped.text.toString());
+        }
     }
 
     /**

@@ -366,6 +366,50 @@ public final class AndroidKeyEventAdapter {
         return isScalar(codePoint) ? codePoint : 0;
     }
 
+    /** Maps one printable ASCII character to its Android key code, or 0 to keep it on the text path. */
+    public static int keyCodeForPrintableChar(int codePoint) {
+        if (codePoint >= 'a' && codePoint <= 'z') return KeyEvent.KEYCODE_A + (codePoint - 'a');
+        if (codePoint >= 'A' && codePoint <= 'Z') return KeyEvent.KEYCODE_A + (codePoint - 'A');
+        if (codePoint >= '0' && codePoint <= '9') return KeyEvent.KEYCODE_0 + (codePoint - '0');
+        switch (codePoint) {
+            case ' ': return KeyEvent.KEYCODE_SPACE;
+            case '`': case '~': return KeyEvent.KEYCODE_GRAVE;
+            case '-': case '_': return KeyEvent.KEYCODE_MINUS;
+            case '=': case '+': return KeyEvent.KEYCODE_EQUALS;
+            case '[': case '{': return KeyEvent.KEYCODE_LEFT_BRACKET;
+            case ']': case '}': return KeyEvent.KEYCODE_RIGHT_BRACKET;
+            case '\\': case '|': return KeyEvent.KEYCODE_BACKSLASH;
+            case ';': case ':': return KeyEvent.KEYCODE_SEMICOLON;
+            case '\'': case '"': return KeyEvent.KEYCODE_APOSTROPHE;
+            case ',': case '<': return KeyEvent.KEYCODE_COMMA;
+            case '.': case '>': return KeyEvent.KEYCODE_PERIOD;
+            case '/': case '?': return KeyEvent.KEYCODE_SLASH;
+            case '!': return KeyEvent.KEYCODE_1;
+            case '@': return KeyEvent.KEYCODE_2;
+            case '#': return KeyEvent.KEYCODE_3;
+            case '$': return KeyEvent.KEYCODE_4;
+            case '%': return KeyEvent.KEYCODE_5;
+            case '^': return KeyEvent.KEYCODE_6;
+            case '&': return KeyEvent.KEYCODE_7;
+            case '*': return KeyEvent.KEYCODE_8;
+            case '(': return KeyEvent.KEYCODE_9;
+            case ')': return KeyEvent.KEYCODE_0;
+            default: return 0;
+        }
+    }
+
+    /** Whether the printable ASCII character needs Shift to produce its layout text. */
+    public static boolean printableCharNeedsShift(int codePoint) {
+        switch (codePoint) {
+            case '~': case '!': case '@': case '#': case '$': case '%': case '^': case '&':
+            case '*': case '(': case ')': case '_': case '+': case '{': case '}': case '|':
+            case ':': case '"': case '<': case '>': case '?':
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private static boolean isScalar(int codePoint) {
         return codePoint > 0 && codePoint <= Character.MAX_CODE_POINT
             && (codePoint < Character.MIN_SURROGATE || codePoint > Character.MAX_SURROGATE);

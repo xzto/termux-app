@@ -98,6 +98,26 @@ public class AndroidKeyEventAdapterTest extends TestCase {
         assertEquals(0, AndroidKeyEventAdapter.unshiftedCodepoint(0x110000));
     }
 
+    public void testPrintableCharExtraKeyMapping() {
+        assertEquals(KeyEvent.KEYCODE_A, AndroidKeyEventAdapter.keyCodeForPrintableChar('a'));
+        assertEquals(KeyEvent.KEYCODE_A, AndroidKeyEventAdapter.keyCodeForPrintableChar('A'));
+        assertEquals(KeyEvent.KEYCODE_0, AndroidKeyEventAdapter.keyCodeForPrintableChar('0'));
+        assertEquals(KeyEvent.KEYCODE_SLASH, AndroidKeyEventAdapter.keyCodeForPrintableChar('/'));
+        assertEquals(KeyEvent.KEYCODE_SLASH, AndroidKeyEventAdapter.keyCodeForPrintableChar('?'));
+        assertEquals(KeyEvent.KEYCODE_EQUALS, AndroidKeyEventAdapter.keyCodeForPrintableChar('+'));
+        assertEquals(0, AndroidKeyEventAdapter.keyCodeForPrintableChar(0x2192));
+        assertTrue(AndroidKeyEventAdapter.printableCharNeedsShift('?'));
+        assertTrue(AndroidKeyEventAdapter.printableCharNeedsShift('+'));
+        assertFalse(AndroidKeyEventAdapter.printableCharNeedsShift('a'));
+        assertFalse(AndroidKeyEventAdapter.printableCharNeedsShift('A'));
+        assertFalse(AndroidKeyEventAdapter.printableCharNeedsShift(0x2192));
+    }
+
+    public void testNullEventIsNotConsumed() {
+        AndroidKeyEventAdapter adapter = new AndroidKeyEventAdapter();
+        assertNull(adapter.map(null, false, false, false, false, false));
+    }
+
     public void testBluetoothNormalizationOnlyForPhysicalKeyboards() {
         assertEquals(0x7E, AndroidKeyEventAdapter.normalizeCodePoint(1, 0x02DC));
         assertEquals(0x60, AndroidKeyEventAdapter.normalizeCodePoint(1, 0x02CB));

@@ -10,6 +10,7 @@ final class GhosttySessionBackend implements SessionBackend {
     static final SessionBackendFactory FACTORY = GhosttySessionBackend::new;
 
     private final GhosttyVt vt;
+    private final boolean keyboardSupported;
     private final TerminalOutput output;
     private final GhosttyViewport viewport;
     private final ImageSource imageSource = new ImageSource() {
@@ -28,6 +29,7 @@ final class GhosttySessionBackend implements SessionBackend {
     private GhosttySessionBackend(TerminalOutput output, int columns, int rows, int cellWidth,
                                   int cellHeight, Integer transcriptRows, TerminalSessionClient client) {
         vt = new GhosttyVt(columns, rows, cellWidth, cellHeight);
+        keyboardSupported = vt.keyboardSupported();
         this.output = output;
         viewport = new GhosttyViewport(vt);
         try {
@@ -111,6 +113,13 @@ final class GhosttySessionBackend implements SessionBackend {
     @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
     @Override public String getTitle() { return title; }
     @Override public TerminalEmulator getEmulator() { return null; }
+    @Override public boolean supportsKeyEncoding() { return keyboardSupported; }
+    @Override public byte[] encodeKey(TerminalKeyEvent event) {
+        if (event == null) throw new IllegalArgumentException("event == null");
+        if (!keyboardSupported) return null;
+        if (completed || closed) return new byte[0];
+        return vt.encodeKey(event);
+    }
     @Override public TerminalViewport getViewport() { return viewport; }
     @Override public SessionFrame getFrame() { return frame; }
 

@@ -33,6 +33,12 @@ public final class TerminalSession extends TerminalOutput {
 
     private static final int MSG_NEW_INPUT = 1;
     private static final int MSG_PROCESS_EXITED = 4;
+    private static final byte[] EMPTY_KEY_TEXT = new byte[0];
+
+    /** Outbound slice sink; package-private so JVM tests can capture writes without a PTY. */
+    interface OutboundSink {
+        ByteQueue.OfferResult offer(byte[] data, int offset, int count);
+    }
 
     public final String mHandle = UUID.randomUUID().toString();
 
@@ -44,7 +50,8 @@ public final class TerminalSession extends TerminalOutput {
     private SessionBackend mBackend;
     /** Only created for injected factories; the default Java path never loads the experimental transport. */
     private PtyTransport mTransport;
-    private boolean mBackendClosed;
+    OutboundSink mOutboundSink;
+    boolean mBackendClosed;
     private boolean mProcessExitHandled;
     private boolean mReaped;
     private String mLastTitle;
@@ -161,6 +168,7 @@ public final class TerminalSession extends TerminalOutput {
         mBackend = backend;
         mBackendClosed = false;
         mTransport = null;
+        mOutboundSink = null;
         synchronized (this) {
             mReaped = false;
             mProcessExitHandled = false;
@@ -266,10 +274,12 @@ public final class TerminalSession extends TerminalOutput {
                 };
                 transportOwnsMaster = true;
                 mTransport = new PtyTransport(masterFd, mShellPid, mProcessToTerminalIOQueue, outbound, listener);
+                mOutboundSink = mTransport::offer;
                 mClient.setTerminalShellPid(this, mShellPid);
                 drainRepliesAndTitle();
                 mTransport.start();
             } catch (RuntimeException | Error failure) {
+                mOutboundSink = null;
                 if (mTransport != null) {
                     mTransport.close();
                     mTransport = null;
@@ -348,6 +358,44 @@ public final class TerminalSession extends TerminalOutput {
         return (mBackend == null) ? null : mBackend.getViewport();
     }
 
+    /** Whether the selected backend can encode key events into PTY input. */
+    public boolean supportsKeyEncoding() {
+        return mBackend != null && mBackend.supportsKeyEncoding();
+    }
+
+    /**
+     * Encode one key event on the main thread and queue its complete byte slice once.
+     * Returns false when unsupported, closed, or encoding failed; never falls back to legacy bytes.
+     */
+    public boolean sendKey(TerminalKeyEvent event) {
+        if (event == null) throw new IllegalArgumentException("event == null");
+        if (!supportsKeyEncoding() || mBackendClosed || mShellPid <= 0) return false;
+        byte[] encoded = mBackend.encodeKey(event);
+        if (encoded == null) return false;
+        if (encoded.length > 0) sendOutbound(encoded, 0, encoded.length);
+        return true;
+    }
+
+    /** Encode a PRESS and synthetic RELEASE tap and queue both encodings as one slice. */
+    public boolean sendKeyTap(TerminalKeyEvent press) {
+        if (press == null) throw new IllegalArgumentException("press == null");
+        if (press.action != TerminalKeyEvent.Action.PRESS)
+            throw new IllegalArgumentException("sendKeyTap requires a PRESS event");
+        if (!supportsKeyEncoding() || mBackendClosed || mShellPid <= 0) return false;
+        byte[] pressBytes = mBackend.encodeKey(press);
+        if (pressBytes == null) return false;
+        TerminalKeyEvent release = new TerminalKeyEvent(press.key, TerminalKeyEvent.Action.RELEASE,
+            press.mods, press.consumedMods, EMPTY_KEY_TEXT, press.unshiftedCodepoint, press.composing);
+        byte[] releaseBytes = mBackend.encodeKey(release);
+        if (releaseBytes == null) return false;
+        if (pressBytes.length == 0 && releaseBytes.length == 0) return true;
+        byte[] combined = new byte[pressBytes.length + releaseBytes.length];
+        System.arraycopy(pressBytes, 0, combined, 0, pressBytes.length);
+        System.arraycopy(releaseBytes, 0, combined, pressBytes.length, releaseBytes.length);
+        sendOutbound(combined, 0, combined.length);
+        return true;
+    }
+
     /** Package-private adapter access to the retained frame; null before init and for Java. */
     SessionFrame getFrame() {
         return (mBackend == null) ? null : mBackend.getFrame();
@@ -411,9 +459,10 @@ public final class TerminalSession extends TerminalOutput {
 
     private void sendOutbound(byte[] data, int offset, int count) {
         // shortcut: a full outbound queue drops the whole slice instead of blocking the UI thread; upgrade if bursts exceed 64 KiB.
-        ByteQueue.OfferResult result = (mTransport == null)
+        OutboundSink sink = mOutboundSink;
+        ByteQueue.OfferResult result = (sink == null)
             ? ByteQueue.OfferResult.CLOSED
-            : mTransport.offer(data, offset, count);
+            : sink.offer(data, offset, count);
         if (result != ByteQueue.OfferResult.ACCEPTED) {
             Logger.logWarn(mClient, LOG_TAG, "Dropped outbound terminal data: " + result);
         }
@@ -588,6 +637,7 @@ public final class TerminalSession extends TerminalOutput {
             mShellExitStatus = exitCode;
             mReaped = true;
             mTransport = null;
+            mOutboundSink = null;
         }
         try {
             mutateBackend(() -> mBackend.complete(exitCode));

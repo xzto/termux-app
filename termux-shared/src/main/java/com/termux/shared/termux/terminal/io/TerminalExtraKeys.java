@@ -11,6 +11,7 @@ import com.termux.shared.termux.extrakeys.ExtraKeyButton;
 import com.termux.shared.termux.extrakeys.ExtraKeysView;
 import com.termux.shared.termux.extrakeys.SpecialButton;
 import com.termux.terminal.TerminalSession;
+import com.termux.view.AndroidKeyEventAdapter;
 import com.termux.view.TerminalView;
 
 import static com.termux.shared.termux.extrakeys.ExtraKeysConstants.PRIMARY_KEY_CODES_FOR_STRINGS;
@@ -61,9 +62,24 @@ public class TerminalExtraKeys implements ExtraKeysView.IExtraKeysView {
             if (shiftDown) metaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
             if (fnDown) metaState |= KeyEvent.META_FUNCTION_ON;
 
-            KeyEvent keyEvent = new KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState);
-            mTerminalView.onKeyDown(keyCode, keyEvent);
+            mTerminalView.sendExtraKey(keyCode, metaState);
         } else {
+            TerminalSession terminalSession = mTerminalView.getCurrentSession();
+            if (terminalSession != null && terminalSession.supportsKeyEncoding() && key.length() > 0
+                && key.codePointCount(0, key.length()) == 1 && (ctrlDown || altDown || shiftDown)) {
+                int codePoint = key.codePointAt(0);
+                int keyCode = AndroidKeyEventAdapter.keyCodeForPrintableChar(codePoint);
+                if (keyCode != 0) {
+                    int metaState = 0;
+                    if (ctrlDown) metaState |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
+                    if (altDown) metaState |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
+                    if (shiftDown || AndroidKeyEventAdapter.printableCharNeedsShift(codePoint))
+                        metaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+                    if (fnDown) metaState |= KeyEvent.META_FUNCTION_ON;
+                    mTerminalView.sendExtraKey(keyCode, metaState);
+                    return;
+                }
+            }
             // not a control char
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 key.codePoints().forEach(codePoint -> {
