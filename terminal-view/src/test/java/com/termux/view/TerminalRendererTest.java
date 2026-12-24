@@ -1,6 +1,7 @@
 package com.termux.view;
 
 import android.graphics.Canvas;
+import android.graphics.Paint;
 
 import com.termux.terminal.TerminalCellRow;
 import com.termux.terminal.TerminalColors;
@@ -8,10 +9,19 @@ import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
+import com.termux.terminal.graphics.GraphicsFrame;
+import com.termux.terminal.graphics.ImageFormat;
+import com.termux.terminal.graphics.ImagePixels;
+import com.termux.terminal.graphics.ImagePlacement;
+import com.termux.terminal.graphics.ImageSource;
 
 import junit.framework.TestCase;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 /** Regression tests for renderer row traversal and bounds. */
 public class TerminalRendererTest extends TestCase {
@@ -20,6 +30,11 @@ public class TerminalRendererTest extends TestCase {
     private static final long STYLE = 1L << 40;
 
     private static TerminalViewport viewport(int columns, int rows, TerminalCellRow... cellRows) {
+        return viewport(columns, rows, false, cellRows);
+    }
+
+    private static TerminalViewport viewport(int columns, int rows, boolean cursorVisible,
+                                             TerminalCellRow... cellRows) {
         TerminalColors colors = new TerminalColors();
         return (TerminalViewport) Proxy.newProxyInstance(
             TerminalViewport.class.getClassLoader(),
@@ -33,7 +48,7 @@ public class TerminalRendererTest extends TestCase {
                         return row >= 0 && row < cellRows.length ? cellRows[row] : null;
                     case "getColors": return colors;
                     case "getCursorStyle": return TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
-                    case "shouldCursorBeVisible": return false;
+                    case "shouldCursorBeVisible": return cursorVisible;
                     default:
                         Class<?> returnType = method.getReturnType();
                         if (returnType == boolean.class) return false;
@@ -43,8 +58,120 @@ public class TerminalRendererTest extends TestCase {
             });
     }
 
+    /** Paint metrics come from stubbed Android classes on the JVM; override them for layout tests. */
+    private static TerminalRenderer rendererWithMetrics(float fontWidth, int lineSpacing, int ascent) {
+        TerminalRenderer renderer = new TerminalRenderer(12, null);
+        try {
+            setField(renderer, "mFontWidth", fontWidth);
+            setField(renderer, "mFontLineSpacing", lineSpacing);
+            setField(renderer, "mFontLineSpacingAndAscent", lineSpacing + ascent);
+            float[] asciiMeasures = (float[]) getField(renderer, "asciiMeasures");
+            Arrays.fill(asciiMeasures, fontWidth);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+        return renderer;
+    }
+
+    private static void setField(Object target, String name, Object value) throws ReflectiveOperationException {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
+    }
+
+    private static Object getField(Object target, String name) throws ReflectiveOperationException {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
+    }
+
     private static void render(TerminalViewport viewport) {
         new TerminalRenderer(12, null).render(viewport, new Canvas(), 0, -1, -1, -1, -1);
+    }
+
+    private static ImagePlacement placement(int layer, int col, int row) {
+        return new ImagePlacement(ImagePlacement.PROTOCOL_KITTY, 1L, 1L, layer, 0,
+            col, row, 1, 1, 0, 0, 4, 4, 0, 0, 1, 1, 0, ImagePlacement.KittyKind.FIXED);
+    }
+
+    private static final class RecordingCanvas extends Canvas {
+        final StringBuilder drawnText = new StringBuilder();
+
+        @Override
+        public void drawText(char[] text, int index, int count, float x, float y, Paint paint) {
+            drawnText.append(text, index, count);
+        }
+
+        @Override
+        public void drawTextRun(char[] text, int index, int count, int contextIndex,
+                                int contextCount, float x, float y, boolean isRtl, Paint paint) {
+            drawnText.append(text, index, count);
+        }
+    }
+
+    public void testRenderSkipsKittyPlaceholderGlyphButDrawsOtherText() {
+        char[] placeholder = Character.toChars(0x10EEEE);
+        String text = new String(placeholder) + "a";
+        RecordingCanvas canvas = new RecordingCanvas();
+        new TerminalRenderer(12, null).render(
+            viewport(4, 1, row(4, text)), canvas, 0, -1, -1, -1, -1);
+        assertEquals("a", canvas.drawnText.toString());
+    }
+
+    private static final class TranslateRecordingCanvas extends Canvas {
+        final List<Float> translateY = new ArrayList<>();
+
+        @Override
+        public void translate(float dx, float dy) {
+            translateY.add(dy);
+        }
+    }
+
+    public void testKittyLayerTranslationUsesTopInsetOnlyWhenScrolled() {
+        GraphicsFrame frame = new GraphicsFrame(1L, 1L, -1L, new ImagePlacement[]{
+            placement(ImagePlacement.LAYER_BELOW_BACKGROUND, 0, 0),
+            placement(ImagePlacement.LAYER_BELOW_TEXT, 1, 0),
+            placement(ImagePlacement.LAYER_ABOVE_TEXT, 2, 0)
+        });
+        TerminalRenderer renderer = rendererWithMetrics(8f, 16, -4);
+        for (int topRow : new int[]{0, -3}) {
+            TranslateRecordingCanvas canvas = new TranslateRecordingCanvas();
+            renderer.render(viewport(4, 2, row(4, "abcd"), row(4, "efgh")),
+                canvas, topRow, -1, -1, -1, -1, frame, null);
+            assertEquals(3, canvas.translateY.size());
+            for (float y : canvas.translateY) assertEquals(12f, y, 0.001f);
+        }
+    }
+
+    public void testKittyBelowTextSplitDoesNotDoubleDrawText() {
+        GraphicsFrame frame = new GraphicsFrame(1L, 1L, -1L,
+            new ImagePlacement[]{placement(ImagePlacement.LAYER_BELOW_TEXT, 1, 0)});
+        RecordingCanvas canvas = new RecordingCanvas();
+        rendererWithMetrics(8f, 16, -4).render(viewport(4, 1, row(4, "abcd")), canvas,
+            0, -1, -1, -1, -1, frame, null);
+        assertEquals("abcd", canvas.drawnText.toString());
+    }
+
+    public void testRenderSkipsKittyPlaceholderWithCursorAndSelection() {
+        String text = new String(Character.toChars(0x10EEEE)) + "a";
+        RecordingCanvas canvas = new RecordingCanvas();
+        rendererWithMetrics(8f, 16, -4).render(
+            viewport(4, 1, true, row(4, text)), canvas, 0, 0, 0, 0, 1, null, null);
+        assertEquals("a", canvas.drawnText.toString());
+    }
+
+    public void testRenderKittyLayersAndScrollDoNotThrow() {
+        GraphicsFrame frame = new GraphicsFrame(1L, 1L, -1L, new ImagePlacement[]{
+            placement(ImagePlacement.LAYER_BELOW_BACKGROUND, 0, 0),
+            placement(ImagePlacement.LAYER_BELOW_TEXT, 1, 0),
+            placement(ImagePlacement.LAYER_ABOVE_TEXT, 2, 0)
+        });
+        ImageSource source = (protocol, imageId, generation, maxBytes) ->
+            new ImagePixels(1, 1, ImageFormat.RGB, new byte[]{1, 2, 3});
+        TerminalRenderer renderer = new TerminalRenderer(12, null);
+        renderer.render(viewport(4, 2, row(4, "abcd"), row(4, "efgh")),
+            new Canvas(), -1, -1, -1, -1, -1, frame, source);
+        renderer.clearGraphics();
     }
 
     private static GhosttyLikeCellRow row(int columns, String text, long... styles) {

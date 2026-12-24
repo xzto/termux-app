@@ -40,8 +40,11 @@ import androidx.annotation.RequiresApi;
 import com.termux.terminal.KeyHandler;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalKeyEvent;
+import com.termux.terminal.TerminalGraphics;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalViewport;
+import com.termux.terminal.graphics.GraphicsFrame;
+import com.termux.terminal.graphics.ImageSource;
 import com.termux.view.textselection.TextSelectionCursorController;
 
 /** View displaying and interacting with a {@link TerminalSession}. */
@@ -60,6 +63,9 @@ public final class TerminalView extends View {
     public TerminalEmulator mEmulator;
     /** Backend-neutral viewport of the displayed session, or null before initialization. */
     private TerminalViewport mViewport;
+    /** Cell metrics last sent to the session so font/typeface changes resize even if rows and columns match. */
+    private int mLastCellWidth;
+    private int mLastCellHeight;
 
     public TerminalRenderer mRenderer;
 
@@ -71,6 +77,16 @@ public final class TerminalView extends View {
     private TerminalCursorBlinkerRunnable mTerminalCursorBlinkerRunnable;
     private int mTerminalCursorBlinkerRate;
     private boolean mCursorInvisibleIgnoreOnce;
+    private long mScheduledGraphicsAnimationMs = -1L;
+    private long mFiredGraphicsAnimationMs = -1L;
+    private final Runnable mGraphicsAnimationRunnable = new Runnable() {
+        @Override
+        public void run() {
+            mFiredGraphicsAnimationMs = mScheduledGraphicsAnimationMs;
+            mScheduledGraphicsAnimationMs = -1L;
+            invalidate();
+        }
+    };
     public static final int TERMINAL_CURSOR_BLINK_RATE_MIN = 100;
     public static final int TERMINAL_CURSOR_BLINK_RATE_MAX = 2000;
 
@@ -307,6 +323,7 @@ public final class TerminalView extends View {
         mViewport = null;
         mEmulator = null;
         mCombiningAccent = 0;
+        clearGraphicsState();
         mKeyEventAdapter = new AndroidKeyEventAdapter();
 
         // The emulator's cached value will be read in `updateSize()` when emulator is set.
@@ -537,14 +554,45 @@ public final class TerminalView extends View {
      * @param textSize the new font size, in density-independent pixels.
      */
     public void setTextSize(int textSize) {
+        if (mRenderer != null) mRenderer.clearGraphics();
         mRenderer = new TerminalRenderer(textSize, mRenderer == null ? Typeface.MONOSPACE : mRenderer.mTypeface);
         updateSize();
     }
 
     public void setTypeface(Typeface newTypeface) {
+        if (mRenderer != null) mRenderer.clearGraphics();
         mRenderer = new TerminalRenderer(mRenderer.mTextSize, newTypeface);
         updateSize();
         invalidate();
+    }
+
+    private void clearGraphicsState() {
+        removeCallbacks(mGraphicsAnimationRunnable);
+        mScheduledGraphicsAnimationMs = -1L;
+        mFiredGraphicsAnimationMs = -1L;
+        if (mRenderer != null) mRenderer.clearGraphics();
+    }
+
+    private void scheduleGraphicsAnimation(GraphicsFrame frame, long nowMs) {
+        long nextMs = frame != null ? frame.getNextAnimationMs() : -1L;
+        if (nextMs == mScheduledGraphicsAnimationMs) return;
+        removeCallbacks(mGraphicsAnimationRunnable);
+        long delay = graphicsAnimationDelayMs(nextMs, nowMs, mFiredGraphicsAnimationMs);
+        if (delay < 0) {
+            mScheduledGraphicsAnimationMs = -1L;
+            return;
+        }
+        mScheduledGraphicsAnimationMs = nextMs;
+        postDelayed(mGraphicsAnimationRunnable, delay);
+    }
+
+    /**
+     * Delay until the next graphics redraw, or -1 when nothing should be scheduled. A frame
+     * retained after the backend closed can keep reporting a deadline that already fired.
+     */
+    static long graphicsAnimationDelayMs(long nextMs, long nowMs, long firedMs) {
+        if (nextMs < 0 || (nextMs <= nowMs && nextMs == firedMs)) return -1L;
+        return Math.max(0L, nextMs - nowMs);
     }
 
     @Override
@@ -1089,9 +1137,14 @@ public final class TerminalView extends View {
         int newColumns = Math.max(4, (int) (viewWidth / mRenderer.mFontWidth));
         int newRows = Math.max(4, (viewHeight - mRenderer.mFontLineSpacingAndAscent) / mRenderer.mFontLineSpacing);
 
+        int cellWidth = (int) mRenderer.getFontWidth();
+        int cellHeight = mRenderer.getFontLineSpacing();
         TerminalViewport viewport = mViewport;
-        if (viewport == null || (newColumns != viewport.getColumns() || newRows != viewport.getRows())) {
-            mTermSession.updateSize(newColumns, newRows, (int) mRenderer.getFontWidth(), mRenderer.getFontLineSpacing());
+        if (viewport == null || newColumns != viewport.getColumns() || newRows != viewport.getRows()
+            || cellWidth != mLastCellWidth || cellHeight != mLastCellHeight) {
+            mTermSession.updateSize(newColumns, newRows, cellWidth, cellHeight);
+            mLastCellWidth = cellWidth;
+            mLastCellHeight = cellHeight;
             mViewport = mTermSession.getViewport();
             mEmulator = mTermSession.getEmulator();
             mClient.onEmulatorSet();
@@ -1129,7 +1182,20 @@ public final class TerminalView extends View {
                 mTextSelectionCursorController.getSelectors(sel);
             }
 
-            mRenderer.render(mViewport, canvas, mTopRow, sel[0], sel[1], sel[2], sel[3]);
+            TerminalGraphics graphics = mTermSession != null ? mTermSession.getGraphics() : null;
+            GraphicsFrame graphicsFrame = null;
+            ImageSource imageSource = null;
+            if (graphics != null) {
+                long nowMs = System.nanoTime() / 1_000_000L;
+                graphicsFrame = graphics.prepareGraphics(nowMs);
+                imageSource = graphics.getImageSource();
+                scheduleGraphicsAnimation(graphicsFrame, nowMs);
+            } else {
+                scheduleGraphicsAnimation(null, 0L);
+            }
+
+            mRenderer.render(mViewport, canvas, mTopRow, sel[0], sel[1], sel[2], sel[3],
+                graphicsFrame, imageSource);
 
             // render the text selection handles
             renderTextSelection();
@@ -1572,6 +1638,7 @@ public final class TerminalView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        clearGraphicsState();
 
         if (mTextSelectionCursorController != null) {
             // Might solve the following exception

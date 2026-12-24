@@ -15,6 +15,12 @@ import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
 import com.termux.terminal.WcWidth;
+import com.termux.terminal.graphics.GraphicsFrame;
+import com.termux.terminal.graphics.ImagePlacement;
+import com.termux.terminal.graphics.ImageSource;
+import com.termux.terminal.graphics.KittyDrawList;
+import com.termux.view.kitty.KittyImageCache;
+import com.termux.view.kitty.KittyLayerRenderer;
 
 /**
  * Renderer of a {@link TerminalViewport} into a {@link Canvas}.
@@ -60,6 +66,14 @@ public final class TerminalRenderer {
 
     private final float[] asciiMeasures = new float[127];
 
+    private static final int PASS_ALL = 0;
+    private static final int PASS_BACKGROUND = 1;
+    private static final int PASS_TEXT = 2;
+    private static final int KITTY_PLACEHOLDER_CODE_POINT = 0x10EEEE;
+
+    private final KittyImageCache mKittyImageCache = new KittyImageCache();
+    private final KittyLayerRenderer mKittyLayerRenderer = new KittyLayerRenderer();
+
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
         mTypeface = typeface;
@@ -86,6 +100,75 @@ public final class TerminalRenderer {
     /** Render the terminal to a canvas with at a specified row scroll, and an optional rectangular selection. */
     public final void render(TerminalViewport viewport, Canvas canvas, int topRow,
                              int selectionY1, int selectionY2, int selectionX1, int selectionX2) {
+        render(viewport, canvas, topRow, selectionY1, selectionY2, selectionX1, selectionX2,
+            null, null);
+    }
+
+    /** Render the terminal and any prepared Kitty graphics frame. */
+    public final void render(TerminalViewport viewport, Canvas canvas, int topRow,
+                             int selectionY1, int selectionY2, int selectionX1, int selectionX2,
+                             GraphicsFrame graphicsFrame, ImageSource imageSource) {
+        KittyDrawList drawList = buildKittyDrawList(viewport, graphicsFrame);
+        boolean hasBelowText = false;
+        if (drawList != null) {
+            for (KittyDrawList.Entry entry : drawList.getEntries()) {
+                if (entry.getLayer() == ImagePlacement.LAYER_BELOW_TEXT) {
+                    hasBelowText = true;
+                    break;
+                }
+            }
+        }
+        drawKittyLayer(canvas, drawList, ImagePlacement.LAYER_BELOW_BACKGROUND, imageSource);
+        if (hasBelowText) {
+            renderRows(viewport, canvas, topRow, selectionY1, selectionY2, selectionX1, selectionX2,
+                PASS_BACKGROUND);
+            drawKittyLayer(canvas, drawList, ImagePlacement.LAYER_BELOW_TEXT, imageSource);
+            renderRows(viewport, canvas, topRow, selectionY1, selectionY2, selectionX1, selectionX2,
+                PASS_TEXT);
+        } else {
+            renderRows(viewport, canvas, topRow, selectionY1, selectionY2, selectionX1, selectionX2,
+                PASS_ALL);
+        }
+        drawKittyLayer(canvas, drawList, ImagePlacement.LAYER_ABOVE_TEXT, imageSource);
+    }
+
+    /** Clears cached Kitty bitmaps; call on session switch or view teardown. */
+    public void clearGraphics() {
+        mKittyImageCache.clear();
+    }
+
+    private KittyDrawList buildKittyDrawList(TerminalViewport viewport, GraphicsFrame graphicsFrame) {
+        if (graphicsFrame == null) return null;
+        int cellWidth = (int) mFontWidth;
+        int cellHeight = mFontLineSpacing;
+        int columns = viewport.getColumns();
+        int rows = viewport.getRows();
+        if (cellWidth <= 0 || cellHeight <= 0 || columns <= 0 || rows <= 0) return null;
+        mKittyImageCache.prune(graphicsFrame);
+        return KittyDrawList.build(graphicsFrame, columns, rows, cellWidth, cellHeight);
+    }
+
+    private void drawKittyLayer(Canvas canvas, KittyDrawList drawList, int layer,
+                                ImageSource imageSource) {
+        if (drawList == null || drawList.isEmpty()) return;
+        boolean hasLayer = false;
+        for (KittyDrawList.Entry entry : drawList.getEntries()) {
+            if (entry.getLayer() == layer) {
+                hasLayer = true;
+                break;
+            }
+        }
+        if (!hasLayer) return;
+        canvas.save();
+        // Placements are viewport-relative (scroll is already included); rows start at the font top inset.
+        canvas.translate(0f, mFontLineSpacingAndAscent);
+        mKittyLayerRenderer.drawLayer(canvas, drawList, layer, mKittyImageCache, imageSource);
+        canvas.restore();
+    }
+
+    private void renderRows(TerminalViewport viewport, Canvas canvas, int topRow,
+                            int selectionY1, int selectionY2, int selectionX1, int selectionX2,
+                            int pass) {
         final boolean reverseVideo = viewport.isReverseVideo();
         final int endRow = topRow + viewport.getRows();
         final int columns = viewport.getColumns();
@@ -95,7 +178,7 @@ public final class TerminalRenderer {
         final int[] palette = viewport.getColors().mCurrentColors;
         final int cursorShape = viewport.getCursorStyle();
 
-        if (reverseVideo)
+        if (reverseVideo && pass != PASS_TEXT)
             canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
 
         float heightOffset = mFontLineSpacingAndAscent;
@@ -142,7 +225,8 @@ public final class TerminalRenderer {
                         boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
                             lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
-                            cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+                            cursorColor, cursorShape, lastRunStyle,
+                            reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
                     }
 
                     // Batch draw contiguous cells belonging to the same terminal bitmap row
@@ -173,29 +257,31 @@ public final class TerminalRenderer {
 
                     // Draw the batched bitmap slice spanning (bitmapRunStartColumn, bitmapRunEndColumn).
                     final float bitmapTop = heightOffset - mFontLineSpacing;
-                    final TerminalBitmap terminalBitmap = viewport.getTerminalBitmap(style);
-                    final Bitmap bitmap = terminalBitmap != null ? terminalBitmap.getBitmap() : null;
-                    if (bitmap != null && !bitmap.isRecycled()) {
-                        viewport.setSixelRect(style, terminalBitmap, mReusableBitmapSrcRect);
+                    if (pass != PASS_BACKGROUND) {
+                        final TerminalBitmap terminalBitmap = viewport.getTerminalBitmap(style);
+                        final Bitmap bitmap = terminalBitmap != null ? terminalBitmap.getBitmap() : null;
+                        if (bitmap != null && !bitmap.isRecycled()) {
+                            viewport.setSixelRect(style, terminalBitmap, mReusableBitmapSrcRect);
 
-                        final int runColumns = bitmapRunEndColumn - bitmapRunStartColumn;
-                        final int srcCellWidth = mReusableBitmapSrcRect.width();
-                        mReusableBitmapSrcRect.right += (runColumns - 1) * srcCellWidth;
+                            final int runColumns = bitmapRunEndColumn - bitmapRunStartColumn;
+                            final int srcCellWidth = mReusableBitmapSrcRect.width();
+                            mReusableBitmapSrcRect.right += (runColumns - 1) * srcCellWidth;
 
-                        mReusableBitmapDestRect.set(
-                            bitmapRunStartColumn * mFontWidth,
-                            bitmapTop,
-                            bitmapRunEndColumn * mFontWidth,
-                            bitmapTop + mFontLineSpacing
+                            mReusableBitmapDestRect.set(
+                                bitmapRunStartColumn * mFontWidth,
+                                bitmapTop,
+                                bitmapRunEndColumn * mFontWidth,
+                                bitmapTop + mFontLineSpacing
+                            );
+                            canvas.drawBitmap(bitmap, mReusableBitmapSrcRect, mReusableBitmapDestRect, null);
+                        }
+
+                        // Draw selection and cursor overlays across the bitmap cells even if bitmap is unavailable.
+                        drawBitmapOverlayRange(
+                            canvas, palette, cursorShape, cursorX, selx1, selx2,
+                            bitmapTop, bitmapRunStartColumn, bitmapRunEndColumn
                         );
-                        canvas.drawBitmap(bitmap, mReusableBitmapSrcRect, mReusableBitmapDestRect, null);
                     }
-
-                    // Draw selection and cursor overlays across the bitmap cells even if bitmap is unavailable.
-                    drawBitmapOverlayRange(
-                        canvas, palette, cursorShape, cursorX, selx1, selx2,
-                        bitmapTop, bitmapRunStartColumn, bitmapRunEndColumn
-                    );
 
                     // Reset text run state to begin after the bitmap run.
                     column = bitmapRunEndColumn;
@@ -218,6 +304,35 @@ public final class TerminalRenderer {
                 final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
                 final boolean insideSelection = column >= selx1 && column <= selx2;
 
+                if (codePoint == KITTY_PLACEHOLDER_CODE_POINT) {
+                    if (column > 0 && column != lastRunStartColumn) {
+                        final int columnWidthSinceLastRun = column - lastRunStartColumn;
+                        final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
+                        int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
+                        boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                        drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
+                            lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
+                            cursorColor, cursorShape, lastRunStyle,
+                            reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
+                    }
+                    int cursorColor = insideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
+                    boolean invertCursorTextColor = insideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                    drawTextRun(canvas, line, palette, heightOffset, column, codePointWcWidth,
+                        currentCharIndex, 0, codePointWcWidth * mFontWidth,
+                        cursorColor, cursorShape, style,
+                        reverseVideo || invertCursorTextColor || insideSelection, pass);
+                    measuredWidthForRun = 0.f;
+                    lastRunStyle = 0;
+                    lastRunInsideCursor = false;
+                    lastRunInsideSelection = false;
+                    lastRunStartColumn = column + codePointWcWidth;
+                    lastRunStartIndex = advanceToNextCodePointIndex(line, charsUsedInLine, charsForCodePoint, currentCharIndex);
+                    lastRunFontWidthMismatch = false;
+                    column += codePointWcWidth;
+                    currentCharIndex = lastRunStartIndex;
+                    continue;
+                }
+
                 // Check if the measured text width for this code point is not the same as that expected by wcwidth().
                 // This could happen for some fonts which are not truly monospace, or for more exotic characters such as
                 // smileys which android font renders as wide.
@@ -236,7 +351,8 @@ public final class TerminalRenderer {
                         boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
                             lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
-                            cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+                            cursorColor, cursorShape, lastRunStyle,
+                            reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
                     }
                     measuredWidthForRun = 0.f;
                     lastRunStyle = style;
@@ -260,13 +376,14 @@ public final class TerminalRenderer {
             int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
             boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
             drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun, lastRunStartIndex, charsSinceLastRun,
-                measuredWidthForRun, cursorColor, cursorShape, lastRunStyle, reverseVideo || invertCursorTextColor || lastRunInsideSelection);
+                measuredWidthForRun, cursorColor, cursorShape, lastRunStyle,
+                reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
         }
     }
 
     private void drawTextRun(Canvas canvas, char[] text, int[] palette, float y, int startColumn, int runWidthColumns,
                              int startCharIndex, int runWidthChars, float mes, int cursor, int cursorStyle,
-                             long textStyle, boolean reverseVideo) {
+                             long textStyle, boolean reverseVideo, int pass) {
         int foreColor = TextStyle.decodeForeColor(textStyle);
         final int effect = TextStyle.decodeEffect(textStyle);
         int backColor = TextStyle.decodeBackColor(textStyle);
@@ -307,13 +424,13 @@ public final class TerminalRenderer {
             savedMatrix = true;
         }
 
-        if (backColor != palette[TextStyle.COLOR_INDEX_BACKGROUND]) {
+        if (pass != PASS_TEXT && backColor != palette[TextStyle.COLOR_INDEX_BACKGROUND]) {
             // Only draw non-default background.
             mTextPaint.setColor(backColor);
             canvas.drawRect(left, y - mFontLineSpacingAndAscent + mFontAscent, right, y, mTextPaint);
         }
 
-        if (cursor != 0) {
+        if (pass != PASS_BACKGROUND && cursor != 0) {
             mTextPaint.setColor(cursor);
             float cursorHeight = mFontLineSpacingAndAscent - mFontAscent;
             if (cursorStyle == TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE) cursorHeight /= 4.f;
@@ -321,7 +438,7 @@ public final class TerminalRenderer {
             canvas.drawRect(left, y - cursorHeight, right, y, mTextPaint);
         }
 
-        if ((effect & TextStyle.CHARACTER_ATTRIBUTE_INVISIBLE) == 0) {
+        if (pass != PASS_BACKGROUND && runWidthChars > 0 && (effect & TextStyle.CHARACTER_ATTRIBUTE_INVISIBLE) == 0) {
             if (dim) {
                 int red = (0xFF & (foreColor >> 16));
                 int green = (0xFF & (foreColor >> 8));
