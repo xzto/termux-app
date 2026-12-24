@@ -13,6 +13,7 @@ import com.termux.shared.termux.TermuxConstants;
 import java.io.File;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -293,6 +294,7 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_SHORTCUT_NEXT_SESSION:
             case TermuxPropertyConstants.KEY_SHORTCUT_PREVIOUS_SESSION:
             case TermuxPropertyConstants.KEY_SHORTCUT_RENAME_SESSION:
+            case TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER:
                 return (Integer) getCodePointForSessionShortcuts(key, value);
 
             /* String (may be null) */
@@ -467,6 +469,51 @@ public abstract class TermuxSharedProperties {
     }
 
     /**
+     * Parsed session shortcut with the key code point and whether Shift is required.
+     */
+    public static final class SessionShortcut {
+        public final int codePoint;
+        public final boolean shiftRequired;
+
+        public SessionShortcut(int codePoint, boolean shiftRequired) {
+            this.codePoint = codePoint;
+            this.shiftRequired = shiftRequired;
+        }
+    }
+
+    /**
+     * Parses a session shortcut in the format {@code Ctrl+<key>} or {@code Ctrl+Shift+<key>}.
+     * Format and modifiers are case-insensitive. Returns {@code null} if the value is invalid.
+     *
+     * @param key The key for session shortcut.
+     * @param value The {@link String} value to convert.
+     * @return Returns the parsed shortcut or {@code null}.
+     */
+    public static SessionShortcut parseSessionShortcut(String key, String value) {
+        if (key == null || value == null) return null;
+        String[] parts = value.trim().toLowerCase(Locale.ROOT).split("\\+", -1);
+        boolean shiftRequired;
+        String input;
+        if (parts.length == 2 && parts[0].trim().equals("ctrl")) {
+            shiftRequired = false;
+            input = parts[1].trim();
+        } else if (parts.length == 3 && parts[0].trim().equals("ctrl") && parts[1].trim().equals("shift")) {
+            shiftRequired = true;
+            input = parts[2].trim();
+        } else {
+            Logger.logError(LOG_TAG, "Keyboard shortcut '" + key + "' is not Ctrl+<key> or Ctrl+Shift+<key>");
+            return null;
+        }
+
+        if (input.isEmpty() || input.codePointCount(0, input.length()) != 1) {
+            Logger.logError(LOG_TAG, "Keyboard shortcut '" + key + "' is not Ctrl+<key> or Ctrl+Shift+<key>");
+            return null;
+        }
+
+        return new SessionShortcut(input.codePointAt(0), shiftRequired);
+    }
+
+    /**
      * Returns the code point for the value if key is not {@code null} and value is not {@code null} and is valid,
      * otherwise returns {@code null}.
      *
@@ -475,27 +522,8 @@ public abstract class TermuxSharedProperties {
      * @return Returns the internal value for value.
      */
     public static Integer getCodePointForSessionShortcuts(String key, String value) {
-        if (key == null) return null;
-        if (value == null) return null;
-        String[] parts = value.toLowerCase().trim().split("\\+");
-        String input = parts.length == 2 ? parts[1].trim() : null;
-        if (!(parts.length == 2 && parts[0].trim().equals("ctrl")) || input.isEmpty() || input.length() > 2) {
-            Logger.logError(LOG_TAG, "Keyboard shortcut '" + key + "' is not Ctrl+<something>");
-            return null;
-        }
-
-        char c = input.charAt(0);
-        int codePoint = c;
-        if (Character.isLowSurrogate(c)) {
-            if (input.length() != 2 || Character.isHighSurrogate(input.charAt(1))) {
-                Logger.logError(LOG_TAG, "Keyboard shortcut '" + key + "' is not Ctrl+<something>");
-                return null;
-            } else {
-                codePoint = Character.toCodePoint(input.charAt(1), c);
-            }
-        }
-
-        return codePoint;
+        SessionShortcut shortcut = parseSessionShortcut(key, value);
+        return shortcut != null ? shortcut.codePoint : null;
     }
 
     /**

@@ -150,8 +150,8 @@ public final class TermuxPropertySpec {
 
             case SHORTCUT:
                 if (trimmed.isEmpty()) return null;
-                if (TermuxSharedProperties.getCodePointForSessionShortcuts(spec.key, trimmed) != null) return null;
-                return "Value for \"" + key + "\" must use the format Ctrl+<key>.";
+                if (TermuxSharedProperties.parseSessionShortcut(spec.key, trimmed) != null) return null;
+                return "Value for \"" + key + "\" must use the format Ctrl+<key> or Ctrl+Shift+<key>.";
 
             case DIRECTORY: {
                 if (trimmed.isEmpty()) return null;
@@ -239,6 +239,7 @@ public final class TermuxPropertySpec {
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_NEXT_SESSION);
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_PREVIOUS_SESSION);
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_RENAME_SESSION);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER);
 
         addChoice(specs, TermuxPropertyConstants.KEY_BACK_KEY_BEHAVIOUR,
             TermuxPropertyConstants.DEFAULT_IVALUE_BACK_KEY_BEHAVIOUR,

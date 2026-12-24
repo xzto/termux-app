@@ -308,15 +308,16 @@
 
         <!-- Session Shortcuts Preferences -->
         <string name="termux_session_shortcuts_preferences_title">Session Shortcuts</string>
-        <string name="termux_session_shortcuts_preferences_summary">Ctrl+key shortcuts for session actions</string>
+        <string name="termux_session_shortcuts_preferences_summary">Ctrl+key or Ctrl+Shift+key shortcuts for session actions</string>
 
             <string name="termux_shortcuts_header">Session Shortcuts</string>
-            <string name="termux_shortcut_summary">Format: Ctrl+&lt;key&gt;. Leave empty to disable. Default: disabled.</string>
+            <string name="termux_shortcut_summary">Format: Ctrl+&lt;key&gt; or Ctrl+Shift+&lt;key&gt;. Leave empty to disable. Default: disabled.</string>
 
             <string name="termux_shortcut_create_session_title">Create Session Shortcut</string>
             <string name="termux_shortcut_next_session_title">Next Session Shortcut</string>
             <string name="termux_shortcut_previous_session_title">Previous Session Shortcut</string>
             <string name="termux_shortcut_rename_session_title">Rename Session Shortcut</string>
+            <string name="termux_shortcut_session_manager_title">Session Manager Shortcut</string>
 
 
         <!-- Terminal Behavior Preferences -->

@@ -170,8 +170,15 @@ public class TermuxPropertySpecTest {
     public void validatesShortcuts() {
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, ""));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+t"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER, "Ctrl+Shift+S"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "ctrl+shift+t"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Alt+t"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+tt"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Alt+t"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+Alt+t"));
     }
 
     @Test

@@ -33,6 +33,7 @@ import com.termux.shared.models.ReportInfo;
 import com.termux.app.models.UserAction;
 import com.termux.app.terminal.io.KeyboardShortcut;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
+import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
 import com.termux.shared.data.DataUtils;
 import com.termux.shared.logger.Logger;
 import com.termux.shared.markdown.MarkdownUtils;
@@ -70,6 +71,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     private boolean mTerminalCursorBlinkerStateAlreadySet;
 
     private List<KeyboardShortcut> mSessionShortcuts;
+    private int mConsumedSessionShortcutKeyCode = -1;
 
     private static final String LOG_TAG = "TermuxTerminalViewClient";
 
@@ -241,12 +243,32 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     @SuppressLint("RtlHardcoded")
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent e, TerminalSession currentSession) {
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && closeDrawerOnEscape()) {
+            if (e.getAction() != KeyEvent.ACTION_UP) mConsumedSessionShortcutKeyCode = keyCode;
+            return true;
+        }
+
         if (handleVirtualKeys(keyCode, e, true)) return true;
 
         if (keyCode == KeyEvent.KEYCODE_ENTER && !currentSession.isRunning()) {
             mTermuxTerminalSessionActivityClient.removeFinishedSession(currentSession);
             return true;
-        } else if (!mActivity.getProperties().areHardwareKeyboardShortcutsDisabled() &&
+        }
+
+        if (e.getAction() != KeyEvent.ACTION_MULTIPLE) {
+            KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts,
+                getSessionShortcutCodePoint(keyCode, e),
+                e.isCtrlPressed() || readControlKey(),
+                e.isShiftPressed() || readShiftKey(),
+                e.isAltPressed() || readAltKey());
+            if (shortcut != null) {
+                if (e.getAction() != KeyEvent.ACTION_UP) mConsumedSessionShortcutKeyCode = keyCode;
+                if (e.getRepeatCount() == 0) handleSessionShortcut(shortcut);
+                return true;
+            }
+        }
+
+        if (!mActivity.getProperties().areHardwareKeyboardShortcutsDisabled() &&
             e.isCtrlPressed() && e.isAltPressed()) {
             // Get the unmodified code point:
             int unicodeChar = e.getUnicodeChar(0);
@@ -297,6 +319,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         TerminalSession currentSession = mActivity.getCurrentSession();
         if (keyCode == KeyEvent.KEYCODE_BACK && (currentSession == null || currentSession.getViewport() == null)) {
             mActivity.finishActivityIfNotFinishing();
+            return true;
+        }
+
+        if (keyCode == mConsumedSessionShortcutKeyCode) {
+            mConsumedSessionShortcutKeyCode = -1;
             return true;
         }
 
@@ -362,6 +389,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     @Override
     public boolean onCodePoint(final int codePoint, boolean ctrlDown, TerminalSession session) {
+        if (codePoint == 27 && closeDrawerOnEscape()) return true;
+
         if (mVirtualFnKeyDown) {
             int resultingKeyCode = -1;
             int resultingCodePoint = -1;
@@ -470,32 +499,54 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 return true;
             }
 
-            List<KeyboardShortcut> shortcuts = mSessionShortcuts;
-            if (shortcuts != null && !shortcuts.isEmpty()) {
-                int codePointLowerCase = Character.toLowerCase(codePoint);
-                for (int i = shortcuts.size() - 1; i >= 0; i--) {
-                    KeyboardShortcut shortcut = shortcuts.get(i);
-                    if (codePointLowerCase == shortcut.codePoint) {
-                        switch (shortcut.shortcutAction) {
-                            case TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION:
-                                mTermuxTerminalSessionActivityClient.addNewSession(false, null);
-                                return true;
-                            case TermuxPropertyConstants.ACTION_SHORTCUT_NEXT_SESSION:
-                                mTermuxTerminalSessionActivityClient.switchToSession(true);
-                                return true;
-                            case TermuxPropertyConstants.ACTION_SHORTCUT_PREVIOUS_SESSION:
-                                mTermuxTerminalSessionActivityClient.switchToSession(false);
-                                return true;
-                            case TermuxPropertyConstants.ACTION_SHORTCUT_RENAME_SESSION:
-                                mTermuxTerminalSessionActivityClient.renameSession(mActivity.getCurrentSession());
-                                return true;
-                        }
-                    }
-                }
-            }
+            // Hardware KeyEvents are matched in onKeyDown with full modifiers. This fallback keeps
+            // virtual keyboard and extra-key code point input working; shifted code points only
+            // match Ctrl+Shift+<key>.
+            boolean shiftDown = codePoint != Character.toLowerCase(codePoint);
+            KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts, codePoint, true, shiftDown, false);
+            if (shortcut != null && handleSessionShortcut(shortcut)) return true;
         }
 
         return false;
+    }
+
+    private static int getSessionShortcutCodePoint(int keyCode, KeyEvent event) {
+        int codePoint = event.getUnicodeChar(0);
+        if (codePoint > 0) return codePoint;
+        if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z)
+            return 'a' + (keyCode - KeyEvent.KEYCODE_A);
+        if (keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9)
+            return '0' + (keyCode - KeyEvent.KEYCODE_0);
+        return -1;
+    }
+
+    private boolean handleSessionShortcut(KeyboardShortcut shortcut) {
+        switch (shortcut.shortcutAction) {
+            case TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION:
+                mTermuxTerminalSessionActivityClient.addNewSession(false, null);
+                return true;
+            case TermuxPropertyConstants.ACTION_SHORTCUT_NEXT_SESSION:
+                mTermuxTerminalSessionActivityClient.switchToSession(true);
+                return true;
+            case TermuxPropertyConstants.ACTION_SHORTCUT_PREVIOUS_SESSION:
+                mTermuxTerminalSessionActivityClient.switchToSession(false);
+                return true;
+            case TermuxPropertyConstants.ACTION_SHORTCUT_RENAME_SESSION:
+                mTermuxTerminalSessionActivityClient.renameSession(mActivity.getCurrentSession());
+                return true;
+            case TermuxPropertyConstants.ACTION_SHORTCUT_SESSION_MANAGER:
+                mActivity.getDrawer().openDrawer(Gravity.LEFT);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private boolean closeDrawerOnEscape() {
+        DrawerLayout drawer = mActivity.getDrawer();
+        if (drawer == null || !drawer.isDrawerOpen(Gravity.LEFT)) return false;
+        drawer.closeDrawer(Gravity.LEFT);
+        return true;
     }
 
     /**
@@ -506,14 +557,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
         // The {@link TermuxPropertyConstants#MAP_SESSION_SHORTCUTS} stores the session shortcut key and action pair
         for (Map.Entry<String, Integer> entry : TermuxPropertyConstants.MAP_SESSION_SHORTCUTS.entrySet()) {
-            // The mMap stores the code points for the session shortcuts while loading properties
-            Integer codePoint = (Integer) mActivity.getProperties().getInternalPropertyValue(entry.getKey(), true);
-            // If codePoint is null, then session shortcut did not exist in properties or was invalid
-            // as parsed by {@link #getCodePointForSessionShortcuts(String,String)}
-            // If codePoint is not null, then get the action for the MAP_SESSION_SHORTCUTS key and
-            // add the code point to sessionShortcuts
-            if (codePoint != null)
-                mSessionShortcuts.add(new KeyboardShortcut(codePoint, entry.getValue()));
+            String value = mActivity.getProperties().getPropertyValue(entry.getKey(), null, true);
+            TermuxSharedProperties.SessionShortcut shortcut =
+                TermuxSharedProperties.parseSessionShortcut(entry.getKey(), value);
+            if (shortcut != null)
+                mSessionShortcuts.add(new KeyboardShortcut(shortcut.codePoint, shortcut.shiftRequired, entry.getValue()));
         }
     }
 

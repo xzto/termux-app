@@ -124,7 +124,7 @@ final class TermuxPropertyPreferenceUtils {
                 break;
             case SHORTCUT:
                 editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-                editText.setHint("Ctrl+<key>");
+                editText.setHint("Ctrl+<key> or Ctrl+Shift+<key>");
                 break;
             case DIRECTORY:
                 editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

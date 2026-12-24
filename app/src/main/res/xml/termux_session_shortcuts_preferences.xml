@@ -24,6 +24,11 @@
             app:summary="@string/termux_shortcut_summary"
             app:title="@string/termux_shortcut_rename_session_title" />
 
+        <EditTextPreference
+            app:key="shortcut.session-manager"
+            app:summary="@string/termux_shortcut_summary"
+            app:title="@string/termux_shortcut_session_manager_title" />
+
     </PreferenceCategory>
 
     <Preference
