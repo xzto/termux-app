@@ -1,0 +1,283 @@
+package com.termux.shared.termux.settings.properties;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.termux.shared.logger.Logger;
+import com.termux.shared.termux.TermuxConstants;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * A minimal line based writer for a `.properties` file that preserves comments, blank lines and
+ * unrelated keys. Only the requested keys are updated or removed.
+ */
+public final class TermuxPropertiesFile {
+
+    private static final String LOG_TAG = "TermuxPropertiesFile";
+
+    private final File mPropertiesFile;
+
+    public TermuxPropertiesFile(@NonNull File propertiesFile) {
+        mPropertiesFile = propertiesFile;
+    }
+
+    @NonNull
+    public static TermuxPropertiesFile forPrimaryFile() {
+        return new TermuxPropertiesFile(TermuxConstants.TERMUX_PROPERTIES_PRIMARY_FILE);
+    }
+
+    @NonNull
+    public File getFile() {
+        return mPropertiesFile;
+    }
+
+    /**
+     * Set the value for a key in the properties file. Existing occurrences are replaced in place
+     * and the key is appended if it does not exist yet. A {@code null} value removes the key.
+     *
+     * @param key The property key.
+     * @param value The literal property value, or {@code null} to remove the key.
+     * @return Returns {@code true} if the file was written successfully.
+     */
+    public synchronized boolean setProperty(@NonNull String key, @Nullable String value) {
+        if (key.isEmpty()) return false;
+        if (value == null) return removeProperty(key);
+        return updateProperties(key, value, Collections.<String>emptyList());
+    }
+
+    /**
+     * Remove all occurrences of a key from the properties file.
+     *
+     * @param key The property key.
+     * @return Returns {@code true} if the file was written successfully.
+     */
+    public synchronized boolean removeProperty(@NonNull String key) {
+        if (key.isEmpty()) return false;
+        return removeProperties(Collections.singletonList(key));
+    }
+
+    /**
+     * Remove all occurrences of the keys from the properties file.
+     *
+     * @param keys The property keys.
+     * @return Returns {@code true} if the file was written successfully.
+     */
+    public synchronized boolean removeProperties(@NonNull Collection<String> keys) {
+        if (keys.isEmpty()) return true;
+        return updateProperties(null, null, keys);
+    }
+
+    private boolean updateProperties(@Nullable String updateKey, @Nullable String updateValue,
+                                     @NonNull Collection<String> removeKeys) {
+        synchronized (TermuxPropertiesFile.class) {
+            try {
+                String oldContent = readFile();
+                String newline = oldContent.contains("\r\n") ? "\r\n" : "\n";
+                boolean hadTrailingNewline = oldContent.endsWith("\n");
+                List<String> lines = splitLines(oldContent);
+
+                List<String> newLines = new ArrayList<>();
+                boolean updated = false;
+                boolean skippingContinuation = false;
+
+                for (String line : lines) {
+                    if (skippingContinuation) {
+                        skippingContinuation = isContinuationLine(line);
+                        continue;
+                    }
+
+                    String lineKey = parseKey(line);
+                    if (lineKey != null && removeKeys.contains(lineKey)) {
+                        skippingContinuation = isContinuationLine(line);
+                        continue;
+                    }
+
+                    if (updateKey != null && lineKey != null && lineKey.equals(updateKey)) {
+                        newLines.add(updateKey + "=" + escapeValue(updateValue));
+                        updated = true;
+                        skippingContinuation = isContinuationLine(line);
+                        continue;
+                    }
+
+                    newLines.add(line);
+                }
+
+                if (updateKey != null && !updated) {
+                    newLines.add(updateKey + "=" + escapeValue(updateValue));
+                }
+
+                String newContent = joinLines(newLines, newline, hadTrailingNewline);
+                // Keep a trailing newline so shell appends (echo ... >> termux.properties) start on a new line.
+                if (!newContent.isEmpty() && !newContent.endsWith("\n")) newContent += newline;
+                if (newContent.equals(oldContent)) return true;
+
+                writeFile(newContent);
+                return true;
+            } catch (Exception e) {
+                Logger.logStackTraceWithMessage(LOG_TAG,
+                    "Error updating properties file \"" + mPropertiesFile.getAbsolutePath() + "\"", e);
+                return false;
+            }
+        }
+    }
+
+    private String readFile() throws IOException {
+        if (!mPropertiesFile.exists()) return "";
+        try (InputStream in = new FileInputStream(mPropertiesFile)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private void writeFile(String content) throws IOException {
+        File parent = mPropertiesFile.getAbsoluteFile().getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("Failed to create directory \"" + parent.getAbsolutePath() + "\"");
+        }
+
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        File tempFile = new File(parent, mPropertiesFile.getName() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tempFile)) {
+            out.write(bytes);
+        }
+
+        if (!tempFile.renameTo(mPropertiesFile)) {
+            // Some filesystems do not support replacing an existing file with renameTo.
+            try (FileOutputStream out = new FileOutputStream(mPropertiesFile)) {
+                out.write(bytes);
+            }
+            //noinspection ResultOfMethodCallIgnored
+            tempFile.delete();
+        }
+    }
+
+    private static List<String> splitLines(@NonNull String content) {
+        List<String> lines = new ArrayList<>();
+        if (content.isEmpty()) return lines;
+
+        int start = 0;
+        int length = content.length();
+        for (int i = 0; i < length; i++) {
+            if (content.charAt(i) != '\n') continue;
+
+            int end = i;
+            if (end > start && content.charAt(end - 1) == '\r') end--;
+            lines.add(content.substring(start, end));
+            start = i + 1;
+        }
+        if (start < length) {
+            lines.add(content.substring(start));
+        }
+        return lines;
+    }
+
+    private static String joinLines(@NonNull List<String> lines, @NonNull String newline,
+                                    boolean hadTrailingNewline) {
+        if (lines.isEmpty()) return "";
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) builder.append(newline);
+            builder.append(lines.get(i));
+        }
+        if (hadTrailingNewline) builder.append(newline);
+        return builder.toString();
+    }
+
+    // shortcut: line-based matching does not unescape encoded keys; update this if termux.properties
+    // keys ever contain escapes beyond the simple keys defined in TermuxPropertyConstants.
+    @Nullable
+    private static String parseKey(@NonNull String line) {
+        int length = line.length();
+        int start = 0;
+        while (start < length && Character.isWhitespace(line.charAt(start))) start++;
+        if (start >= length) return null;
+
+        char first = line.charAt(start);
+        if (first == '#' || first == '!') return null;
+
+        StringBuilder key = new StringBuilder();
+        for (int i = start; i < length; i++) {
+            char c = line.charAt(i);
+            if (c == '\\' && i + 1 < length) {
+                key.append(c).append(line.charAt(i + 1));
+                i++;
+                continue;
+            }
+            if (c == '=' || c == ':' || Character.isWhitespace(c)) break;
+            key.append(c);
+        }
+        return key.length() == 0 ? null : key.toString();
+    }
+
+    private static boolean isContinuationLine(@NonNull String line) {
+        int backslashes = 0;
+        for (int i = line.length() - 1; i >= 0 && line.charAt(i) == '\\'; i--) {
+            backslashes++;
+        }
+        return backslashes % 2 == 1;
+    }
+
+    @NonNull
+    static String escapeValue(@NonNull String value) {
+        StringBuilder builder = new StringBuilder();
+        boolean leading = true;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\':
+                    builder.append("\\\\");
+                    leading = false;
+                    break;
+                case '\t':
+                    builder.append("\\t");
+                    leading = false;
+                    break;
+                case '\n':
+                    builder.append("\\n");
+                    leading = false;
+                    break;
+                case '\r':
+                    builder.append("\\r");
+                    leading = false;
+                    break;
+                case '\f':
+                    builder.append("\\f");
+                    leading = false;
+                    break;
+                case ' ':
+                    if (leading) {
+                        builder.append("\\ ");
+                    } else {
+                        builder.append(' ');
+                    }
+                    break;
+                default:
+                    leading = false;
+                    if (c < 0x20) {
+                        builder.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        builder.append(c);
+                    }
+                    break;
+            }
+        }
+        return builder.toString();
+    }
+
+}

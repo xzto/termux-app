@@ -1,0 +1,33 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        app:key="extra_keys"
+        app:title="@string/termux_extra_keys_header">
+
+        <EditTextPreference
+            app:key="extra-keys"
+            app:summary="@string/termux_extra_keys_summary"
+            app:title="@string/termux_extra_keys_title" />
+
+        <ListPreference
+            app:key="extra-keys-style"
+            app:entries="@array/termux_extra_keys_style_entries"
+            app:entryValues="@array/termux_extra_keys_style_values"
+            app:summary="@string/termux_extra_keys_style_summary"
+            app:title="@string/termux_extra_keys_style_title" />
+
+        <SwitchPreferenceCompat
+            app:key="extra-keys-text-all-caps"
+            app:summaryOff="@string/termux_extra_keys_text_all_caps_off"
+            app:summaryOn="@string/termux_extra_keys_text_all_caps_on"
+            app:title="@string/termux_extra_keys_text_all_caps_title" />
+
+    </PreferenceCategory>
+
+    <Preference
+        app:key="reset_properties"
+        app:persistent="false"
+        app:summary="@string/termux_reset_properties_summary"
+        app:title="@string/termux_reset_properties_title" />
+
+</PreferenceScreen>

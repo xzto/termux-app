@@ -15,4 +15,22 @@
         app:summary="@string/termux_terminal_view_preferences_summary"
         app:fragment="com.termux.app.fragments.settings.termux.TerminalViewPreferencesFragment"/>
 
+    <Preference
+        app:key="termux_extra_keys"
+        app:title="@string/termux_extra_keys_preferences_title"
+        app:summary="@string/termux_extra_keys_preferences_summary"
+        app:fragment="com.termux.app.fragments.settings.termux.ExtraKeysPreferencesFragment"/>
+
+    <Preference
+        app:key="termux_session_shortcuts"
+        app:title="@string/termux_session_shortcuts_preferences_title"
+        app:summary="@string/termux_session_shortcuts_preferences_summary"
+        app:fragment="com.termux.app.fragments.settings.termux.SessionShortcutsPreferencesFragment"/>
+
+    <Preference
+        app:key="termux_terminal_behavior"
+        app:title="@string/termux_terminal_behavior_preferences_title"
+        app:summary="@string/termux_terminal_behavior_preferences_summary"
+        app:fragment="com.termux.app.fragments.settings.termux.TermuxTerminalBehaviorPreferencesFragment"/>
+
 </PreferenceScreen>

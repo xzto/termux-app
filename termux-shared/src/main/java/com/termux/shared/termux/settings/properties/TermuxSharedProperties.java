@@ -73,6 +73,16 @@ public abstract class TermuxSharedProperties {
     }
 
     /**
+     * Get the properties file currently used to load the properties from disk. This will be
+     * {@code null} if no readable properties file was found yet.
+     *
+     * @return Returns the {@link File} object.
+     */
+    public File getPropertiesFile() {
+        return mPropertiesFile;
+    }
+
+    /**
      * Get the {@link String} value for the key passed from the {@link #mPropertiesFile} file.
      *
      * @param key The key to read.

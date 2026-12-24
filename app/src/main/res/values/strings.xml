@@ -210,6 +210,243 @@
 
 
 
+        <!-- Extended Terminal I/O Properties -->
+        <string name="termux_input_header">Input Keys</string>
+
+            <!-- Hide Soft Keyboard On Startup -->
+            <string name="termux_hide_soft_keyboard_on_startup_title">Hide Soft Keyboard On Startup</string>
+            <string name="termux_hide_soft_keyboard_on_startup_off">Show soft keyboard on startup. (Default)</string>
+            <string name="termux_hide_soft_keyboard_on_startup_on">Hide soft keyboard on startup.</string>
+
+            <!-- Enforce Character Based Input -->
+            <string name="termux_enforce_char_based_input_title">Enforce Character Based Input</string>
+            <string name="termux_enforce_char_based_input_off">Use default text input behaviour. (Default)</string>
+            <string name="termux_enforce_char_based_input_on">Send characters individually; may fix keys not appearing until Enter on some devices.</string>
+
+            <!-- Ctrl Space Workaround -->
+            <string name="termux_ctrl_space_workaround_title">Ctrl+Space Workaround</string>
+            <string name="termux_ctrl_space_workaround_off">Disabled. (Default)</string>
+            <string name="termux_ctrl_space_workaround_on">Use workaround on ROMs where Ctrl+Space does not work.</string>
+
+            <!-- Soft Keyboard Toggle Behaviour -->
+            <string name="termux_soft_keyboard_toggle_behaviour_title">Soft Keyboard Toggle Behaviour</string>
+            <string name="termux_soft_keyboard_toggle_behaviour_summary">Whether the keyboard toggle shows/hides or enables/disables the soft keyboard. Default: Show/Hide.</string>
+
+            <!-- Back Key Behaviour -->
+            <string name="termux_back_key_behaviour_title">Back Key Behaviour</string>
+            <string name="termux_back_key_behaviour_summary">Whether the Back key behaves as Back or Escape. Default: Back.</string>
+
+            <!-- Volume Keys Behaviour -->
+            <string name="termux_volume_keys_behaviour_title">Volume Keys Behaviour</string>
+            <string name="termux_volume_keys_behaviour_summary">Whether volume keys send virtual keys or control media volume. Default: Virtual.</string>
+
+            <!-- Disable Hardware Keyboard Shortcuts -->
+            <string name="termux_disable_hardware_keyboard_shortcuts_title">Disable Hardware Keyboard Shortcuts</string>
+            <string name="termux_disable_hardware_keyboard_shortcuts_off">Hardware keyboard shortcuts are enabled. (Default)</string>
+            <string name="termux_disable_hardware_keyboard_shortcuts_on">Hardware keyboard shortcuts are disabled.</string>
+
+
+        <!-- Extended Terminal View Properties -->
+            <!-- View -->
+            <string name="termux_terminal_margin_horizontal_title">Horizontal Terminal Margin (dp)</string>
+            <string name="termux_terminal_margin_horizontal_summary">Margin on the left and right in dp (0-100). Default: 3.</string>
+
+            <string name="termux_terminal_margin_vertical_title">Vertical Terminal Margin (dp)</string>
+            <string name="termux_terminal_margin_vertical_summary">Margin on the top and bottom in dp (0-100). Default: 0.</string>
+
+            <!-- Fullscreen -->
+            <string name="termux_fullscreen_title">Fullscreen</string>
+            <string name="termux_fullscreen_off">Terminal does not use fullscreen. (Default)</string>
+            <string name="termux_fullscreen_on">Terminal uses fullscreen.</string>
+
+            <!-- Fullscreen Workaround -->
+            <string name="termux_fullscreen_workaround_title">Fullscreen Workaround</string>
+            <string name="termux_fullscreen_workaround_off">Disabled. (Default)</string>
+            <string name="termux_fullscreen_workaround_on">Use fullscreen workaround when fullscreen is enabled.</string>
+
+            <!-- Cursor -->
+            <string name="termux_cursor_header">Cursor</string>
+
+            <string name="termux_terminal_cursor_style_title">Cursor Style</string>
+            <string name="termux_terminal_cursor_style_summary">Shape of the terminal cursor. Default: Block.</string>
+
+            <string name="termux_terminal_cursor_blink_rate_title">Cursor Blink Rate (ms)</string>
+            <string name="termux_terminal_cursor_blink_rate_summary">0 disables blinking, otherwise 100-2000. Default: 0.</string>
+
+            <!-- Scrollback and Toolbar -->
+            <string name="termux_scrollback_header">Scrollback and Toolbar</string>
+
+            <string name="termux_terminal_transcript_rows_title">Transcript Rows</string>
+            <string name="termux_terminal_transcript_rows_summary">Number of scrollback rows (100-50000). Default: 2000.</string>
+
+            <string name="termux_terminal_toolbar_height_title">Toolbar Height Scale</string>
+            <string name="termux_terminal_toolbar_height_summary">Scale factor for the extra keys toolbar height (0.4-3.0). Default: 1.0.</string>
+
+            <!-- Appearance -->
+            <string name="termux_appearance_header">Appearance</string>
+
+            <string name="termux_night_mode_title">Night Mode</string>
+            <string name="termux_night_mode_summary">Dark, light, or follow the system setting. Default: Follow system.</string>
+
+
+        <!-- Extra Keys Preferences -->
+        <string name="termux_extra_keys_preferences_title">Extra Keys</string>
+        <string name="termux_extra_keys_preferences_summary">Preferences for the terminal extra keys toolbar</string>
+
+            <string name="termux_extra_keys_header">Extra Keys Toolbar</string>
+
+            <string name="termux_extra_keys_title">Extra Keys Layout</string>
+            <string name="termux_extra_keys_summary">JSON matrix of rows and keys. Supports custom key, popup and display objects. Edited as multi-line text and validated.</string>
+
+            <string name="termux_extra_keys_style_title">Extra Keys Style</string>
+            <string name="termux_extra_keys_style_summary">Display style for extra key labels. Default: Default.</string>
+
+            <string name="termux_extra_keys_text_all_caps_title">Extra Keys Text All Caps</string>
+            <string name="termux_extra_keys_text_all_caps_off">Extra key labels keep their configured case.</string>
+            <string name="termux_extra_keys_text_all_caps_on">Extra key labels are displayed in uppercase. (Default)</string>
+
+
+        <!-- Session Shortcuts Preferences -->
+        <string name="termux_session_shortcuts_preferences_title">Session Shortcuts</string>
+        <string name="termux_session_shortcuts_preferences_summary">Ctrl+key shortcuts for session actions</string>
+
+            <string name="termux_shortcuts_header">Session Shortcuts</string>
+            <string name="termux_shortcut_summary">Format: Ctrl+&lt;key&gt;. Leave empty to disable. Default: disabled.</string>
+
+            <string name="termux_shortcut_create_session_title">Create Session Shortcut</string>
+            <string name="termux_shortcut_next_session_title">Next Session Shortcut</string>
+            <string name="termux_shortcut_previous_session_title">Previous Session Shortcut</string>
+            <string name="termux_shortcut_rename_session_title">Rename Session Shortcut</string>
+
+
+        <!-- Terminal Behavior Preferences -->
+        <string name="termux_terminal_behavior_preferences_title">Terminal Behavior</string>
+        <string name="termux_terminal_behavior_preferences_summary">Preferences for terminal behavior, files and external apps</string>
+
+            <string name="termux_session_header">Session and Files</string>
+
+            <string name="termux_default_working_directory_title">Default Working Directory</string>
+            <string name="termux_default_working_directory_summary">Directory new sessions start in. Default: home directory.</string>
+
+            <string name="termux_delete_tmpdir_files_title">Delete $TMPDIR Files Older Than (days)</string>
+            <string name="termux_delete_tmpdir_files_summary">-1 to never delete, 0 to delete all on exit, or number of days. Default: 3.</string>
+
+            <string name="termux_disable_terminal_session_change_toast_title">Disable Session Change Toast</string>
+            <string name="termux_disable_terminal_session_change_toast_off">Show toast when switching sessions. (Default)</string>
+            <string name="termux_disable_terminal_session_change_toast_on">Do not show toast when switching sessions.</string>
+
+            <string name="termux_run_termux_am_socket_server_title">Run termux-am Socket Server</string>
+            <string name="termux_run_termux_am_socket_server_off">termux-am socket server disabled. Restart app to apply.</string>
+            <string name="termux_run_termux_am_socket_server_on">termux-am socket server enabled for new sessions. Restart app to apply. (Default)</string>
+
+            <string name="termux_sharing_header">File Sharing and External Apps</string>
+
+            <string name="termux_disable_file_share_receiver_title">Disable File Share Receiver</string>
+            <string name="termux_disable_file_share_receiver_off">Handle file share intents. (Default)</string>
+            <string name="termux_disable_file_share_receiver_on">Disable file share receiver.</string>
+
+            <string name="termux_disable_file_view_receiver_title">Disable File View Receiver</string>
+            <string name="termux_disable_file_view_receiver_off">Handle file view intents. (Default)</string>
+            <string name="termux_disable_file_view_receiver_on">Disable file view receiver.</string>
+
+            <string name="termux_allow_external_apps_title">Allow External Apps</string>
+            <string name="termux_allow_external_apps_off">External apps cannot run commands in &TERMUX_APP_NAME;. Enabling allows them to run commands and is a security risk. (Default)</string>
+            <string name="termux_allow_external_apps_on">Allow external apps with RUN_COMMAND permission to run commands. Security risk if enabled.</string>
+
+            <string name="termux_terminal_behavior_header">Terminal</string>
+
+            <string name="termux_bell_character_title">Bell Character</string>
+            <string name="termux_bell_character_summary">Vibrate, beep, or ignore the terminal bell. Default: Vibrate.</string>
+
+            <string name="termux_terminal_onclick_url_open_title">Open URLs on Click</string>
+            <string name="termux_terminal_onclick_url_open_off">Require long press to open URLs. (Default)</string>
+            <string name="termux_terminal_onclick_url_open_on">Open terminal URLs on single click/tap.</string>
+
+
+        <!-- Reset Preference -->
+        <string name="termux_reset_properties_title">Reset termux.properties</string>
+        <string name="termux_reset_properties_summary">Remove saved termux.properties overrides on this screen so default values are used.</string>
+        <string name="termux_reset_properties_message">Remove saved values for the termux.properties options on this screen? The app will fall back to their default values.</string>
+        <string name="termux_reset_properties_action">Reset</string>
+
+
+        <!-- Choice Arrays -->
+        <string-array name="termux_bell_character_entries">
+            <item>Vibrate</item>
+            <item>Beep</item>
+            <item>Ignore</item>
+        </string-array>
+        <string-array name="termux_bell_character_values">
+            <item>vibrate</item>
+            <item>beep</item>
+            <item>ignore</item>
+        </string-array>
+
+        <string-array name="termux_terminal_cursor_style_entries">
+            <item>Block</item>
+            <item>Underline</item>
+            <item>Bar</item>
+        </string-array>
+        <string-array name="termux_terminal_cursor_style_values">
+            <item>block</item>
+            <item>underline</item>
+            <item>bar</item>
+        </string-array>
+
+        <string-array name="termux_back_key_entries">
+            <item>Back</item>
+            <item>Escape</item>
+        </string-array>
+        <string-array name="termux_back_key_values">
+            <item>back</item>
+            <item>escape</item>
+        </string-array>
+
+        <string-array name="termux_volume_keys_entries">
+            <item>Virtual keys</item>
+            <item>Volume</item>
+        </string-array>
+        <string-array name="termux_volume_keys_values">
+            <item>virtual</item>
+            <item>volume</item>
+        </string-array>
+
+        <string-array name="termux_soft_keyboard_toggle_behaviour_entries">
+            <item>Show/Hide</item>
+            <item>Enable/Disable</item>
+        </string-array>
+        <string-array name="termux_soft_keyboard_toggle_behaviour_values">
+            <item>show/hide</item>
+            <item>enable/disable</item>
+        </string-array>
+
+        <string-array name="termux_extra_keys_style_entries">
+            <item>Default</item>
+            <item>Arrows only</item>
+            <item>Arrows all</item>
+            <item>All</item>
+            <item>None</item>
+        </string-array>
+        <string-array name="termux_extra_keys_style_values">
+            <item>default</item>
+            <item>arrows-only</item>
+            <item>arrows-all</item>
+            <item>all</item>
+            <item>none</item>
+        </string-array>
+
+        <string-array name="termux_night_mode_entries">
+            <item>Dark</item>
+            <item>Light</item>
+            <item>Follow system</item>
+        </string-array>
+        <string-array name="termux_night_mode_values">
+            <item>true</item>
+            <item>false</item>
+            <item>system</item>
+        </string-array>
+
+
     <!-- Termux:API App Preferences -->
     <string name="termux_api_preferences_title">&TERMUX_API_APP_NAME;</string>
     <string name="termux_api_preferences_summary">Preferences for &TERMUX_API_APP_NAME; app</string>

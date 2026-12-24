@@ -16,6 +16,63 @@
             app:summaryOn="@string/termux_soft_keyboard_enabled_only_if_no_hardware_on"
             app:title="@string/termux_soft_keyboard_enabled_only_if_no_hardware_title" />
 
+        <SwitchPreferenceCompat
+            app:key="hide-soft-keyboard-on-startup"
+            app:summaryOff="@string/termux_hide_soft_keyboard_on_startup_off"
+            app:summaryOn="@string/termux_hide_soft_keyboard_on_startup_on"
+            app:title="@string/termux_hide_soft_keyboard_on_startup_title" />
+
+        <SwitchPreferenceCompat
+            app:key="enforce-char-based-input"
+            app:summaryOff="@string/termux_enforce_char_based_input_off"
+            app:summaryOn="@string/termux_enforce_char_based_input_on"
+            app:title="@string/termux_enforce_char_based_input_title" />
+
+        <SwitchPreferenceCompat
+            app:key="ctrl-space-workaround"
+            app:summaryOff="@string/termux_ctrl_space_workaround_off"
+            app:summaryOn="@string/termux_ctrl_space_workaround_on"
+            app:title="@string/termux_ctrl_space_workaround_title" />
+
+        <ListPreference
+            app:key="soft-keyboard-toggle-behaviour"
+            app:entries="@array/termux_soft_keyboard_toggle_behaviour_entries"
+            app:entryValues="@array/termux_soft_keyboard_toggle_behaviour_values"
+            app:summary="@string/termux_soft_keyboard_toggle_behaviour_summary"
+            app:title="@string/termux_soft_keyboard_toggle_behaviour_title" />
+
     </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="input_keys"
+        app:title="@string/termux_input_header">
+
+        <ListPreference
+            app:key="back-key"
+            app:entries="@array/termux_back_key_entries"
+            app:entryValues="@array/termux_back_key_values"
+            app:summary="@string/termux_back_key_behaviour_summary"
+            app:title="@string/termux_back_key_behaviour_title" />
+
+        <ListPreference
+            app:key="volume-keys"
+            app:entries="@array/termux_volume_keys_entries"
+            app:entryValues="@array/termux_volume_keys_values"
+            app:summary="@string/termux_volume_keys_behaviour_summary"
+            app:title="@string/termux_volume_keys_behaviour_title" />
+
+        <SwitchPreferenceCompat
+            app:key="disable-hardware-keyboard-shortcuts"
+            app:summaryOff="@string/termux_disable_hardware_keyboard_shortcuts_off"
+            app:summaryOn="@string/termux_disable_hardware_keyboard_shortcuts_on"
+            app:title="@string/termux_disable_hardware_keyboard_shortcuts_title" />
+
+    </PreferenceCategory>
+
+    <Preference
+        app:key="reset_properties"
+        app:persistent="false"
+        app:summary="@string/termux_reset_properties_summary"
+        app:title="@string/termux_reset_properties_title" />
 
 </PreferenceScreen>

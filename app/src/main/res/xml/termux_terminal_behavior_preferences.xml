@@ -1,0 +1,80 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        app:key="session_files"
+        app:title="@string/termux_session_header">
+
+        <EditTextPreference
+            app:key="default-working-directory"
+            app:summary="@string/termux_default_working_directory_summary"
+            app:title="@string/termux_default_working_directory_title" />
+
+        <EditTextPreference
+            app:key="delete-tmpdir-files-older-than-x-days-on-exit"
+            app:summary="@string/termux_delete_tmpdir_files_summary"
+            app:title="@string/termux_delete_tmpdir_files_title" />
+
+        <SwitchPreferenceCompat
+            app:key="disable-terminal-session-change-toast"
+            app:summaryOff="@string/termux_disable_terminal_session_change_toast_off"
+            app:summaryOn="@string/termux_disable_terminal_session_change_toast_on"
+            app:title="@string/termux_disable_terminal_session_change_toast_title" />
+
+        <SwitchPreferenceCompat
+            app:key="run-termux-am-socket-server"
+            app:summaryOff="@string/termux_run_termux_am_socket_server_off"
+            app:summaryOn="@string/termux_run_termux_am_socket_server_on"
+            app:title="@string/termux_run_termux_am_socket_server_title" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="sharing"
+        app:title="@string/termux_sharing_header">
+
+        <SwitchPreferenceCompat
+            app:key="disable-file-share-receiver"
+            app:summaryOff="@string/termux_disable_file_share_receiver_off"
+            app:summaryOn="@string/termux_disable_file_share_receiver_on"
+            app:title="@string/termux_disable_file_share_receiver_title" />
+
+        <SwitchPreferenceCompat
+            app:key="disable-file-view-receiver"
+            app:summaryOff="@string/termux_disable_file_view_receiver_off"
+            app:summaryOn="@string/termux_disable_file_view_receiver_on"
+            app:title="@string/termux_disable_file_view_receiver_title" />
+
+        <SwitchPreferenceCompat
+            app:key="allow-external-apps"
+            app:summaryOff="@string/termux_allow_external_apps_off"
+            app:summaryOn="@string/termux_allow_external_apps_on"
+            app:title="@string/termux_allow_external_apps_title" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="terminal_behavior"
+        app:title="@string/termux_terminal_behavior_header">
+
+        <ListPreference
+            app:key="bell-character"
+            app:entries="@array/termux_bell_character_entries"
+            app:entryValues="@array/termux_bell_character_values"
+            app:summary="@string/termux_bell_character_summary"
+            app:title="@string/termux_bell_character_title" />
+
+        <SwitchPreferenceCompat
+            app:key="terminal-onclick-url-open"
+            app:summaryOff="@string/termux_terminal_onclick_url_open_off"
+            app:summaryOn="@string/termux_terminal_onclick_url_open_on"
+            app:title="@string/termux_terminal_onclick_url_open_title" />
+
+    </PreferenceCategory>
+
+    <Preference
+        app:key="reset_properties"
+        app:persistent="false"
+        app:summary="@string/termux_reset_properties_summary"
+        app:title="@string/termux_reset_properties_title" />
+
+</PreferenceScreen>

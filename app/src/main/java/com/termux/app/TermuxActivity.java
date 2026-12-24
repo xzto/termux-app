@@ -66,6 +66,8 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.viewpager.widget.ViewPager;
 
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * A terminal emulator activity.
@@ -112,6 +114,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
      * Termux app SharedProperties loaded from termux.properties
      */
     private TermuxAppSharedProperties mProperties;
+
+    /**
+     * Internal property values loaded during the last reload, used to detect changes made in
+     * Settings while this activity was stopped.
+     */
+    private Map<String, Object> mLoadedInternalProperties = new HashMap<>();
 
     /**
      * The root view of the {@link TermuxActivity}.
@@ -287,6 +295,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         if (mIsInvalidState) return;
 
+        boolean propertiesChanged = reloadPropertiesIfChanged();
+
         mIsVisible = true;
 
         if (mTermuxTerminalSessionActivityClient != null)
@@ -299,6 +309,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             addTermuxActivityRootViewGlobalLayoutListener();
 
         registerTermuxActivityBroadcastReceiver();
+
+        if (propertiesChanged)
+            reloadActivityStyling(true);
     }
 
     @Override
@@ -444,9 +457,27 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     private void reloadProperties() {
         mProperties.loadTermuxPropertiesFromDisk();
+        mLoadedInternalProperties = mProperties.getInternalProperties();
 
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onReloadProperties();
+    }
+
+    /**
+     * Reload properties on start so changes saved from Settings while this activity was stopped
+     * are applied when returning to it.
+     *
+     * @return Returns {@code true} if the effective property values changed.
+     */
+    private boolean reloadPropertiesIfChanged() {
+        mProperties.loadTermuxPropertiesFromDisk();
+        Map<String, Object> internalProperties = mProperties.getInternalProperties();
+        if (internalProperties.equals(mLoadedInternalProperties)) return false;
+
+        mLoadedInternalProperties = internalProperties;
+        if (mTermuxTerminalViewClient != null)
+            mTermuxTerminalViewClient.onReloadProperties();
+        return true;
     }
 
 

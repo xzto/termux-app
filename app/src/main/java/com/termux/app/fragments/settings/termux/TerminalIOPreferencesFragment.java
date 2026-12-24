@@ -4,7 +4,6 @@ import android.content.Context;
 import android.os.Bundle;
 
 import androidx.annotation.Keep;
-import androidx.preference.PreferenceDataStore;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceManager;
 
@@ -19,23 +18,25 @@ public class TerminalIOPreferencesFragment extends PreferenceFragmentCompat {
         Context context = getContext();
         if (context == null) return;
 
+        TerminalIOPreferencesDataStore dataStore = TerminalIOPreferencesDataStore.getInstance(context);
         PreferenceManager preferenceManager = getPreferenceManager();
-        preferenceManager.setPreferenceDataStore(TerminalIOPreferencesDataStore.getInstance(context));
+        preferenceManager.setPreferenceDataStore(dataStore);
 
         setPreferencesFromResource(R.xml.termux_terminal_io_preferences, rootKey);
+
+        TermuxPropertyPreferenceUtils.configurePreferences(this, dataStore);
     }
 
 }
 
-class TerminalIOPreferencesDataStore extends PreferenceDataStore {
+class TerminalIOPreferencesDataStore extends TermuxPropertiesDataStore {
 
-    private final Context mContext;
     private final TermuxAppSharedPreferences mPreferences;
 
     private static TerminalIOPreferencesDataStore mInstance;
 
     private TerminalIOPreferencesDataStore(Context context) {
-        mContext = context;
+        super(context);
         mPreferences = TermuxAppSharedPreferences.build(context, true);
     }
 
@@ -50,32 +51,35 @@ class TerminalIOPreferencesDataStore extends PreferenceDataStore {
 
     @Override
     public void putBoolean(String key, boolean value) {
-        if (mPreferences == null) return;
         if (key == null) return;
 
-        switch (key) {
-            case "soft_keyboard_enabled":
+        if (mPreferences != null) {
+            switch (key) {
+                case "soft_keyboard_enabled":
                     mPreferences.setSoftKeyboardEnabled(value);
-                break;
-            case "soft_keyboard_enabled_only_if_no_hardware":
-                mPreferences.setSoftKeyboardEnabledOnlyIfNoHardware(value);
-                break;
-            default:
-                break;
+                    return;
+                case "soft_keyboard_enabled_only_if_no_hardware":
+                    mPreferences.setSoftKeyboardEnabledOnlyIfNoHardware(value);
+                    return;
+                default:
+                    break;
+            }
         }
+
+        super.putBoolean(key, value);
     }
 
     @Override
     public boolean getBoolean(String key, boolean defValue) {
-        if (mPreferences == null) return false;
+        if (key == null) return false;
 
         switch (key) {
             case "soft_keyboard_enabled":
-                return mPreferences.isSoftKeyboardEnabled();
+                return mPreferences != null && mPreferences.isSoftKeyboardEnabled();
             case "soft_keyboard_enabled_only_if_no_hardware":
-                return mPreferences.isSoftKeyboardEnabledOnlyIfNoHardware();
+                return mPreferences != null && mPreferences.isSoftKeyboardEnabledOnlyIfNoHardware();
             default:
-                return false;
+                return super.getBoolean(key, defValue);
         }
     }
 
