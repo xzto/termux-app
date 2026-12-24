@@ -23,6 +23,7 @@ import com.termux.app.TermuxActivity;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.shared.theme.NightMode;
 import com.termux.shared.theme.ThemeUtils;
+import com.termux.terminal.TerminalProgress;
 import com.termux.terminal.TerminalSession;
 
 import java.util.List;
@@ -69,13 +70,15 @@ public class TermuxSessionsListViewController extends ArrayAdapter<TermuxSession
         String sessionTitle = sessionAtRow.getTitle();
 
         String numberPart = "[" + (position + 1) + "] ";
+        String progressPart = formatProgress(sessionAtRow.getProgress());
         String sessionNamePart = (TextUtils.isEmpty(name) ? "" : name);
         String sessionTitlePart = (TextUtils.isEmpty(sessionTitle) ? "" : ((sessionNamePart.isEmpty() ? "" : "\n") + sessionTitle));
 
-        String fullSessionTitle = numberPart + sessionNamePart + sessionTitlePart;
+        String titlePrefix = numberPart + progressPart + sessionNamePart;
+        String fullSessionTitle = titlePrefix + sessionTitlePart;
         SpannableString fullSessionTitleStyled = new SpannableString(fullSessionTitle);
-        fullSessionTitleStyled.setSpan(boldSpan, 0, numberPart.length() + sessionNamePart.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        fullSessionTitleStyled.setSpan(italicSpan, numberPart.length() + sessionNamePart.length(), fullSessionTitle.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        fullSessionTitleStyled.setSpan(boldSpan, 0, titlePrefix.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        fullSessionTitleStyled.setSpan(italicSpan, titlePrefix.length(), fullSessionTitle.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
         sessionTitleView.setText(fullSessionTitleStyled);
 
@@ -90,6 +93,17 @@ public class TermuxSessionsListViewController extends ArrayAdapter<TermuxSession
         int color = sessionRunning || sessionAtRow.getExitStatus() == 0 ? defaultColor : Color.RED;
         sessionTitleView.setTextColor(color);
         return sessionRowView;
+    }
+
+    static String formatProgress(TerminalProgress progress) {
+        if (progress == null || !progress.isActive()) return "";
+        switch (progress.getState()) {
+            case NORMAL: return "[" + progress.getPercent() + "%] ";
+            case PAUSED: return "[" + progress.getPercent() + "% paused] ";
+            case ERROR: return "[" + progress.getPercent() + "% error] ";
+            case INDETERMINATE: return "[indeterminate] ";
+            default: return "";
+        }
     }
 
     @Override

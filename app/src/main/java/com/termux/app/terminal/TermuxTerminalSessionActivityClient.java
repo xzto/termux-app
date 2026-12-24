@@ -235,6 +235,13 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     }
 
     @Override
+    public void onProgressChanged(@NonNull TerminalSession changedSession) {
+        if (!mActivity.isVisible()) return;
+
+        termuxSessionListNotifyUpdated();
+    }
+
+    @Override
     public void onTerminalCursorStateChange(boolean enabled) {
         // Do not start cursor blinking thread if activity is not visible
         if (enabled && !mActivity.isVisible()) {

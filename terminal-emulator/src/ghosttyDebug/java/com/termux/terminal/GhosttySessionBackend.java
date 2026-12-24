@@ -24,6 +24,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         new GraphicsFrame(0L, 0L, -1L, new ImagePlacement[0]);
     private long lastGraphicsNowMs = -1L;
     private String title;
+    private TerminalProgress progress = TerminalProgress.NONE;
     private boolean completed;
     private boolean closed;
 
@@ -44,6 +45,11 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     private void captureTitle() {
         String next = vt.title();
         title = next.isEmpty() ? null : next;
+    }
+
+    private void captureProgress() {
+        int[] value = vt.progress();
+        progress = TerminalProgress.fromBridge(value[0], value[1], value[2] != 0);
     }
 
     private static long nowMs() {
@@ -74,6 +80,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             throw failure;
         }
         captureTitle();
+        captureProgress();
     }
 
     private void refresh() {
@@ -148,6 +155,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
 
     @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
     @Override public String getTitle() { return title; }
+    @Override public TerminalProgress getProgress() { return progress; }
     @Override public TerminalEmulator getEmulator() { return null; }
     @Override public boolean supportsKeyEncoding() { return keyboardSupported; }
     @Override public byte[] encodeKey(TerminalKeyEvent event) {
@@ -198,6 +206,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             feed(text, text.length);
         } finally {
             completed = true;
+            progress = TerminalProgress.NONE;
         }
     }
 
@@ -206,6 +215,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         // Keep the display readable after the native handle is released.
         viewport.freeze();
         closed = true;
+        progress = TerminalProgress.NONE;
         vt.close();
     }
 }

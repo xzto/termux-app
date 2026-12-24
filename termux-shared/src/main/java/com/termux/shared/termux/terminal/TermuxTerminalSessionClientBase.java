@@ -41,6 +41,10 @@ public class TermuxTerminalSessionClientBase implements TerminalSessionClient {
     }
 
     @Override
+    public void onProgressChanged(@NonNull TerminalSession changedSession) {
+    }
+
+    @Override
     public void onTerminalCursorStateChange(boolean state) {
     }
 

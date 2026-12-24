@@ -150,6 +150,7 @@ public class GhosttyPtySessionTest extends TestCase {
         @Override public void onPasteTextFromClipboard(TerminalSession session) { }
         @Override public void onBell(TerminalSession session) { }
         @Override public void onColorsChanged(TerminalSession session) { }
+        @Override public void onProgressChanged(TerminalSession session) { }
         @Override public void onTerminalCursorStateChange(boolean state) { }
         @Override public void setTerminalShellPid(TerminalSession session, int pid) { }
         @Override public Integer getTerminalCursorStyle() { return null; }
@@ -254,8 +255,9 @@ public class GhosttyPtySessionTest extends TestCase {
         main(() -> {
             try (SessionBackend backend = GhosttySessionBackend.FACTORY.create(null, 20, 8, 8, 16, 100, new Client())) {
                 replies(backend, "");
-                feed(backend, "\033]0;TITLE\007X\033[6n");
+                feed(backend, "\033]0;TITLE\007X\033[6n\033]9;4;1;42\007");
                 assertEquals("TITLE", backend.getTitle());
+                assertEquals(TerminalProgress.of(TerminalProgress.State.NORMAL, 42), backend.getProgress());
                 replies(backend, "\033[1;2R");
                 SessionFrame old = backend.getFrame();
                 backend.feed(new byte[] {(byte) 0xe4, (byte) 0xb8}, 2);
@@ -263,11 +265,13 @@ public class GhosttyPtySessionTest extends TestCase {
                 backend.reset();
                 replies(backend, "");
                 assertNull(backend.getTitle());
+                assertSame(TerminalProgress.NONE, backend.getProgress());
                 assertEquals("X", old.getText(0, 0));
                 assertFalse(text(backend.getFrame()).contains("X"));
-                feed(backend, "C\033]0;FINAL_TITLE\007FINAL");
+                feed(backend, "C\033]0;FINAL_TITLE\007FINAL\033]9;4;2;7\007");
                 replies(backend, "");
                 assertEquals("C", backend.getFrame().getText(0, 0));
+                assertEquals(TerminalProgress.of(TerminalProgress.State.ERROR, 7), backend.getProgress());
                 try {
                     backend.feed(new byte[65537], 65537);
                     fail("Oversized feed must fail before consumption");
@@ -275,6 +279,7 @@ public class GhosttyPtySessionTest extends TestCase {
                 replies(backend, "");
                 backend.complete(0);
                 replies(backend, "");
+                assertSame(TerminalProgress.NONE, backend.getProgress());
                 SessionFrame retained = backend.getFrame();
                 backend.complete(1);
                 replies(backend, "");

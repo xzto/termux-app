@@ -71,6 +71,9 @@ interface SessionBackend extends AutoCloseable {
      */
     default byte[] encodeKey(TerminalKeyEvent event) { return null; }
 
+    /** Latest bounded OSC 9;4 progress; clears on reset, completion and close. */
+    default TerminalProgress getProgress() { return TerminalProgress.NONE; }
+
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 

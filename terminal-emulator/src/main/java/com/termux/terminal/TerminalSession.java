@@ -59,6 +59,7 @@ public final class TerminalSession extends TerminalOutput {
     private boolean mProcessExitHandled;
     private boolean mReaped;
     private String mLastTitle;
+    private TerminalProgress mProgress = TerminalProgress.NONE;
 
     /**
      * A queue written to from a separate thread when the process outputs, and read by main thread to process by
@@ -187,6 +188,7 @@ public final class TerminalSession extends TerminalOutput {
             mReaped = false;
             mProcessExitHandled = false;
         }
+        mProgress = TerminalProgress.NONE;
         if (mLegacyJava) {
             mEmulator = backend.getEmulator();
         } else {
@@ -299,7 +301,7 @@ public final class TerminalSession extends TerminalOutput {
                 mTransport = new PtyTransport(masterFd, mShellPid, mProcessToTerminalIOQueue, outbound, listener);
                 mOutboundSink = mTransport::offer;
                 mClient.setTerminalShellPid(this, mShellPid);
-                drainRepliesAndTitle();
+                drainRepliesAndState();
                 mTransport.start();
             } catch (RuntimeException | Error failure) {
                 mOutboundSink = null;
@@ -378,6 +380,18 @@ public final class TerminalSession extends TerminalOutput {
         return (mBackend == null) ? null : mBackend.getEmulator();
     }
 
+    /** Latest bounded OSC 9;4 progress; cleared on reset, completion, close and removal. */
+    public TerminalProgress getProgress() {
+        return mProgress;
+    }
+
+    /** Clear only the session progress view, notifying the client once if it changed; backend state is untouched. */
+    public void clearProgress() {
+        if (mProgress.equals(TerminalProgress.NONE)) return;
+        mProgress = TerminalProgress.NONE;
+        if (mClient != null) mClient.onProgressChanged(this);
+    }
+
     /** Backend-neutral viewport; null before initialization. */
     public TerminalViewport getViewport() {
         return (mBackend == null) ? null : mBackend.getViewport();
@@ -438,10 +452,14 @@ public final class TerminalSession extends TerminalOutput {
 
     /** Reset state for terminal emulator state. */
     public void reset() {
-        if (mLegacyJava) {
-            mBackend.reset();
-        } else {
-            mutateBackend(() -> mBackend.reset());
+        try {
+            if (mLegacyJava) {
+                mBackend.reset();
+            } else {
+                mutateBackend(() -> mBackend.reset());
+            }
+        } finally {
+            clearProgress();
         }
         notifyScreenUpdate();
     }
@@ -510,23 +528,35 @@ public final class TerminalSession extends TerminalOutput {
         try {
             operation.run();
         } finally {
-            drainRepliesAndTitle();
+            drainRepliesAndState();
         }
     }
 
-    private int drainRepliesAndTitle() {
+    private int drainRepliesAndState() {
         int drained;
         try {
             drained = drainReplies();
         } finally {
-            String title = mBackend.getTitle();
-            if (!Objects.equals(mLastTitle, title)) {
-                String oldTitle = mLastTitle;
-                mLastTitle = title;
-                titleChanged(oldTitle, title);
+            try {
+                String title = mBackend.getTitle();
+                if (!Objects.equals(mLastTitle, title)) {
+                    String oldTitle = mLastTitle;
+                    mLastTitle = title;
+                    titleChanged(oldTitle, title);
+                }
+            } finally {
+                syncProgress();
             }
         }
         return drained;
+    }
+
+    private void syncProgress() {
+        TerminalProgress progress = mBackend.getProgress();
+        if (progress == null) progress = TerminalProgress.NONE;
+        if (progress.equals(mProgress)) return;
+        mProgress = progress;
+        if (mClient != null) mClient.onProgressChanged(this);
     }
 
     /** Moves pending replies toward the PTY; returns how many bytes left the backend. */
@@ -570,7 +600,11 @@ public final class TerminalSession extends TerminalOutput {
     private void closeBackendOnce() {
         if (mBackend != null && !mBackendClosed) {
             mBackendClosed = true;
-            mBackend.close();
+            try {
+                mBackend.close();
+            } finally {
+                clearProgress();
+            }
         }
     }
 
@@ -581,6 +615,8 @@ public final class TerminalSession extends TerminalOutput {
             mBackend.close();
         } catch (RuntimeException | Error closeFailure) {
             failure.addSuppressed(closeFailure);
+        } finally {
+            clearProgress();
         }
     }
 
@@ -699,7 +735,7 @@ public final class TerminalSession extends TerminalOutput {
                 mInboundLength -= consumed;
                 fedAny = true;
             }
-            int released = drainRepliesAndTitle();
+            int released = drainRepliesAndState();
             if (consumed == length) continue;
             // Feed paused on the reply reserve; retry only if draining made room.
             if (consumed == 0 && released == 0 && drained == 0) break;
