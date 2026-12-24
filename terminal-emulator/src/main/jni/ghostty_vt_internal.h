@@ -10,6 +10,18 @@ typedef struct {
     size_t limit;
 } VtAllocBudget;
 
+typedef struct {
+    GhosttyColorRgb foreground;
+    GhosttyColorRgb background;
+    GhosttyColorRgb cursor;
+    GhosttyColorRgb palette[VT_PALETTE_SIZE];
+    GhosttyCursorStyle cursor_style;
+    bool cursor_visible;
+    bool cursor_blinking;
+    uint32_t flags;  // local presence bits
+    size_t history_rows;
+} VtEventProbe;
+
 struct GhosttyVt {
     GhosttyTerminal terminal;
     GhosttyRenderState render_state;
@@ -20,6 +32,9 @@ struct GhosttyVt {
     uint8_t replies[VT_REPLY_LIMIT];
     size_t used;
     bool overflow;
+    uint32_t events;
+    int32_t scroll_counter;
+    VtEventProbe probe;
 };
 
 #endif
