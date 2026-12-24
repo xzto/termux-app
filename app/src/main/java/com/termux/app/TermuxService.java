@@ -18,6 +18,7 @@ import android.os.PowerManager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.termux.BuildConfig;
 import com.termux.R;
 import com.termux.app.event.SystemEventReceiver;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
@@ -45,6 +46,7 @@ import com.termux.shared.data.DataUtils;
 import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.shared.shell.command.ExecutionCommand.Runner;
 import com.termux.shared.shell.command.ExecutionCommand.ShellCreateMode;
+import com.termux.terminal.SessionBackendFactory;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
@@ -570,6 +572,23 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return createTermuxSession(executionCommand);
     }
 
+    @Nullable
+    private SessionBackendFactory createDebugSessionBackendFactory() {
+        if (!BuildConfig.GHOSTTY_VT_ENABLED) return null;
+        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
+        if (preferences == null || !preferences.isGhosttyVtEnabled()) return null;
+
+        // The selector class only exists in the opt-in debug source set.
+        try {
+            Class<?> support = Class.forName("com.termux.app.ghostty.GhosttyDebugSupport");
+            return (SessionBackendFactory) support.getMethod("getFactoryOrNull").invoke(null);
+        } catch (Exception | LinkageError failure) {
+            Logger.logStackTraceWithMessage(LOG_TAG, "Failed to load Ghostty debug backend; using Java",
+                failure instanceof Exception ? (Exception) failure : new Exception(failure));
+            return null;
+        }
+    }
+
     /** Create a {@link TermuxSession}. */
     @Nullable
     public synchronized TermuxSession createTermuxSession(ExecutionCommand executionCommand) {
@@ -592,7 +611,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         // Otherwise if command was manually started by the user like by adding a new terminal session,
         // then no need to set stdout
         TermuxSession newTermuxSession = TermuxSession.execute(this, executionCommand, getTermuxTerminalSessionClient(),
-            this, new TermuxShellEnvironment(), null, executionCommand.isPluginExecutionCommand);
+            this, new TermuxShellEnvironment(), null, executionCommand.isPluginExecutionCommand,
+            createDebugSessionBackendFactory());
         if (newTermuxSession == null) {
             Logger.logError(LOG_TAG, "Failed to execute new TermuxSession command for:\n" + executionCommand.getCommandIdAndLabelLogString());
             // If the execution command was started for a plugin, then process the error

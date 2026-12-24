@@ -8,7 +8,7 @@ import com.termux.terminal.graphics.ImagePlacement;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Test-only owner. A handle must never escape the lock protecting close().
+ * Opt-in native owner. A handle must never escape the lock protecting close().
  * Drain replies after construction and each mutation. A mutation reporting failure
  * may already have consumed input or changed state; never replay it.
  */
@@ -17,6 +17,8 @@ final class GhosttyVt implements AutoCloseable {
         System.loadLibrary("termux-ghostty");
     }
 
+    /** Triggers the static initializer that loads the native library. */
+    static void ensureLibraryLoaded() { }
     static final int STATE_COLUMNS = 0;
     static final int STATE_ROWS = 1;
     static final int STATE_HISTORY_ROWS = 2;

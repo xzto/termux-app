@@ -16,6 +16,7 @@ import com.termux.shared.errors.Errno;
 import com.termux.shared.logger.Logger;
 import com.termux.shared.shell.command.environment.IShellEnvironment;
 import com.termux.shared.shell.ShellUtils;
+import com.termux.terminal.SessionBackendFactory;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 
@@ -79,6 +80,20 @@ public class TermuxSession {
                                         @NonNull final IShellEnvironment shellEnvironmentClient,
                                         @Nullable HashMap<String, String> additionalEnvironment,
                                         final boolean setStdoutOnExit) {
+        return execute(currentPackageContext, executionCommand, terminalSessionClient, termuxSessionClient,
+            shellEnvironmentClient, additionalEnvironment, setStdoutOnExit, null);
+    }
+
+    /**
+     * Like {@link #execute(Context, ExecutionCommand, TerminalSessionClient, TermuxSessionClient,
+     * IShellEnvironment, HashMap, boolean)}, but selects the given backend factory when non-null.
+     * A null factory keeps the default Java backend. The factory is fixed for the new session only.
+     */
+    public static TermuxSession execute(@NonNull final Context currentPackageContext, @NonNull ExecutionCommand executionCommand,
+                                        @NonNull final TerminalSessionClient terminalSessionClient, final TermuxSessionClient termuxSessionClient,
+                                        @NonNull final IShellEnvironment shellEnvironmentClient,
+                                        @Nullable HashMap<String, String> additionalEnvironment,
+                                        final boolean setStdoutOnExit, @Nullable SessionBackendFactory backendFactory) {
         if (executionCommand.executable != null && executionCommand.executable.isEmpty())
             executionCommand.executable = null;
         if (executionCommand.workingDirectory == null || executionCommand.workingDirectory.isEmpty())
@@ -153,9 +168,13 @@ public class TermuxSession {
             Joiner.on("\n").join(environmentArray));
 
         Logger.logDebug(LOG_TAG, "Running \"" + executionCommand.getCommandIdAndLabelLogString() + "\" TermuxSession");
-        TerminalSession terminalSession = new TerminalSession(executionCommand.executable,
-            executionCommand.workingDirectory, executionCommand.arguments, environmentArray,
-            executionCommand.terminalTranscriptRows, terminalSessionClient);
+        TerminalSession terminalSession = backendFactory == null
+            ? new TerminalSession(executionCommand.executable,
+                executionCommand.workingDirectory, executionCommand.arguments, environmentArray,
+                executionCommand.terminalTranscriptRows, terminalSessionClient)
+            : new TerminalSession(executionCommand.executable,
+                executionCommand.workingDirectory, executionCommand.arguments, environmentArray,
+                executionCommand.terminalTranscriptRows, terminalSessionClient, backendFactory);
 
         if (executionCommand.shellName != null) {
             terminalSession.mSessionName = executionCommand.shellName;

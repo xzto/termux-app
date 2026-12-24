@@ -168,6 +168,11 @@
                 <string name="termux_crash_report_notifications_enabled_off">Disable notifications for crash reports.</string>
                 <string name="termux_crash_report_notifications_enabled_on">Show notifications for crash reports. (Default)</string>
 
+                <!-- Ghostty Backend -->
+                <string name="termux_ghostty_vt_enabled_title">Ghostty Terminal Backend</string>
+                <string name="termux_ghostty_vt_enabled_off">New terminal sessions use the Java backend. (Default)</string>
+                <string name="termux_ghostty_vt_enabled_on">New terminal sessions use Ghostty when API 29+, a 64-bit ABI and the native library are available; existing sessions are unchanged.</string>
+
 
         <!-- Terminal IO Preferences -->
         <string name="termux_terminal_io_preferences_title">Terminal I/O</string>

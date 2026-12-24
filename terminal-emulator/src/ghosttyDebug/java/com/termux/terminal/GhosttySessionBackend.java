@@ -5,7 +5,7 @@ import com.termux.terminal.graphics.ImagePixels;
 import com.termux.terminal.graphics.ImagePlacement;
 import com.termux.terminal.graphics.ImageSource;
 
-/** Test-only native parser. TerminalSession alone owns transport and callbacks. */
+/** Native parser for the opt-in Ghostty backend. TerminalSession alone owns transport and callbacks. */
 final class GhosttySessionBackend implements SessionBackend {
     static final SessionBackendFactory FACTORY = GhosttySessionBackend::new;
 

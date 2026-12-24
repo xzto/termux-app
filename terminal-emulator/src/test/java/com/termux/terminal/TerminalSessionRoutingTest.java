@@ -41,6 +41,16 @@ public class TerminalSessionRoutingTest extends TestCase {
         assertEquals(0, finishes.get());
     }
 
+    public void testExplicitFactoryConstructorRejectsNull() {
+        try {
+            new TerminalSession("/system/bin/sh", "/", new String[]{"/system/bin/sh"}, new String[0], 10,
+                client(new AtomicInteger(), new AtomicInteger()), null);
+            fail("Null backend factory must be rejected");
+        } catch (NullPointerException expected) {
+            // Explicit factories are never silently replaced with Java.
+        }
+    }
+
     public void testInjectedFactoryRunsBeforeSpawnAndOwnsItsFailure() {
         AtomicInteger titles = new AtomicInteger();
         AtomicInteger finishes = new AtomicInteger();

@@ -99,16 +99,21 @@ public final class TerminalSession extends TerminalOutput {
         this(shellPath, cwd, args, env, transcriptRows, client, SessionBackendFactory.JAVA);
     }
 
-    TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows,
-                    TerminalSessionClient client, SessionBackendFactory backendFactory) {
+    /**
+     * Create a session with an explicit backend factory. Adapters and tests that need the
+     * opt-in native backend pass its factory here; every other caller should use the
+     * default constructor, which selects {@link SessionBackendFactory#JAVA}.
+     */
+    public TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows,
+                           TerminalSessionClient client, SessionBackendFactory backendFactory) {
         this.mShellPath = shellPath;
         this.mCwd = cwd;
         this.mArgs = args;
         this.mEnv = env;
         this.mTranscriptRows = transcriptRows;
         this.mClient = client;
-        this.mBackendFactory = backendFactory;
-        this.mLegacyJava = backendFactory == SessionBackendFactory.JAVA;
+        this.mBackendFactory = Objects.requireNonNull(backendFactory, "backendFactory");
+        this.mLegacyJava = this.mBackendFactory == SessionBackendFactory.JAVA;
     }
 
     /**

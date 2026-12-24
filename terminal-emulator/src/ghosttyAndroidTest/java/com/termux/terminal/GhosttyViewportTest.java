@@ -133,6 +133,15 @@ public class GhosttyViewportTest extends TestCase {
         }
     }
 
+    public void testPublicFactoryAndRuntimeSupport() {
+        assertTrue(GhosttyBackendFactory.isRuntimeSupported());
+        SessionBackendFactory factory = GhosttyBackendFactory.getFactory();
+        assertNotNull(factory);
+        try (SessionBackend backend = factory.create(null, 10, 4, 8, 16, 100, null)) {
+            assertNotNull(backend.getViewport());
+        }
+    }
+
     public void testBellAndColorEvents() {
         java.util.List<String> events = new java.util.ArrayList<>();
         TerminalOutput output = new TerminalOutput() {
