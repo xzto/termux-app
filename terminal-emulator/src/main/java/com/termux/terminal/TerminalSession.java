@@ -383,6 +383,11 @@ public final class TerminalSession extends TerminalOutput {
         return (mBackend == null) ? null : mBackend.getViewport();
     }
 
+    /** Backend-neutral graphics provider; null before initialization and for Java. */
+    public TerminalGraphics getGraphics() {
+        return (mBackend == null) ? null : mBackend.getGraphics();
+    }
+
     /** Whether the selected backend can encode key events into PTY input. */
     public boolean supportsKeyEncoding() {
         return mBackend != null && mBackend.supportsKeyEncoding();

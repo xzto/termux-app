@@ -152,7 +152,10 @@ public class GhosttyGraphicsBridgeTest extends TestCase {
     public void testBackendOwnsFrameAndGenerationCheckedSource() {
         GhosttySessionBackend backend = (GhosttySessionBackend) GhosttySessionBackend.FACTORY
             .create(null, 20, 10, 8, 16, 100, null);
-        ImageSource source = backend.getImageSource();
+        TerminalGraphics graphics = backend.getGraphics();
+        assertSame(backend, graphics);
+        assertSame(backend.getGraphicsFrame(), graphics.getGraphicsFrame());
+        ImageSource source = graphics.getImageSource();
         long replacementGeneration = 0;
         try {
             assertEquals(0, backend.getGraphicsFrame().getPlacementCount());
@@ -184,6 +187,25 @@ public class GhosttyGraphicsBridgeTest extends TestCase {
         assertEquals(1, backend.getGraphicsFrame().getPlacementCount());
         assertNull(backend.getImageSource().fetchImage(ImagePlacement.PROTOCOL_KITTY, 1,
             replacementGeneration, 0));
+        assertSame(backend.getGraphicsFrame(), backend.prepareGraphics(0));
+    }
+
+    public void testBackendGraphicsPreparationIsMonotonicAndRetained() {
+        GhosttySessionBackend backend = (GhosttySessionBackend) GhosttySessionBackend.FACTORY
+            .create(null, 20, 10, 8, 16, 100, null);
+        try {
+            TerminalGraphics graphics = backend.getGraphics();
+            feed(backend, "\033_Ga=T,f=32,i=1,s=1,v=1,q=2;/wAA/w==\033\\");
+            feed(backend, "\033_Ga=a,i=1,r=1,z=30,q=2\033\\");
+            long nextMs = backend.getGraphicsFrame().getNextAnimationMs();
+            assertTrue(nextMs >= 0);
+            GraphicsFrame clamped = graphics.prepareGraphics(0);
+            assertEquals(1, clamped.getPlacementCount());
+            assertTrue(clamped.getNextAnimationMs() >= nextMs);
+        } finally {
+            backend.close();
+        }
+        assertEquals(1, backend.getGraphics().getGraphicsFrame().getPlacementCount());
         assertSame(backend.getGraphicsFrame(), backend.prepareGraphics(0));
     }
 }

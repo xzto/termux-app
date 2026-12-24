@@ -6,7 +6,7 @@ import com.termux.terminal.graphics.ImagePlacement;
 import com.termux.terminal.graphics.ImageSource;
 
 /** Native parser for the opt-in Ghostty backend. TerminalSession alone owns transport and callbacks. */
-final class GhosttySessionBackend implements SessionBackend {
+final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     static final SessionBackendFactory FACTORY = GhosttySessionBackend::new;
 
     private final GhosttyVt vt;
@@ -22,6 +22,7 @@ final class GhosttySessionBackend implements SessionBackend {
     private SessionFrame frame;
     private GraphicsFrame graphicsFrame =
         new GraphicsFrame(0L, 0L, -1L, new ImagePlacement[0]);
+    private long lastGraphicsNowMs = -1L;
     private String title;
     private boolean completed;
     private boolean closed;
@@ -49,11 +50,19 @@ final class GhosttySessionBackend implements SessionBackend {
         return System.nanoTime() / 1_000_000L;
     }
 
+    private GraphicsFrame prepareGraphicsLocked(long nowMs) {
+        if (nowMs < 0) throw new IllegalArgumentException("nowMs must be non-negative");
+        if (nowMs < lastGraphicsNowMs) nowMs = lastGraphicsNowMs;
+        GraphicsFrame next = vt.prepareGraphics(nowMs);
+        lastGraphicsNowMs = nowMs;
+        return next;
+    }
+
     private synchronized void capture() {
         // Retain the latest readable copy of each, even if the other copy fails.
         try {
             SessionFrame nextFrame = new SessionFrame(vt.snapshot());
-            GraphicsFrame nextGraphics = vt.prepareGraphics(nowMs());
+            GraphicsFrame nextGraphics = prepareGraphicsLocked(nowMs());
             frame = nextFrame;
             graphicsFrame = nextGraphics;
         } catch (RuntimeException | Error failure) {
@@ -149,22 +158,23 @@ final class GhosttySessionBackend implements SessionBackend {
     }
     @Override public TerminalViewport getViewport() { return viewport; }
     @Override public SessionFrame getFrame() { return frame; }
+    @Override public TerminalGraphics getGraphics() { return this; }
 
     /** Latest bounded graphics copy; retained after completion or close. */
-    synchronized GraphicsFrame getGraphicsFrame() { return graphicsFrame; }
+    @Override public synchronized GraphicsFrame getGraphicsFrame() { return graphicsFrame; }
 
     /**
      * Refresh graphics on the session clock, e.g. for an animation timer.
      * Retains the last frame after completion or close.
      */
-    synchronized GraphicsFrame prepareGraphics(long nowMs) {
+    @Override public synchronized GraphicsFrame prepareGraphics(long nowMs) {
         if (completed || closed) return graphicsFrame;
-        graphicsFrame = vt.prepareGraphics(nowMs);
+        graphicsFrame = prepareGraphicsLocked(nowMs);
         return graphicsFrame;
     }
 
     /** Lazy generation-checked pixel source; returns null after close. */
-    ImageSource getImageSource() { return imageSource; }
+    @Override public ImageSource getImageSource() { return imageSource; }
 
     private synchronized ImagePixels fetchGraphicsImage(int protocol, long imageId,
                                                         long generation, int maxBytes) {

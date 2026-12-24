@@ -74,6 +74,9 @@ interface SessionBackend extends AutoCloseable {
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 
+    /** Backend-neutral graphics provider; null (disabled) for the default Java backend. */
+    default TerminalGraphics getGraphics() { return null; }
+
     /**
      * Native selections return an owned active-grid snapshot; Java returns null without
      * copying its screen. A native adapter must retain its latest frame and title on
