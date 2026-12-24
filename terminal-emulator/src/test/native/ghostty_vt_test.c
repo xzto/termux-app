@@ -779,6 +779,17 @@ static void test_viewport_state_modes_and_events(void) {
     assert(state.foreground == -1);
     assert((state.flags & VT_STATE_FOREGROUND_SET) == 0);
     assert((vt_take_events(vt) & VT_EVENT_COLORS) != 0);
+
+    // Explicit reset reports color and cursor state changes.
+    feed(vt, "\033[?25l\033[6 q\033[?12h\033]4;1;#010203\033\\");
+    uint32_t changed = vt_take_events(vt);
+    assert((changed & VT_EVENT_CURSOR) != 0);
+    assert((changed & VT_EVENT_COLORS) != 0);
+    assert(vt_reset(vt));
+    changed = vt_take_events(vt);
+    assert((changed & VT_EVENT_CURSOR) != 0);
+    assert((changed & VT_EVENT_COLORS) != 0);
+    assert(vt_take_events(vt) == 0);
     vt_destroy(vt);
 }
 
@@ -1516,6 +1527,18 @@ static void test_hyperlink_limits(void) {
     uri = vt_copy_hyperlink(vt, 0, 0, &length);
     assert(uri && length == 0);
     free(uri);
+
+    // Lookup follows the visible viewport, including scrolled history rows.
+    assert(vt_reset(vt));
+    feed(vt, "\033[H\033]8;;https://scroll.example/\033\\S\033]8;;\033\\\r\n\r\n\r\n\r\n");
+    VtState state;
+    assert(vt_get_state(vt, &state) && state.history_rows > 0);
+    assert(vt_set_viewport_row(vt, 0));
+    uri = vt_copy_hyperlink(vt, 0, 0, &length);
+    const char *scrolled = "https://scroll.example/";
+    assert(uri && length == strlen(scrolled) && memcmp(uri, scrolled, length) == 0);
+    free(uri);
+    assert(vt_set_viewport_row(vt, (uint32_t)state.history_rows));
     vt_destroy(vt);
 }
 

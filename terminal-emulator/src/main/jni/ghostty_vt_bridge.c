@@ -502,12 +502,16 @@ bool vt_reset(GhosttyVt *vt) {
         vt->metadata_changed[VT_METADATA_PWD] = dirty_pwd;
         return false;
     }
+    bool had_terminal = vt->terminal != NULL;
     ghostty_terminal_free(vt->terminal);
     vt->terminal = next;
     vt->render_state = next_state;
     vt->image_iterator = next_images;
     vt->scroll_counter = 0;
-    probe_events(vt, &vt->probe);
+    if (had_terminal)
+        finish_events(vt);
+    else
+        probe_events(vt, &vt->probe);
     vt->metadata_changed[VT_METADATA_TITLE] = dirty_title || old_title.len > 0;
     vt->metadata_changed[VT_METADATA_PWD] = dirty_pwd || old_pwd.len > 0;
     return true;
@@ -567,7 +571,7 @@ uint8_t *vt_copy_hyperlink(GhosttyVt *vt, int x, int y, size_t *length) {
         ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_ROWS, &rows) != GHOSTTY_SUCCESS ||
         x >= cols || y >= rows) return NULL;
     GhosttyPoint point = {
-        .tag = GHOSTTY_POINT_TAG_ACTIVE,
+        .tag = GHOSTTY_POINT_TAG_VIEWPORT,
         .value.coordinate = { .x = (uint16_t)x, .y = (uint16_t)y },
     };
     GhosttyGridRef ref = {0};
