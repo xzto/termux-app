@@ -28,6 +28,7 @@ import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.io.BellHandler;
 import com.termux.shared.logger.Logger;
 import com.termux.terminal.TerminalColors;
+import com.termux.terminal.TerminalNotification;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 import com.termux.terminal.TerminalViewport;
@@ -71,6 +72,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         // Get the session stored in shared preferences stored by {@link #onStop} if its valid,
         // otherwise get the last session currently running.
         if (mActivity.getTermuxService() != null) {
+            mActivity.getTermuxService().refreshTerminalNotificationPolicy();
             setCurrentSession(getCurrentStoredSessionOrLast());
             termuxSessionListNotifyUpdated();
         }
@@ -207,6 +209,38 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (bracketed) session.write("\033[200~");
         session.write(text);
         if (bracketed) session.write("\033[201~");
+    }
+
+    @Override
+    public boolean canPostNotifications(@NonNull TerminalSession session) {
+        return TerminalNotifications.canPost(mActivity);
+    }
+
+    @Override
+    public void onNotificationBlocked(@NonNull TerminalSession session,
+                                      @NonNull TerminalSessionClient.NotificationBlockReason reason) {
+        TerminalNotifications.showBlockedFeedback(mActivity,
+            reason == TerminalSessionClient.NotificationBlockReason.PERMISSION_DENIED);
+    }
+
+    @Override
+    public void onNotification(@NonNull TerminalSession session, @NonNull TerminalNotification notification) {
+        TerminalNotifications.show(mActivity, session, notification);
+    }
+
+    @Override
+    public void onNotificationsCleared(@NonNull TerminalSession session) {
+        TerminalNotifications.clear(mActivity, session);
+    }
+
+    @Override
+    public boolean isSessionVisible(@NonNull TerminalSession session) {
+        return mActivity.isVisible() && mActivity.getCurrentSession() == session;
+    }
+
+    @Override
+    public boolean isSessionFocused(@NonNull TerminalSession session) {
+        return isSessionVisible(session) && mActivity.hasWindowFocus();
     }
 
     @Override

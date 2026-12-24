@@ -220,6 +220,151 @@ static void pwd_changed(GhosttyTerminal terminal, void *userdata) {
     ((GhosttyVt *)userdata)->metadata_changed[VT_METADATA_PWD] = true;
 }
 
+enum {
+    OSC99_SCAN_GROUND = 0,
+    OSC99_SCAN_ESCAPE,
+    OSC99_SCAN_SKIP_STRING,
+    OSC99_SCAN_SKIP_STRING_ESCAPE,
+    OSC99_SCAN_NUMBER,
+    OSC99_SCAN_CAPTURE,
+    OSC99_SCAN_CAPTURE_ESCAPE,
+};
+
+static void clear_osc99_capture_state(GhosttyVt *vt) {
+    vt->osc99_scan_state = OSC99_SCAN_GROUND;
+    vt->osc99_number_length = 0;
+    vt->osc99_capture_overflow = false;
+    vt->osc99_capture_length = 0;
+}
+
+static void clear_osc99_state(GhosttyVt *vt) {
+    vt->osc99_count = 0;
+    clear_osc99_capture_state(vt);
+}
+
+static void osc99_emit(GhosttyVt *vt) {
+    if (!vt->osc99_capture_overflow && vt->osc99_capture_length &&
+        vt->osc99_count < VT_NOTIFICATION_OSC99_MAX) {
+        size_t index = vt->osc99_count++;
+        memcpy(vt->osc99[index].data, vt->osc99_capture, vt->osc99_capture_length);
+        vt->osc99[index].length = vt->osc99_capture_length;
+    }
+    vt->osc99_capture_length = 0;
+    vt->osc99_capture_overflow = false;
+}
+
+static void osc99_discard_capture(GhosttyVt *vt) {
+    vt->osc99_capture_length = 0;
+    vt->osc99_capture_overflow = false;
+}
+
+static void osc99_append(GhosttyVt *vt, uint8_t byte) {
+    if (vt->osc99_capture_overflow) return;
+    if (vt->osc99_capture_length >= VT_NOTIFICATION_OSC99_MAX_BYTES) {
+        vt->osc99_capture_overflow = true;
+        vt->osc99_capture_length = 0;
+        return;
+    }
+    vt->osc99_capture[vt->osc99_capture_length++] = byte;
+}
+
+static void osc99_ris(GhosttyVt *vt) {
+    vt->osc99_count = 0;
+    clear_osc99_capture_state(vt);
+    vt->notification_reset = true;
+}
+
+static void osc99_escape_byte(GhosttyVt *vt, uint8_t byte) {
+    if (byte == ']') {
+        vt->osc99_number_length = 0;
+        vt->osc99_scan_state = OSC99_SCAN_NUMBER;
+    } else if (byte == 'P' || byte == 'X' || byte == '^' || byte == '_') {
+        vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+    } else if (byte == 'c') {
+        osc99_ris(vt);
+    } else if (byte != 0x1b) {
+        vt->osc99_scan_state = OSC99_SCAN_GROUND;
+    }
+}
+
+// Bounded scanner for OSC 99 only. Pinned libghostty-vt recognizes OSC 99 but
+// routes it to its unimplemented branch, so capture the raw sequence here
+// without mirroring terminal state. Strings of every kind are skipped so an
+// embedded ESC ] does not create false notifications.
+static void scan_osc99(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        uint8_t byte = bytes[i];
+        switch (vt->osc99_scan_state) {
+            case OSC99_SCAN_GROUND:
+                if (byte == 0x1b) vt->osc99_scan_state = OSC99_SCAN_ESCAPE;
+                break;
+            case OSC99_SCAN_ESCAPE:
+                osc99_escape_byte(vt, byte);
+                break;
+            case OSC99_SCAN_SKIP_STRING:
+                if (byte == 0x1b) vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING_ESCAPE;
+                else if (byte == 0x18 || byte == 0x1a) vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                break;
+            case OSC99_SCAN_SKIP_STRING_ESCAPE:
+                if (byte == '\\') vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                else if (byte == 0x18 || byte == 0x1a) vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                else if (byte != 0x1b) vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+                break;
+            case OSC99_SCAN_NUMBER:
+                if (byte == ';') {
+                    if (vt->osc99_number_length == 2 && vt->osc99_number[0] == '9' &&
+                        vt->osc99_number[1] == '9') {
+                        osc99_discard_capture(vt);
+                        osc99_append(vt, '9');
+                        osc99_append(vt, '9');
+                        osc99_append(vt, ';');
+                        vt->osc99_scan_state = OSC99_SCAN_CAPTURE;
+                    } else {
+                        vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+                    }
+                } else if (byte >= '0' && byte <= '9') {
+                    if (vt->osc99_number_length < sizeof(vt->osc99_number))
+                        vt->osc99_number[vt->osc99_number_length++] = byte;
+                    else
+                        vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+                } else if (byte == '\x1b') {
+                    vt->osc99_scan_state = OSC99_SCAN_ESCAPE;
+                } else if (byte == '\x07' || byte == '\x18' || byte == '\x1a') {
+                    vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                } else if (byte >= 0x20) {
+                    vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+                }
+                break;
+            case OSC99_SCAN_CAPTURE:
+                if (byte == '\x07') {
+                    osc99_emit(vt);
+                    vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                } else if (byte == '\x1b') {
+                    vt->osc99_scan_state = OSC99_SCAN_CAPTURE_ESCAPE;
+                } else if (byte == '\x18' || byte == '\x1a') {
+                    osc99_discard_capture(vt);
+                    vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                } else if (byte >= 0x20) {
+                    osc99_append(vt, byte);
+                }
+                break;
+            case OSC99_SCAN_CAPTURE_ESCAPE:
+                if (byte == '\\') {
+                    osc99_emit(vt);
+                    vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                } else {
+                    osc99_discard_capture(vt);
+                    vt->osc99_scan_state = OSC99_SCAN_ESCAPE;
+                    osc99_escape_byte(vt, byte);
+                }
+                break;
+            default:
+                clear_osc99_capture_state(vt);
+                break;
+        }
+    }
+}
+
 static void clear_transient_state(GhosttyVt *vt) {
     vt->notification_count = 0;
     vt->progress_state = GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE;
@@ -238,6 +383,7 @@ static void reset_callback(GhosttyTerminal terminal, void *userdata) {
     vt->metadata_changed[VT_METADATA_TITLE] = true;
     vt->metadata_changed[VT_METADATA_PWD] = true;
     clear_transient_state(vt);
+    vt->notification_reset = true;
 }
 
 static void bell_callback(GhosttyTerminal terminal, void *userdata) {
@@ -519,6 +665,7 @@ void vt_destroy(GhosttyVt *vt) {
 bool vt_feed(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
     if (!vt || (!bytes && len)) return false;
     if (len) ghostty_terminal_vt_write(vt->terminal, bytes, len);
+    if (len) scan_osc99(vt, bytes, len);
     finish_events(vt);
     return finish_batch(vt);
 }
@@ -590,6 +737,7 @@ VtFeedStatus vt_feed_chunked(GhosttyVt *vt, const uint8_t *bytes, size_t len,
             vt->stream_fatal = true;
             break;
         }
+        scan_osc99(vt, bytes + written, stop.consumed);
         written += stop.consumed;
         if (vt->stream_fatal) break;
     }
@@ -686,6 +834,7 @@ bool vt_reset(GhosttyVt *vt) {
     vt->image_iterator = next_images;
     vt->scroll_counter = 0;
     clear_transient_state(vt);
+    clear_osc99_state(vt);
     if (had_terminal)
         finish_events(vt);
     else
@@ -758,6 +907,35 @@ bool vt_copy_notification(const GhosttyVt *vt, size_t index,
 
 void vt_clear_notifications(GhosttyVt *vt) {
     if (vt) vt->notification_count = 0;
+}
+
+size_t vt_osc99_notification_count(const GhosttyVt *vt) {
+    return vt ? vt->osc99_count : 0;
+}
+
+bool vt_copy_osc99_notification(const GhosttyVt *vt, size_t index,
+                                uint8_t **content, size_t *content_length) {
+    if (!vt || !content || !content_length) return false;
+    *content = NULL;
+    *content_length = 0;
+    if (index >= vt->osc99_count) return false;
+    size_t length = vt->osc99[index].length;
+    uint8_t *copy = copy_bounded_string(vt->osc99[index].data, length);
+    if (!copy) return false;
+    *content = copy;
+    *content_length = length;
+    return true;
+}
+
+void vt_clear_osc99_notifications(GhosttyVt *vt) {
+    if (vt) vt->osc99_count = 0;
+}
+
+bool vt_take_notification_reset(GhosttyVt *vt) {
+    if (!vt) return false;
+    bool reset = vt->notification_reset;
+    vt->notification_reset = false;
+    return reset;
 }
 
 bool vt_get_progress(const GhosttyVt *vt, int32_t *state, int32_t *percent, bool *valid) {

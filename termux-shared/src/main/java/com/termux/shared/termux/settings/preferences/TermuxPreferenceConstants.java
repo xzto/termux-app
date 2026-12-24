@@ -186,6 +186,12 @@ public final class TermuxPreferenceConstants {
         public static final String KEY_GHOSTTY_VT_ENABLED = "ghostty_vt_enabled";
         public static final boolean DEFAULT_VALUE_GHOSTTY_VT_ENABLED = false;
 
+        /**
+         * Defines the key for whether terminal notifications are enabled.
+         */
+        public static final String KEY_TERMINAL_NOTIFICATIONS = "terminal_notifications";
+        public static final boolean DEFAULT_VALUE_TERMINAL_NOTIFICATIONS = false;
+
     }
 
 

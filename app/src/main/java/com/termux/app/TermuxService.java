@@ -21,6 +21,7 @@ import androidx.annotation.Nullable;
 import com.termux.BuildConfig;
 import com.termux.R;
 import com.termux.app.event.SystemEventReceiver;
+import com.termux.app.terminal.TerminalNotifications;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.TermuxTerminalSessionServiceClient;
 import com.termux.shared.termux.plugins.TermuxPluginUtils;
@@ -178,6 +179,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (!mWantsToStop)
             killAllTermuxExecutionCommands();
 
+        TerminalNotifications.clearAll(this);
         TermuxShellManager.onAppExit(this);
 
         SystemEventReceiver.unregisterPackageUpdateEvents(this);
@@ -277,6 +279,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         for (int i = 0; i < termuxSessions.size(); i++) {
             ExecutionCommand executionCommand = termuxSessions.get(i).getExecutionCommand();
             processResult = mWantsToStop || executionCommand.isPluginExecutionCommandWithPendingResult();
+            TerminalNotifications.clear(this, termuxSessions.get(i).getTerminalSession());
             termuxSessions.get(i).killIfExecuting(this, processResult);
             if (!processResult) {
                 termuxSessions.get(i).getTerminalSession().clearProgress();
@@ -641,6 +644,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         }
 
         mShellManager.mTermuxSessions.add(newTermuxSession);
+        applyTerminalNotificationPolicy(newTermuxSession.getTerminalSession());
 
         // Remove the execution command from the pending plugin execution commands list since it has
         // now been processed
@@ -682,6 +686,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         // killIfExecuting()/finish() remove the session via onTermuxSessionExited(), except when
         // the execution command already reached a terminal state; remove it explicitly then.
+        TerminalNotifications.clear(this, sessionToRemove);
         sessionToRemove.clearProgress();
         if (mShellManager.mTermuxSessions.remove(termuxSession)) {
             if (mTermuxTerminalSessionActivityClient != null)
@@ -704,6 +709,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             if (executionCommand != null && executionCommand.isPluginExecutionCommand)
                 TermuxPluginUtils.processPluginExecutionCommandResult(this, LOG_TAG, executionCommand);
 
+            TerminalNotifications.clear(this, termuxSession.getTerminalSession());
             termuxSession.getTerminalSession().clearProgress();
             mShellManager.mTermuxSessions.remove(termuxSession);
 
@@ -820,6 +826,19 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
             mShellManager.mTermuxSessions.get(i).getTerminalSession().updateTerminalSessionClient(mTermuxTerminalSessionActivityClient);
+        refreshTerminalNotificationPolicy();
+    }
+
+    /** Apply the current opt-in terminal notification setting to every live session. */
+    public synchronized void refreshTerminalNotificationPolicy() {
+        for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
+            applyTerminalNotificationPolicy(mShellManager.mTermuxSessions.get(i).getTerminalSession());
+    }
+
+    private void applyTerminalNotificationPolicy(TerminalSession session) {
+        if (session == null) return;
+        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
+        session.setNotificationsEnabled(preferences != null && preferences.areTerminalNotificationsEnabled());
     }
 
     /** This should be called when {@link TermuxActivity} has been destroyed and in {@link #onUnbind(Intent)}

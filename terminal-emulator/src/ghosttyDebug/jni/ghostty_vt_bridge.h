@@ -78,6 +78,11 @@ typedef enum {
 // (possibly mid-UTF-8) and notifications beyond the queue capacity are dropped.
 #define VT_NOTIFICATION_MAX 4u
 #define VT_NOTIFICATION_TEXT_LIMIT 1024u
+// Bounded raw OSC 99 capture from the parser input boundary. Each queued
+// sequence includes the leading "99;" and fits the Java parser's 256-byte
+// metadata plus 4096-byte encoded payload limits.
+#define VT_NOTIFICATION_OSC99_MAX 4u
+#define VT_NOTIFICATION_OSC99_MAX_BYTES 4356u
 #define VT_FOCUS_OUTPUT_LIMIT 8u
 #define VT_COLOR_SCHEME_OUTPUT_LIMIT 16u
 #define VT_MODE_FOCUS_EVENT 1004u
@@ -120,6 +125,14 @@ bool vt_copy_notification(const GhosttyVt *vt, size_t index,
                           uint8_t **title, size_t *title_length,
                           uint8_t **body, size_t *body_length);
 void vt_clear_notifications(GhosttyVt *vt);
+
+size_t vt_osc99_notification_count(const GhosttyVt *vt);
+// Caller frees the NUL-terminated copy, including for empty content.
+bool vt_copy_osc99_notification(const GhosttyVt *vt, size_t index,
+                                uint8_t **content, size_t *content_length);
+void vt_clear_osc99_notifications(GhosttyVt *vt);
+// True once after an in-stream RIS cleared notifications or partial OSC 99 state.
+bool vt_take_notification_reset(GhosttyVt *vt);
 
 // Latest OSC 9;4 progress report; remove, RIS and explicit reset leave valid false.
 bool vt_get_progress(const GhosttyVt *vt, int32_t *state, int32_t *percent, bool *valid);

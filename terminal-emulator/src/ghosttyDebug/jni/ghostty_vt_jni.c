@@ -397,6 +397,48 @@ Java_com_termux_terminal_GhosttyVt_nativeClearNotifications(JNIEnv *env, jclass 
     vt_clear_notifications(owner(handle));
 }
 
+JNIEXPORT jint JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeOsc99Count(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env;
+    (void)cls;
+    return (jint)vt_osc99_notification_count(owner(handle));
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeOsc99Notification(JNIEnv *env, jclass cls, jlong handle,
+                                                         jint index) {
+    (void)cls;
+    if (index < 0) return NULL;
+    uint8_t *content = NULL;
+    size_t length = 0;
+    if (!vt_copy_osc99_notification(owner(handle), (size_t)index, &content, &length))
+        return NULL;
+    jbyteArray result = NULL;
+    if (length <= INT_MAX) {
+        result = (*env)->NewByteArray(env, (jsize)length);
+        if (result && length)
+            (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (jbyte *)content);
+    }
+    free(content);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeClearOsc99Notifications(JNIEnv *env, jclass cls,
+                                                                 jlong handle) {
+    (void)env;
+    (void)cls;
+    vt_clear_osc99_notifications(owner(handle));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeConsumeNotificationReset(JNIEnv *env, jclass cls,
+                                                                 jlong handle) {
+    (void)env;
+    (void)cls;
+    return vt_take_notification_reset(owner(handle)) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeProgress(JNIEnv *env, jclass cls, jlong handle) {
     (void)cls;

@@ -186,6 +186,13 @@
         <string name="termux_terminal_io_preferences_title">Terminal I/O</string>
         <string name="termux_terminal_io_preferences_summary">Preferences for terminal I/O</string>
 
+            <!-- Terminal Notifications -->
+            <string name="termux_terminal_notifications_title">Terminal notifications (OSC 9/777/99)</string>
+            <string name="termux_terminal_notifications_summary">Allow terminal output, including remote programs, to post Android notifications. Off by default.</string>
+            <string name="termux_terminal_notifications_channel">Terminal notifications</string>
+            <string name="termux_terminal_notifications_disabled_feedback">Notification not shown: Terminal notifications are disabled in settings.</string>
+            <string name="termux_terminal_notifications_permission_denied_feedback">Notification not shown: Android notification permission is disabled.</string>
+
             <!-- Keyboard Category -->
             <string name="termux_keyboard_header">Keyboard</string>
 

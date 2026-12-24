@@ -873,6 +873,10 @@ public final class TermuxConstants {
     /** Termux app unique notification id used by {@link TERMUX_APP.TERMUX_SERVICE} */
     public static final int TERMUX_FLOAT_APP_NOTIFICATION_ID = 1339;
 
+    /** Reserved high notification id range for terminal OSC notifications, excluded from the plugin allocator. */
+    public static final int TERMUX_TERMINAL_NOTIFICATION_ID_BASE = 0x70000000;
+    public static final int TERMUX_TERMINAL_NOTIFICATION_ID_COUNT = 8;
+
 
 
 

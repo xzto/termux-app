@@ -1,6 +1,7 @@
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import junit.framework.TestCase;
 
 public class GhosttyVtSmokeTest extends TestCase {
@@ -192,6 +193,34 @@ public class GhosttyVtSmokeTest extends TestCase {
         }
         assertEquals("h\u00e9llo\ud83d\ude80", savedTitle);
         assertEquals("file://host/tmp", savedDirectory);
+    }
+
+    public void testNotificationDrainAndReset() {
+        try (SessionBackend backend = GhosttySessionBackend.FACTORY.create(
+            null, 10, 4, 8, 16, 10, null)) {
+            String input = "\033]9;hello\007\033]777;notify;Title;Body\007" +
+                "\033]99;i=a:d=1:p=body;Osc\007" +
+                "\033]99;i=b:d=1:p=body;split\033";
+            byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
+            backend.feed(bytes, bytes.length);
+            List<TerminalNotification> notifications = backend.takeNotifications();
+            assertEquals(3, notifications.size());
+            assertEquals("hello", notifications.get(0).body);
+            assertEquals("Title", notifications.get(1).title);
+            assertEquals("Body", notifications.get(1).body);
+            assertEquals("Osc", notifications.get(2).body);
+
+            byte[] slash = "\\".getBytes(StandardCharsets.UTF_8);
+            backend.feed(slash, slash.length);
+            notifications = backend.takeNotifications();
+            assertEquals(1, notifications.size());
+            assertEquals("split", notifications.get(0).body);
+
+            backend.reset();
+            assertTrue(backend.takeNotificationsReset());
+            assertFalse(backend.takeNotificationsReset());
+            assertTrue(backend.takeNotifications().isEmpty());
+        }
     }
 
     public void testTitleByteLimit() {

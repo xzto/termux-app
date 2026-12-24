@@ -215,6 +215,47 @@ public class GhosttyOscProtocolTest extends TestCase {
 		assertEquals("ok", bodyOnly.body);
 	}
 
+	public void testNotificationCloseAndSanitizedBounds() {
+		GhosttyOscProtocol.NotificationChunk close = parseChunk("99;i=build:p=close;");
+		assertTrue(close.close);
+		assertTrue(close.done);
+		assertEquals("build", close.id);
+		assertTrue(close.text.isEmpty());
+
+		GhosttyOscProtocol.NotificationAssembler assembler = new GhosttyOscProtocol.NotificationAssembler();
+		assertNull(assembler.add(parseChunk("99;i=build:d=0;p=body;partial")));
+		TerminalNotification closed = assembler.add(close);
+		assertNotNull(closed);
+		assertTrue(closed.close);
+		assertEquals("build", closed.id);
+		assertEquals(0, assembler.pendingCount());
+		assertEquals(0, assembler.bufferedBytes());
+
+		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED,
+			parseStatus(bytes("99;i=build:p=close;data")));
+		assertNull(assembler.add(parseChunk("99;p=close;")));
+
+		TerminalNotification sanitized = new TerminalNotification("id\u0007", "occ\u202E",
+			"Title\r\n\u202E\u2066", "Body\u0007\u0000\u009B\nline",
+			TerminalNotification.Urgency.CRITICAL);
+		assertEquals("id", sanitized.id);
+		assertEquals("occ", sanitized.occurrenceId);
+		assertEquals("Title ", sanitized.title);
+		assertEquals("Body\nline", sanitized.body);
+		assertEquals(TerminalNotification.Urgency.CRITICAL, sanitized.urgency);
+
+		StringBuilder longTitle = new StringBuilder();
+		StringBuilder longBody = new StringBuilder();
+		for (int i = 0; i < 5000; i++) {
+			longTitle.append('T');
+			longBody.append('B');
+		}
+		TerminalNotification bounded = new TerminalNotification("", "", longTitle.toString(), longBody.toString(), null);
+		assertEquals(GhosttyOscProtocol.NotificationAssembler.MAX_TITLE_CHARS, bounded.title.length());
+		assertEquals(GhosttyOscProtocol.NotificationAssembler.MAX_BODY_CHARS, bounded.body.length());
+		assertEquals(TerminalNotification.Urgency.NORMAL, bounded.urgency);
+	}
+
 	public void testParsesClipboardRequests() {
 		GhosttyOscProtocol.Result<TerminalClipboardRequest> write = parseClipboard("52;c;SGVsbG8=",
 				GhosttyOscProtocol.Terminator.BEL, null);

@@ -69,6 +69,17 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory
+        app:key="terminal_notifications_category"
+        app:title="@string/termux_terminal_notifications_title">
+
+        <SwitchPreferenceCompat
+            app:key="terminal_notifications"
+            app:summary="@string/termux_terminal_notifications_summary"
+            app:title="@string/termux_terminal_notifications_title" />
+
+    </PreferenceCategory>
+
     <Preference
         app:key="reset_properties"
         app:persistent="false"

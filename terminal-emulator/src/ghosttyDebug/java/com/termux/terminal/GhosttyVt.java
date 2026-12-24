@@ -205,6 +205,26 @@ final class GhosttyVt implements AutoCloseable {
         nativeClearNotifications(requireOpen());
     }
 
+    synchronized int osc99Count() {
+        return nativeOsc99Count(requireOpen());
+    }
+
+    /** Raw OSC 99 content ("99;...") of a queued sequence, or null when out of range. */
+    synchronized byte[] osc99Notification(int index) {
+        long vt = requireOpen();
+        if (index < 0) return null;
+        return nativeOsc99Notification(vt, index);
+    }
+
+    synchronized void clearOsc99Notifications() {
+        nativeClearOsc99Notifications(requireOpen());
+    }
+
+    /** True once after an in-stream RIS cleared notifications or partial OSC 99 state. */
+    synchronized boolean consumeNotificationReset() {
+        return nativeConsumeNotificationReset(requireOpen());
+    }
+
     /** Latest OSC 9;4 progress as {state, percent, valid ? 1 : 0}; state uses PROGRESS_STATE_*. */
     synchronized int[] progress() {
         int[] value = nativeProgress(requireOpen());
@@ -508,6 +528,10 @@ final class GhosttyVt implements AutoCloseable {
     private static native int nativeNotificationCount(long handle);
     private static native byte[] nativeNotification(long handle, int index, int field);
     private static native void nativeClearNotifications(long handle);
+    private static native int nativeOsc99Count(long handle);
+    private static native byte[] nativeOsc99Notification(long handle, int index);
+    private static native void nativeClearOsc99Notifications(long handle);
+    private static native boolean nativeConsumeNotificationReset(long handle);
     private static native int[] nativeProgress(long handle);
     private static native boolean nativeRenderHeld(long handle);
     private static native int nativeMode(long handle, int mode);

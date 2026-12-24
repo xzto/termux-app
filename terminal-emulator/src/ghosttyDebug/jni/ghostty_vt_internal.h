@@ -50,6 +50,18 @@ struct GhosttyVt {
         size_t title_length;
         size_t body_length;
     } notifications[VT_NOTIFICATION_MAX];
+    bool notification_reset;
+    size_t osc99_count;
+    struct {
+        uint8_t data[VT_NOTIFICATION_OSC99_MAX_BYTES];
+        size_t length;
+    } osc99[VT_NOTIFICATION_OSC99_MAX];
+    uint8_t osc99_scan_state;
+    uint8_t osc99_number[8];
+    uint8_t osc99_number_length;
+    bool osc99_capture_overflow;
+    size_t osc99_capture_length;
+    uint8_t osc99_capture[VT_NOTIFICATION_OSC99_MAX_BYTES];
     int32_t progress_state;
     int32_t progress_percent;
     bool progress_valid;

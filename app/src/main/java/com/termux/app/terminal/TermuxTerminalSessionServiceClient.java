@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import com.termux.app.TermuxService;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
+import com.termux.terminal.TerminalNotification;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 
@@ -19,6 +20,28 @@ public class TermuxTerminalSessionServiceClient extends TermuxTerminalSessionCli
 
     public TermuxTerminalSessionServiceClient(TermuxService service) {
         this.mService = service;
+    }
+
+    @Override
+    public boolean canPostNotifications(@NonNull TerminalSession session) {
+        return TerminalNotifications.canPost(mService);
+    }
+
+    @Override
+    public void onNotificationBlocked(@NonNull TerminalSession session,
+                                      @NonNull TerminalSessionClient.NotificationBlockReason reason) {
+        TerminalNotifications.showBlockedFeedback(mService,
+            reason == TerminalSessionClient.NotificationBlockReason.PERMISSION_DENIED);
+    }
+
+    @Override
+    public void onNotification(@NonNull TerminalSession session, @NonNull TerminalNotification notification) {
+        TerminalNotifications.show(mService, session, notification);
+    }
+
+    @Override
+    public void onNotificationsCleared(@NonNull TerminalSession session) {
+        TerminalNotifications.clear(mService, session);
     }
 
     @Override

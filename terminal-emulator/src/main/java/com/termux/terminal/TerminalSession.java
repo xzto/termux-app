@@ -14,6 +14,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -60,6 +61,8 @@ public final class TerminalSession extends TerminalOutput {
     private boolean mReaped;
     private String mLastTitle;
     private TerminalProgress mProgress = TerminalProgress.NONE;
+    private final TerminalProtocolPolicy mProtocolPolicy = new TerminalProtocolPolicy();
+    private boolean mNotificationPosted;
 
     /**
      * A queue written to from a separate thread when the process outputs, and read by main thread to process by
@@ -189,6 +192,7 @@ public final class TerminalSession extends TerminalOutput {
             mProcessExitHandled = false;
         }
         mProgress = TerminalProgress.NONE;
+        mNotificationPosted = false;
         if (mLegacyJava) {
             mEmulator = backend.getEmulator();
         } else {
@@ -392,6 +396,19 @@ public final class TerminalSession extends TerminalOutput {
         if (mClient != null) mClient.onProgressChanged(this);
     }
 
+    /** Opt in this session to desktop notifications; off by default for remote output safety. */
+    public void setNotificationsEnabled(boolean enabled) {
+        mProtocolPolicy.setNotificationsEnabled(enabled);
+        if (!enabled) clearNotifications();
+    }
+
+    /** Clear only the posted notification view, notifying the client once if needed. */
+    public void clearNotifications() {
+        if (!mNotificationPosted) return;
+        mNotificationPosted = false;
+        if (mClient != null) mClient.onNotificationsCleared(this);
+    }
+
     /** Backend-neutral viewport; null before initialization. */
     public TerminalViewport getViewport() {
         return (mBackend == null) ? null : mBackend.getViewport();
@@ -460,6 +477,7 @@ public final class TerminalSession extends TerminalOutput {
             }
         } finally {
             clearProgress();
+            clearNotifications();
         }
         notifyScreenUpdate();
     }
@@ -545,7 +563,11 @@ public final class TerminalSession extends TerminalOutput {
                     titleChanged(oldTitle, title);
                 }
             } finally {
-                syncProgress();
+                try {
+                    syncProgress();
+                } finally {
+                    syncNotifications();
+                }
             }
         }
         return drained;
@@ -557,6 +579,33 @@ public final class TerminalSession extends TerminalOutput {
         if (progress.equals(mProgress)) return;
         mProgress = progress;
         if (mClient != null) mClient.onProgressChanged(this);
+    }
+
+    private void syncNotifications() {
+        if (mBackend.takeNotificationsReset()) clearNotifications();
+        List<TerminalNotification> notifications = mBackend.takeNotifications();
+        if (notifications == null) return;
+        for (int i = 0; i < notifications.size(); i++) deliverNotification(notifications.get(i));
+    }
+
+    private void deliverNotification(TerminalNotification notification) {
+        if (notification == null || mClient == null) return;
+        // Close needs no Android permission and must still cancel a posted notification.
+        if (!notification.close && !mClient.canPostNotifications(this)) {
+            mClient.onNotificationBlocked(this, TerminalSessionClient.NotificationBlockReason.PERMISSION_DENIED);
+            return;
+        }
+        boolean focused = mClient.isSessionFocused(this);
+        boolean visible = mClient.isSessionVisible(this);
+        TerminalProtocolPolicy.NotificationDecision decision =
+            mProtocolPolicy.decideNotification(notification, focused, visible, System.nanoTime() / 1_000_000L);
+        if (decision != TerminalProtocolPolicy.NotificationDecision.ALLOWED) {
+            if (decision == TerminalProtocolPolicy.NotificationDecision.DENIED_DISABLED)
+                mClient.onNotificationBlocked(this, TerminalSessionClient.NotificationBlockReason.DISABLED);
+            return;
+        }
+        if (!notification.close) mNotificationPosted = true;
+        mClient.onNotification(this, notification);
     }
 
     /** Moves pending replies toward the PTY; returns how many bytes left the backend. */
@@ -604,6 +653,7 @@ public final class TerminalSession extends TerminalOutput {
                 mBackend.close();
             } finally {
                 clearProgress();
+                clearNotifications();
             }
         }
     }
@@ -617,6 +667,7 @@ public final class TerminalSession extends TerminalOutput {
             failure.addSuppressed(closeFailure);
         } finally {
             clearProgress();
+            clearNotifications();
         }
     }
 

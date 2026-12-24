@@ -5,6 +5,10 @@ import com.termux.terminal.graphics.ImagePixels;
 import com.termux.terminal.graphics.ImagePlacement;
 import com.termux.terminal.graphics.ImageSource;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /** Native parser for the opt-in Ghostty backend. TerminalSession alone owns transport and callbacks. */
 final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     static final SessionBackendFactory FACTORY = GhosttySessionBackend::new;
@@ -13,6 +17,11 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     private final boolean keyboardSupported;
     private final TerminalOutput output;
     private final GhosttyViewport viewport;
+    private static final int PENDING_NOTIFICATION_LIMIT = 8;
+    private final GhosttyOscProtocol.NotificationAssembler notificationAssembler =
+        new GhosttyOscProtocol.NotificationAssembler();
+    private final ArrayList<TerminalNotification> pendingNotifications = new ArrayList<>();
+    private boolean notificationsReset;
     private final ImageSource imageSource = new ImageSource() {
         @Override
         public ImagePixels fetchImage(int protocol, long imageId, long generation, int maxBytes) {
@@ -52,6 +61,43 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         progress = TerminalProgress.fromBridge(value[0], value[1], value[2] != 0);
     }
 
+    private void addPendingNotification(TerminalNotification notification) {
+        if (notification != null && pendingNotifications.size() < PENDING_NOTIFICATION_LIMIT)
+            pendingNotifications.add(notification);
+    }
+
+    private void captureNotifications() {
+        if (vt.consumeNotificationReset()) {
+            notificationAssembler.clear();
+            notificationsReset = true;
+        }
+        int desktopCount = vt.notificationCount();
+        try {
+            for (int i = 0; i < desktopCount; i++) {
+                String title = vt.notificationTitle(i);
+                String body = vt.notificationBody(i);
+                if (title != null && body != null)
+                    addPendingNotification(new TerminalNotification("", "", title, body,
+                        TerminalNotification.Urgency.NORMAL));
+            }
+        } finally {
+            if (desktopCount > 0) vt.clearNotifications();
+        }
+        int osc99Count = vt.osc99Count();
+        try {
+            for (int i = 0; i < osc99Count; i++) {
+                byte[] content = vt.osc99Notification(i);
+                if (content == null) continue;
+                GhosttyOscProtocol.Result<GhosttyOscProtocol.NotificationChunk> parsed =
+                    GhosttyOscProtocol.parseNotification(content, 0, content.length);
+                if (parsed.status != GhosttyOscProtocol.ParseStatus.OK) continue;
+                addPendingNotification(notificationAssembler.add(parsed.value));
+            }
+        } finally {
+            if (osc99Count > 0) vt.clearOsc99Notifications();
+        }
+    }
+
     private static long nowMs() {
         return System.nanoTime() / 1_000_000L;
     }
@@ -81,6 +127,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         }
         captureTitle();
         captureProgress();
+        captureNotifications();
     }
 
     private void refresh() {
@@ -150,12 +197,28 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
 
     @Override public void reset() {
         if (completed || closed) return;
+        synchronized (this) {
+            notificationAssembler.clear();
+            pendingNotifications.clear();
+            notificationsReset = true;
+        }
         mutate(vt::reset);
     }
 
     @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
     @Override public String getTitle() { return title; }
     @Override public TerminalProgress getProgress() { return progress; }
+    @Override public synchronized List<TerminalNotification> takeNotifications() {
+        if (pendingNotifications.isEmpty()) return Collections.emptyList();
+        List<TerminalNotification> copy = new ArrayList<>(pendingNotifications);
+        pendingNotifications.clear();
+        return copy;
+    }
+    @Override public synchronized boolean takeNotificationsReset() {
+        boolean reset = notificationsReset;
+        notificationsReset = false;
+        return reset;
+    }
     @Override public TerminalEmulator getEmulator() { return null; }
     @Override public boolean supportsKeyEncoding() { return keyboardSupported; }
     @Override public byte[] encodeKey(TerminalKeyEvent event) {
@@ -207,6 +270,10 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         } finally {
             completed = true;
             progress = TerminalProgress.NONE;
+            synchronized (this) {
+                notificationAssembler.clear();
+                pendingNotifications.clear();
+            }
         }
     }
 
@@ -216,6 +283,9 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         viewport.freeze();
         closed = true;
         progress = TerminalProgress.NONE;
+        notificationAssembler.clear();
+        pendingNotifications.clear();
+        notificationsReset = false;
         vt.close();
     }
 }

@@ -46,15 +46,17 @@ final class GhosttyOscProtocol {
 		final String text;
 		final TerminalNotification.Urgency urgency;
 		final boolean done;
+		final boolean close;
 
 		NotificationChunk(String id, String occurrenceId, PayloadType payloadType, String text,
-				TerminalNotification.Urgency urgency, boolean done) {
+				TerminalNotification.Urgency urgency, boolean done, boolean close) {
 			this.id = id;
 			this.occurrenceId = occurrenceId;
 			this.payloadType = payloadType;
 			this.text = text;
 			this.urgency = urgency;
 			this.done = done;
+			this.close = close;
 		}
 	}
 
@@ -75,6 +77,7 @@ final class GhosttyOscProtocol {
 		TerminalNotification.Urgency urgency = TerminalNotification.Urgency.NORMAL;
 		boolean base64;
 		boolean done;
+		boolean close;
 		boolean ignored;
 	}
 
@@ -139,6 +142,7 @@ final class GhosttyOscProtocol {
 				case 'p':
 					if ("title".equals(value)) metadata.payloadType = PayloadType.TITLE;
 					else if ("body".equals(value)) metadata.payloadType = PayloadType.BODY;
+					else if ("close".equals(value)) metadata.close = true;
 					else if ("icon".equals(value) || "buttons".equals(value) || "query".equals(value)
 							|| "sound".equals(value) || "sounds".equals(value)) metadata.ignored = true;
 					else return failure(ParseStatus.MALFORMED);
@@ -179,10 +183,11 @@ final class GhosttyOscProtocol {
 			text = decodeUtf8Strict(decoded.data, 0, decoded.data.length);
 			if (text == null) return failure(ParseStatus.MALFORMED);
 		}
+		if (metadata.close && !text.isEmpty()) return failure(ParseStatus.MALFORMED);
 		boolean singleLine = metadata.payloadType == PayloadType.TITLE;
 		String sanitized = sanitizeText(text, singleLine);
 		return ok(new NotificationChunk(metadata.id, metadata.occurrenceId, metadata.payloadType, sanitized,
-				metadata.urgency, metadata.done));
+				metadata.urgency, metadata.done || metadata.close, metadata.close));
 	}
 
 	static Result<TerminalClipboardRequest> parseClipboard(byte[] content, int offset, int length,
@@ -275,6 +280,18 @@ final class GhosttyOscProtocol {
 
 		TerminalNotification add(NotificationChunk chunk) {
 			if (chunk == null) return null;
+			if (chunk.close) {
+				if (chunk.id.isEmpty()) return null;
+				for (int i = entries.size() - 1; i >= 0; i--) {
+					Entry entry = entries.get(i);
+					if (entry.id.equals(chunk.id)
+							&& (chunk.occurrenceId.isEmpty() || entry.occurrenceId.equals(chunk.occurrenceId))) {
+						entries.remove(i);
+						bufferedBytes -= entry.bytes;
+					}
+				}
+				return new TerminalNotification(chunk.id, chunk.occurrenceId, "", "", chunk.urgency, true);
+			}
 			int chunkBytes = utf8Length(chunk.text);
 			if (chunkBytes > MAX_ASSEMBLED_BYTES) return null;
 			Entry existing = find(chunk.id, chunk.occurrenceId);
@@ -364,7 +381,7 @@ final class GhosttyOscProtocol {
 		return true;
 	}
 
-	private static String sanitizeText(String raw, boolean singleLine) {
+	static String sanitizeText(String raw, boolean singleLine) {
 		StringBuilder out = new StringBuilder(raw.length());
 		for (int i = 0; i < raw.length(); ) {
 			int codePoint = raw.codePointAt(i);

@@ -99,6 +99,49 @@ public class TerminalProtocolPolicyTest extends TestCase {
 				policy.decideNotification(n, false, true, 2500L));
 	}
 
+	public void testNotificationDuplicateAndCloseDecisions() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		TerminalNotification close = new TerminalNotification("n1", "", "", "",
+			TerminalNotification.Urgency.NORMAL, true);
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+			policy.decideNotification(close, false, false, 0L));
+
+		policy.setNotificationsEnabled(true);
+		TerminalNotification first = new TerminalNotification("n1", "o1", "Title", "Body",
+			TerminalNotification.Urgency.NORMAL);
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+			policy.decideNotification(first, false, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_DUPLICATE,
+			policy.decideNotification(first, false, true, 1000L));
+		TerminalNotification second = new TerminalNotification("n1", "o2", "Title", "Body",
+			TerminalNotification.Urgency.NORMAL);
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+			policy.decideNotification(second, false, true, 1000L));
+
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+			policy.decideNotification(close, true, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
+			policy.decideNotification(new TerminalNotification("n1", "", "Third", "Body",
+				TerminalNotification.Urgency.NORMAL), false, true, 1000L));
+
+		TerminalProtocolPolicy bounded = new TerminalProtocolPolicy();
+		bounded.setNotificationsEnabled(true);
+		for (int i = 0; i <= TerminalProtocolPolicy.MAX_RECENT_NOTIFICATION_KEYS; i++) {
+			TerminalNotification occurrence = new TerminalNotification("n1", "occ" + i, "T", "B",
+				TerminalNotification.Urgency.NORMAL);
+			assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				bounded.decideNotification(occurrence, false, true, (long) i * 3000L));
+		}
+		TerminalNotification evicted = new TerminalNotification("n1", "occ0", "T", "B",
+			TerminalNotification.Urgency.NORMAL);
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+			bounded.decideNotification(evicted, false, true, 1000000L));
+		TerminalNotification stillRecent = new TerminalNotification("n1", "occ7", "T", "B",
+			TerminalNotification.Urgency.NORMAL);
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_DUPLICATE,
+			bounded.decideNotification(stillRecent, false, true, 1000000L));
+	}
+
 	public void testClipboardDefaultsDenyReadsAndWritesWithEmptyReadReply() {
 		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
 		TerminalClipboardRequest read = clipboard("52;c;?", GhosttyOscProtocol.Terminator.ST);

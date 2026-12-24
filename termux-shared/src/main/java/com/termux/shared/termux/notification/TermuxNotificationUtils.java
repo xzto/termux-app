@@ -34,7 +34,12 @@ public class TermuxNotificationUtils {
         int lastNotificationId = preferences.getLastNotificationId();
 
         int nextNotificationId = lastNotificationId + 1;
-        while(nextNotificationId == TermuxConstants.TERMUX_APP_NOTIFICATION_ID || nextNotificationId == TermuxConstants.TERMUX_RUN_COMMAND_NOTIFICATION_ID) {
+        int terminalRangeEnd = TermuxConstants.TERMUX_TERMINAL_NOTIFICATION_ID_BASE
+            + TermuxConstants.TERMUX_TERMINAL_NOTIFICATION_ID_COUNT;
+        while(nextNotificationId == TermuxConstants.TERMUX_APP_NOTIFICATION_ID ||
+            nextNotificationId == TermuxConstants.TERMUX_RUN_COMMAND_NOTIFICATION_ID ||
+            (nextNotificationId >= TermuxConstants.TERMUX_TERMINAL_NOTIFICATION_ID_BASE &&
+                nextNotificationId < terminalRangeEnd)) {
             nextNotificationId++;
         }
 

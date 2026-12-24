@@ -1,5 +1,6 @@
 package com.termux.terminal;
 
+import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 
 /** Per-session opt-in policy for notifications and clipboard requests with bounded state. */
@@ -7,6 +8,7 @@ final class TerminalProtocolPolicy {
 
 	static final int NOTIFICATION_BURST = 2;
 	static final long NOTIFICATION_REFILL_PERIOD_MS = 2000L;
+	static final int MAX_RECENT_NOTIFICATION_KEYS = 8;
 	static final int MAX_PENDING_CLIPBOARD_REQUESTS = 4;
 	static final int MAX_PENDING_CLIPBOARD_BYTES = 128 * 1024;
 
@@ -14,6 +16,7 @@ final class TerminalProtocolPolicy {
 		ALLOWED,
 		DENIED_DISABLED,
 		DENIED_EMPTY,
+		DENIED_DUPLICATE,
 		SUPPRESSED_FOCUSED_VISIBLE,
 		DENIED_RATE_LIMITED
 	}
@@ -46,6 +49,7 @@ final class TerminalProtocolPolicy {
 	private int notificationTokens = NOTIFICATION_BURST;
 	private boolean notificationBucketStarted;
 	private long notificationLastRefillMs;
+	private final ArrayDeque<String> recentNotificationKeys = new ArrayDeque<>(MAX_RECENT_NOTIFICATION_KEYS);
 
 	private final LinkedHashMap<Long, TerminalClipboardRequest> pendingClipboardRequests = new LinkedHashMap<>();
 	private long nextPendingRequestId = 1L;
@@ -87,10 +91,21 @@ final class TerminalProtocolPolicy {
 
 	NotificationDecision decideNotification(TerminalNotification notification, boolean focused, boolean visible,
 			long nowMillis) {
+		if (notification == null) return NotificationDecision.DENIED_EMPTY;
+		if (notification.close) return NotificationDecision.ALLOWED;
 		if (!notificationsEnabled) return NotificationDecision.DENIED_DISABLED;
-		if (notification == null || notification.isEmpty()) return NotificationDecision.DENIED_EMPTY;
+		if (notification.isEmpty()) return NotificationDecision.DENIED_EMPTY;
+		String dedupeKey = notification.occurrenceId.isEmpty() ? null
+				: notification.id + '\0' + notification.occurrenceId;
+		if (dedupeKey != null && recentNotificationKeys.contains(dedupeKey))
+			return NotificationDecision.DENIED_DUPLICATE;
 		if (focused && visible) return NotificationDecision.SUPPRESSED_FOCUSED_VISIBLE;
 		if (!takeNotificationToken(nowMillis)) return NotificationDecision.DENIED_RATE_LIMITED;
+		if (dedupeKey != null) {
+			if (recentNotificationKeys.size() >= MAX_RECENT_NOTIFICATION_KEYS)
+				recentNotificationKeys.removeFirst();
+			recentNotificationKeys.addLast(dedupeKey);
+		}
 		return NotificationDecision.ALLOWED;
 	}
 

@@ -22,6 +22,25 @@ public interface TerminalSessionClient {
 
     void onBell(@NonNull TerminalSession session);
 
+    enum NotificationBlockReason { DISABLED, PERMISSION_DENIED }
+
+    default void onNotification(@NonNull TerminalSession session, @NonNull TerminalNotification notification) { }
+
+    default void onNotificationsCleared(@NonNull TerminalSession session) { }
+
+    /** Whether Android currently allows posting a terminal notification for this session. */
+    default boolean canPostNotifications(@NonNull TerminalSession session) { return true; }
+
+    /** Called instead of silently dropping a notification blocked by settings or Android permission. */
+    default void onNotificationBlocked(@NonNull TerminalSession session,
+                                       @NonNull NotificationBlockReason reason) { }
+
+    /** Whether the session's terminal is visible to the user for notification suppression. */
+    default boolean isSessionVisible(@NonNull TerminalSession session) { return false; }
+
+    /** Whether the session's terminal has window focus for notification suppression. */
+    default boolean isSessionFocused(@NonNull TerminalSession session) { return false; }
+
     void onColorsChanged(@NonNull TerminalSession session);
 
     default void onProgressChanged(@NonNull TerminalSession session) { }

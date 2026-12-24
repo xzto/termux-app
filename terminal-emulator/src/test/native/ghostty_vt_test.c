@@ -1982,6 +1982,174 @@ static void test_notification_queue(void) {
     vt_destroy(vt);
 }
 
+static void expect_osc99(GhosttyVt *vt, size_t index, const char *expected) {
+    uint8_t *content = NULL;
+    size_t length = 0;
+    assert(vt_copy_osc99_notification(vt, index, &content, &length));
+    assert(content && length == strlen(expected));
+    assert(length == 0 || memcmp(content, expected, length) == 0);
+    assert(content[length] == 0);
+    free(content);
+}
+
+static void test_osc99_notification_capture(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    assert(vt_osc99_notification_count(vt) == 0);
+    uint8_t *content = NULL;
+    size_t length = 9;
+    assert(!vt_copy_osc99_notification(vt, 0, &content, &length));
+    assert(!content && length == 0);
+    assert(!vt_copy_osc99_notification(vt, 0, NULL, &length));
+    assert(!vt_copy_osc99_notification(vt, 0, &content, NULL));
+    assert(vt_osc99_notification_count(NULL) == 0);
+    assert(!vt_take_notification_reset(NULL));
+
+    feed(vt, "\033]99;i=a:d=0;p=body;he");
+    feed(vt, "llo\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;i=a:d=0;p=body;hello");
+
+    feed(vt, "\033]99;i=a:d=1;p=body;done\033");
+    feed(vt, "\\");
+    assert(vt_osc99_notification_count(vt) == 2);
+    expect_osc99(vt, 1, "99;i=a:d=1;p=body;done");
+
+    const char bytewise[] = "\033]99;bytewise\007";
+    for (size_t i = 0; i < sizeof(bytewise) - 1; i++)
+        assert(vt_feed(vt, (const uint8_t *)&bytewise[i], 1));
+    assert(vt_osc99_notification_count(vt) == 3);
+    expect_osc99(vt, 2, "99;bytewise");
+
+    // Other OSCs, aborted sequences and oversize payloads are not queued.
+    feed(vt, "\033]9;hello\007\033]777;notify;T;B\007\033]999;x\007");
+    feed(vt, "\033]99;aborted\030\033]99;also\032");
+    char long_text[VT_NOTIFICATION_OSC99_MAX_BYTES + 32];
+    memset(long_text, 'x', sizeof(long_text));
+    assert(vt_feed(vt, (const uint8_t *)"\033]99;", 5));
+    assert(vt_feed(vt, (const uint8_t *)long_text, sizeof(long_text)));
+    assert(vt_feed(vt, (const uint8_t *)"\007", 1));
+    assert(vt_osc99_notification_count(vt) == 3);
+
+    // Queue capacity drops extras but keeps scanning later sequences after clear.
+    vt_clear_osc99_notifications(vt);
+    assert(vt_osc99_notification_count(vt) == 0);
+    for (size_t i = 0; i < VT_NOTIFICATION_OSC99_MAX + 1; i++) {
+        char sequence[32];
+        int n = snprintf(sequence, sizeof(sequence), "\033]99;n%zu\007", i);
+        assert(n > 0 && (size_t)n < sizeof(sequence));
+        feed(vt, sequence);
+    }
+    assert(vt_osc99_notification_count(vt) == VT_NOTIFICATION_OSC99_MAX);
+    expect_osc99(vt, 0, "99;n0");
+    expect_osc99(vt, VT_NOTIFICATION_OSC99_MAX - 1, "99;n3");
+
+    // RIS clears queued notifications and partial capture and reports one reset.
+    feed(vt, "\033]99;before");
+    feed(vt, "\033c");
+    assert(vt_osc99_notification_count(vt) == 0);
+    assert(vt_take_notification_reset(vt));
+    assert(!vt_take_notification_reset(vt));
+    feed(vt, "\033]99;after-ris\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;after-ris");
+
+    assert(vt_reset(vt));
+    assert(vt_osc99_notification_count(vt) == 0);
+    assert(!vt_take_notification_reset(vt));
+    vt_clear_osc99_notifications(NULL);
+    vt_destroy(vt);
+
+    // Chunked feeding scans only consumed bytes and keeps split sequences intact.
+    GhosttyVt *chunked = vt_create(10, 4);
+    assert(chunked);
+    const char first[] = "\033]99;split";
+    size_t consumed = 0;
+    assert(vt_feed_chunked(chunked, (const uint8_t *)first, sizeof(first) - 1,
+                           &consumed) == VT_FEED_STATUS_OK);
+    assert(consumed == sizeof(first) - 1);
+    assert(vt_osc99_notification_count(chunked) == 0);
+    const char second[] = "-chunk\007";
+    assert(vt_feed_chunked(chunked, (const uint8_t *)second, sizeof(second) - 1,
+                           &consumed) == VT_FEED_STATUS_OK);
+    assert(consumed == sizeof(second) - 1);
+    assert(vt_osc99_notification_count(chunked) == 1);
+    expect_osc99(chunked, 0, "99;split-chunk");
+    vt_destroy(chunked);
+}
+
+static void test_osc99_escape_transitions(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+
+    // ST split across feeds must not emit on the ESC-only chunk.
+    feed(vt, "\033]99;i=split:d=1;p=body;split-st\033");
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "\\");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;i=split:d=1;p=body;split-st");
+    vt_clear_osc99_notifications(vt);
+
+    // Bare ESC ends the OSC and a following CSI must not resurrect the capture.
+    feed(vt, "\033]99;discarded\033");
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "[2J");
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "\033]99;i=after:d=1;p=body;ok\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;i=after:d=1;p=body;ok");
+    vt_clear_osc99_notifications(vt);
+
+    // ESC followed by BEL discards the capture; a later OSC still parses.
+    feed(vt, "\033]99;aborted\033\007\033]99;i=next:d=1;p=body;yes\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;i=next:d=1;p=body;yes");
+    vt_clear_osc99_notifications(vt);
+
+    // Raw 0x9c is ill-formed UTF-8, not a C1 ST, so capture continues to BEL.
+    assert(vt_feed(vt, (const uint8_t *)"\033]99;c1", 7));
+    const uint8_t raw_c1 = 0x9c;
+    assert(vt_feed(vt, &raw_c1, 1));
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;c1\234");
+    vt_destroy(vt);
+}
+
+static void test_osc99_embedded_strings(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+
+    // ESC ] 99 inside another string must not start OSC99 capture.
+    feed(vt, "\033]777;outer\033]99;fake-osc\007tail\033\\");
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "\033]99;real-osc\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;real-osc");
+    vt_clear_osc99_notifications(vt);
+
+    feed(vt, "\033Ppayload\033]99;fake-dcs\007more\033\\");
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "\033]99;real-dcs\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;real-dcs");
+    vt_clear_osc99_notifications(vt);
+
+    feed(vt, "\033_payload\033]99;fake-apc\007more\033\\");
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "\033]99;real-apc\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;real-apc");
+    vt_clear_osc99_notifications(vt);
+
+    // CAN/SUB abort a string; a following OSC99 still parses.
+    feed(vt, "\033Paborted\030\033]99;real-can\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;real-can");
+    vt_destroy(vt);
+}
+
 static void test_progress_state(void) {
     GhosttyVt *vt = vt_create(10, 4);
     assert(vt);
@@ -2258,6 +2426,9 @@ int main(void) {
     test_colors_snapshot();
     test_hyperlink_limits();
     test_notification_queue();
+    test_osc99_notification_capture();
+    test_osc99_escape_transitions();
+    test_osc99_embedded_strings();
     test_progress_state();
     test_render_hold_and_modes();
     test_focus_and_color_scheme();

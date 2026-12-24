@@ -1,6 +1,8 @@
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * One parser, owned and called serially by the session's main thread. The selected
@@ -73,6 +75,12 @@ interface SessionBackend extends AutoCloseable {
 
     /** Latest bounded OSC 9;4 progress; clears on reset, completion and close. */
     default TerminalProgress getProgress() { return TerminalProgress.NONE; }
+
+    /** Notifications emitted since the last call; the default Java backend emits none. */
+    default List<TerminalNotification> takeNotifications() { return Collections.emptyList(); }
+
+    /** True once after a reset event that clears already delivered notifications. */
+    default boolean takeNotificationsReset() { return false; }
 
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
