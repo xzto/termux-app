@@ -1,5 +1,10 @@
 package com.termux.terminal;
 
+import com.termux.terminal.graphics.GraphicsFrame;
+import com.termux.terminal.graphics.ImageFormat;
+import com.termux.terminal.graphics.ImagePixels;
+import com.termux.terminal.graphics.ImagePlacement;
+
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -50,6 +55,9 @@ final class GhosttyVt implements AutoCloseable {
     static final int PALETTE_SIZE = 256;
     static final int ROW_HEADER = 6;
     static final int ROW_CELL = 5;
+
+    private static final int GRAPHICS_FRAME_HEADER = 4;
+    private static final int GRAPHICS_PLACEMENT_FIELDS = 19;
 
     private long handle;
 
@@ -224,6 +232,88 @@ final class GhosttyVt implements AutoCloseable {
         return replies;
     }
 
+    /**
+     * Tick animations, refresh render state and copy all Kitty placements. The
+     * returned frame is an immutable bounded copy; native frame memory is released
+     * before returning.
+     */
+    synchronized GraphicsFrame prepareGraphics(long nowMs) {
+        if (nowMs < 0) throw new IllegalArgumentException("nowMs must be non-negative");
+        long frame = nativeGraphicsPrepare(requireOpen(), nowMs);
+        if (frame == 0) throw new IllegalStateException("VT graphics preparation failed");
+        try {
+            long[] words = nativeGraphicsFrameCopy(frame);
+            if (words == null) throw new IllegalStateException("VT graphics frame copy failed");
+            return decodeGraphicsFrame(words);
+        } finally {
+            nativeGraphicsFrameFree(frame);
+        }
+    }
+
+    private static GraphicsFrame decodeGraphicsFrame(long[] words) {
+        if (words == null || words.length < GRAPHICS_FRAME_HEADER)
+            throw new IllegalStateException("VT graphics frame too short");
+        long count = words[3];
+        if (count < 0 || count > GraphicsFrame.MAX_PLACEMENTS ||
+            words.length != GRAPHICS_FRAME_HEADER + count * GRAPHICS_PLACEMENT_FIELDS)
+            throw new IllegalStateException("Invalid VT graphics placement count");
+        ImagePlacement[] placements = new ImagePlacement[(int)count];
+        for (int i = 0; i < count; i++) {
+            int o = GRAPHICS_FRAME_HEADER + i * GRAPHICS_PLACEMENT_FIELDS;
+            ImagePlacement.KittyKind kind;
+            switch ((int)words[o + 18]) {
+                case 0: kind = ImagePlacement.KittyKind.VIRTUAL; break;
+                case 1: kind = ImagePlacement.KittyKind.RELATIVE; break;
+                case 2: kind = ImagePlacement.KittyKind.FIXED; break;
+                default: throw new IllegalStateException("Invalid VT kitty placement kind");
+            }
+            try {
+                placements[i] = new ImagePlacement(
+                    (int)words[o], words[o + 1], words[o + 2],
+                    (int)words[o + 3], (int)words[o + 4],
+                    (int)words[o + 5], (int)words[o + 6],
+                    words[o + 7], words[o + 8], words[o + 9], words[o + 10],
+                    words[o + 11], words[o + 12], words[o + 13], words[o + 14],
+                    words[o + 15], words[o + 16], words[o + 17], kind);
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalStateException("Invalid VT graphics placement", invalid);
+            }
+        }
+        return new GraphicsFrame(words[0], words[1], words[2], placements);
+    }
+
+    /**
+     * Copy pixels for an exact image generation. Returns null when the
+     * generation is stale, the protocol is unsupported or the byte cap is exceeded.
+     */
+    synchronized ImagePixels fetchImage(int protocol, long imageId, long generation, int maxBytes) {
+        long vt = requireOpen();
+        if (maxBytes < 0) throw new IllegalArgumentException("maxBytes must be non-negative");
+        if (protocol != ImagePlacement.PROTOCOL_KITTY || imageId < 0 ||
+            imageId > ImagePlacement.MAX_UINT32 || generation == 0)
+            return null;
+        long pixels = nativeGraphicsFetchImage(vt, imageId, generation, maxBytes);
+        if (pixels == 0) return null;
+        try {
+            long[] info = nativeGraphicsPixelsInfo(pixels);
+            if (info == null || info.length != 5)
+                throw new IllegalStateException("VT graphics pixels info failed");
+            long width = info[0], height = info[1], length = info[4];
+            ImageFormat format = ImageFormat.fromNativeValue((int)info[2]);
+            if (format == null || width < 1 || height < 1 ||
+                width > ImagePixels.MAX_DIMENSION || height > ImagePixels.MAX_DIMENSION ||
+                info[3] != generation)
+                return null;
+            long expected = width * height * format.getBytesPerPixel();
+            if (expected > ImagePixels.MAX_DATA_BYTES || expected != length) return null;
+            byte[] bytes = nativeGraphicsPixelsCopy(pixels);
+            if (bytes == null || bytes.length != expected) return null;
+            return new ImagePixels((int)width, (int)height, format, bytes);
+        } finally {
+            nativeGraphicsPixelsFree(pixels);
+        }
+    }
+
     synchronized boolean keyboardSupported() {
         return nativeKeyboardSupported(requireOpen());
     }
@@ -260,6 +350,13 @@ final class GhosttyVt implements AutoCloseable {
     private static native boolean nativeFeed(long handle, byte[] bytes, int offset, int length);
     private static native boolean nativeResize(long handle, int cols, int rows, int cellWidth, int cellHeight);
     private static native boolean nativeReset(long handle);
+    private static native long nativeGraphicsPrepare(long handle, long nowMs);
+    private static native long[] nativeGraphicsFrameCopy(long frame);
+    private static native void nativeGraphicsFrameFree(long frame);
+    private static native long nativeGraphicsFetchImage(long handle, long imageId, long generation, int maxBytes);
+    private static native long[] nativeGraphicsPixelsInfo(long pixels);
+    private static native byte[] nativeGraphicsPixelsCopy(long pixels);
+    private static native void nativeGraphicsPixelsFree(long pixels);
     private static native byte[] nativeMetadata(long handle, int field);
     private static native boolean nativeConsumeMetadataChanged(long handle, int field);
     private static native int[] nativeColors(long handle);

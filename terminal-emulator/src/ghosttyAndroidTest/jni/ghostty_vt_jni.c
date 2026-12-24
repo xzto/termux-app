@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 #include "ghostty_vt_bridge.h"
+#include "ghostty_vt_graphics.h"
 
 static GhosttyVt *owner(jlong handle) {
     return (GhosttyVt *)(uintptr_t)handle;
@@ -285,4 +286,149 @@ Java_com_termux_terminal_GhosttyVt_nativeTakeEvents(JNIEnv *env, jclass cls, jlo
     (void)env;
     (void)cls;
     return (jint)vt_take_events(owner(handle));
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeGraphicsPrepare(JNIEnv *env, jclass cls, jlong handle,
+                                                       jlong now_ms) {
+    (void)cls;
+    GhosttyVt *vt = owner(handle);
+    if (!vt) return 0;
+    VtGraphicsFrame *frame = malloc(sizeof(*frame));
+    if (!frame) {
+        jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (error) (*env)->ThrowNew(env, error, "VT graphics frame allocation failed");
+        return 0;
+    }
+    uint64_t now = now_ms < 0 ? 0 : (uint64_t)now_ms;
+    if (!vt_graphics_prepare(vt, now, frame)) {
+        vt_graphics_frame_free(frame);
+        free(frame);
+        return 0;
+    }
+    return (jlong)(uintptr_t)frame;
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeGraphicsFrameCopy(JNIEnv *env, jclass cls,
+                                                         jlong frame_handle) {
+    (void)cls;
+    VtGraphicsFrame *frame = (VtGraphicsFrame *)(uintptr_t)frame_handle;
+    if (!frame || frame->placement_count > VT_KITTY_MAX_PLACEMENTS) return NULL;
+    if (frame->placement_count && !frame->placements) return NULL;
+    const size_t fields = 19;
+    if (frame->placement_count > (SIZE_MAX - 4) / fields) return NULL;
+    size_t total = 4 + frame->placement_count * fields;
+    if (total > INT_MAX) return NULL;
+    jlong *words = malloc(total * sizeof(*words));
+    if (!words) {
+        jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (error) (*env)->ThrowNew(env, error, "VT graphics frame copy allocation failed");
+        return NULL;
+    }
+    words[0] = (jlong)frame->placements_generation;
+    words[1] = (jlong)frame->storage_generation;
+    words[2] = (jlong)frame->next_animation_ms;
+    words[3] = (jlong)frame->placement_count;
+    for (size_t i = 0; i < frame->placement_count; i++) {
+        const VtImagePlacement *p = &frame->placements[i];
+        jlong *dst = words + 4 + i * fields;
+        dst[0] = (jlong)p->protocol;
+        dst[1] = (jlong)p->image_id;
+        dst[2] = (jlong)p->image_generation;
+        dst[3] = (jlong)p->layer;
+        dst[4] = (jlong)p->z;
+        dst[5] = (jlong)p->viewport_col;
+        dst[6] = (jlong)p->viewport_row;
+        dst[7] = (jlong)p->grid_cols;
+        dst[8] = (jlong)p->grid_rows;
+        dst[9] = (jlong)p->cell_offset_x;
+        dst[10] = (jlong)p->cell_offset_y;
+        dst[11] = (jlong)p->pixel_width;
+        dst[12] = (jlong)p->pixel_height;
+        dst[13] = (jlong)p->source_x;
+        dst[14] = (jlong)p->source_y;
+        dst[15] = (jlong)p->source_width;
+        dst[16] = (jlong)p->source_height;
+        dst[17] = (jlong)p->kitty_placement_id;
+        dst[18] = (jlong)p->kitty_kind;
+    }
+    jlongArray result = (*env)->NewLongArray(env, (jsize)total);
+    if (result)
+        (*env)->SetLongArrayRegion(env, result, 0, (jsize)total, words);
+    free(words);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeGraphicsFrameFree(JNIEnv *env, jclass cls,
+                                                         jlong frame_handle) {
+    (void)env;
+    (void)cls;
+    VtGraphicsFrame *frame = (VtGraphicsFrame *)(uintptr_t)frame_handle;
+    if (!frame) return;
+    vt_graphics_frame_free(frame);
+    free(frame);
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeGraphicsFetchImage(JNIEnv *env, jclass cls, jlong handle,
+                                                          jlong image_id, jlong generation,
+                                                          jint max_bytes) {
+    (void)cls;
+    GhosttyVt *vt = owner(handle);
+    if (!vt || image_id < 0 || image_id > UINT32_MAX || max_bytes < 0) return 0;
+    VtImagePixels *pixels = malloc(sizeof(*pixels));
+    if (!pixels) {
+        jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (error) (*env)->ThrowNew(env, error, "VT graphics pixels allocation failed");
+        return 0;
+    }
+    if (!vt_graphics_fetch_image(vt, (uint32_t)image_id, (uint64_t)generation,
+                                 (uint32_t)max_bytes, pixels)) {
+        free(pixels);
+        return 0;
+    }
+    return (jlong)(uintptr_t)pixels;
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeGraphicsPixelsInfo(JNIEnv *env, jclass cls,
+                                                          jlong pixels_handle) {
+    (void)cls;
+    VtImagePixels *pixels = (VtImagePixels *)(uintptr_t)pixels_handle;
+    if (!pixels) return NULL;
+    jlong info[5] = {
+        (jlong)pixels->width,
+        (jlong)pixels->height,
+        (jlong)pixels->format,
+        (jlong)pixels->generation,
+        (jlong)pixels->length,
+    };
+    jlongArray result = (*env)->NewLongArray(env, 5);
+    if (result) (*env)->SetLongArrayRegion(env, result, 0, 5, info);
+    return result;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeGraphicsPixelsCopy(JNIEnv *env, jclass cls,
+                                                          jlong pixels_handle) {
+    (void)cls;
+    VtImagePixels *pixels = (VtImagePixels *)(uintptr_t)pixels_handle;
+    if (!pixels || pixels->length > INT_MAX || (pixels->length && !pixels->pixels)) return NULL;
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)pixels->length);
+    if (result && pixels->length)
+        (*env)->SetByteArrayRegion(env, result, 0, (jsize)pixels->length, (jbyte *)pixels->pixels);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeGraphicsPixelsFree(JNIEnv *env, jclass cls,
+                                                          jlong pixels_handle) {
+    (void)env;
+    (void)cls;
+    VtImagePixels *pixels = (VtImagePixels *)(uintptr_t)pixels_handle;
+    if (!pixels) return;
+    vt_graphics_pixels_free(pixels);
+    free(pixels);
 }

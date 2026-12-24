@@ -1,5 +1,10 @@
 package com.termux.terminal;
 
+import com.termux.terminal.graphics.GraphicsFrame;
+import com.termux.terminal.graphics.ImagePixels;
+import com.termux.terminal.graphics.ImagePlacement;
+import com.termux.terminal.graphics.ImageSource;
+
 /** Test-only native parser. TerminalSession alone owns transport and callbacks. */
 final class GhosttySessionBackend implements SessionBackend {
     static final SessionBackendFactory FACTORY = GhosttySessionBackend::new;
@@ -7,7 +12,15 @@ final class GhosttySessionBackend implements SessionBackend {
     private final GhosttyVt vt;
     private final TerminalOutput output;
     private final GhosttyViewport viewport;
+    private final ImageSource imageSource = new ImageSource() {
+        @Override
+        public ImagePixels fetchImage(int protocol, long imageId, long generation, int maxBytes) {
+            return fetchGraphicsImage(protocol, imageId, generation, maxBytes);
+        }
+    };
     private SessionFrame frame;
+    private GraphicsFrame graphicsFrame =
+        new GraphicsFrame(0L, 0L, -1L, new ImagePlacement[0]);
     private String title;
     private boolean completed;
     private boolean closed;
@@ -30,10 +43,17 @@ final class GhosttySessionBackend implements SessionBackend {
         title = next.isEmpty() ? null : next;
     }
 
-    private void capture() {
+    private static long nowMs() {
+        return System.nanoTime() / 1_000_000L;
+    }
+
+    private synchronized void capture() {
         // Retain the latest readable copy of each, even if the other copy fails.
         try {
-            frame = new SessionFrame(vt.snapshot());
+            SessionFrame nextFrame = new SessionFrame(vt.snapshot());
+            GraphicsFrame nextGraphics = vt.prepareGraphics(nowMs());
+            frame = nextFrame;
+            graphicsFrame = nextGraphics;
         } catch (RuntimeException | Error failure) {
             try {
                 captureTitle();
@@ -93,6 +113,29 @@ final class GhosttySessionBackend implements SessionBackend {
     @Override public TerminalEmulator getEmulator() { return null; }
     @Override public TerminalViewport getViewport() { return viewport; }
     @Override public SessionFrame getFrame() { return frame; }
+
+    /** Latest bounded graphics copy; retained after completion or close. */
+    synchronized GraphicsFrame getGraphicsFrame() { return graphicsFrame; }
+
+    /**
+     * Refresh graphics on the session clock, e.g. for an animation timer.
+     * Retains the last frame after completion or close.
+     */
+    synchronized GraphicsFrame prepareGraphics(long nowMs) {
+        if (completed || closed) return graphicsFrame;
+        graphicsFrame = vt.prepareGraphics(nowMs);
+        return graphicsFrame;
+    }
+
+    /** Lazy generation-checked pixel source; returns null after close. */
+    ImageSource getImageSource() { return imageSource; }
+
+    private synchronized ImagePixels fetchGraphicsImage(int protocol, long imageId,
+                                                        long generation, int maxBytes) {
+        if (closed || protocol != ImagePlacement.PROTOCOL_KITTY) return null;
+        return vt.fetchImage(protocol, imageId, generation, maxBytes);
+    }
+
     @Override public byte[] drainReplies() { return closed ? new byte[0] : vt.drainReplies(); }
 
     @Override public void complete(int exitStatus) {
@@ -105,7 +148,7 @@ final class GhosttySessionBackend implements SessionBackend {
         }
     }
 
-    @Override public void close() {
+    @Override public synchronized void close() {
         if (closed) return;
         // Keep the display readable after the native handle is released.
         viewport.freeze();
