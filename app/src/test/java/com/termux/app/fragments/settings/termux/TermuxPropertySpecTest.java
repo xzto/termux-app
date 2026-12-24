@@ -44,6 +44,7 @@ public class TermuxPropertySpecTest {
     @Test
     public void xmlScreensExposeEveryPropertyKeyOnce() throws Exception {
         int[] screens = {
+            R.xml.termux_terminal_features_preferences,
             R.xml.termux_terminal_io_preferences,
             R.xml.termux_terminal_view_preferences,
             R.xml.termux_extra_keys_preferences,
@@ -67,6 +68,7 @@ public class TermuxPropertySpecTest {
         int[] screens = {
             R.xml.root_preferences,
             R.xml.termux_preferences,
+            R.xml.termux_terminal_features_preferences,
             R.xml.termux_terminal_io_preferences,
             R.xml.termux_terminal_view_preferences,
             R.xml.termux_extra_keys_preferences,
@@ -76,6 +78,8 @@ public class TermuxPropertySpecTest {
         Set<String> fragments = new LinkedHashSet<>();
         for (int screen : screens) fragments.addAll(attributeValues(screen, "fragment"));
 
+        Assert.assertTrue(fragments.contains(
+            "com.termux.app.fragments.settings.termux.TerminalFeaturesPreferencesFragment"));
         Assert.assertTrue(fragments.contains(
             "com.termux.app.fragments.settings.termux.ExtraKeysPreferencesFragment"));
         Assert.assertTrue(fragments.contains(

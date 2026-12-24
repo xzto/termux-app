@@ -182,23 +182,27 @@
                 <string name="termux_ghostty_vt_enabled_on">New terminal sessions use Ghostty when API 29+, a 64-bit ABI and the native library are available; existing sessions are unchanged.</string>
 
 
+        <!-- Terminal Features Preferences -->
+        <string name="termux_terminal_features_preferences_title">Terminal Features: Notifications &amp; Clipboard</string>
+        <string name="termux_terminal_features_preferences_summary">OSC 9/777/99 notifications and OSC 52/5522 clipboard access</string>
+
         <!-- Terminal IO Preferences -->
         <string name="termux_terminal_io_preferences_title">Terminal I/O</string>
         <string name="termux_terminal_io_preferences_summary">Preferences for terminal I/O</string>
 
             <!-- Terminal Notifications -->
             <string name="termux_terminal_notifications_title">Terminal notifications (OSC 9/777/99)</string>
-            <string name="termux_terminal_notifications_summary">Allow terminal output, including remote programs, to post Android notifications. Off by default.</string>
+            <string name="termux_terminal_notifications_summary">Allow terminal output using OSC 9/777/99, including remote programs, to post Android notifications. Off by default.</string>
             <string name="termux_terminal_notifications_channel">Terminal notifications</string>
             <string name="termux_terminal_notifications_disabled_feedback">Notification not shown: Terminal notifications are disabled in settings.</string>
             <string name="termux_terminal_notifications_permission_denied_feedback">Notification not shown: Android notification permission is disabled.</string>
 
-            <!-- Terminal Clipboard (OSC 52) -->
-            <string name="termux_terminal_clipboard_title">Terminal clipboard (OSC 52)</string>
-            <string name="termux_terminal_clipboard_writes_title">Allow clipboard writes (OSC 52)</string>
-            <string name="termux_terminal_clipboard_writes_summary">Ask before writing or clearing the Android clipboard for terminal output. Off by default.</string>
-            <string name="termux_terminal_clipboard_reads_title">Allow clipboard reads (OSC 52)</string>
-            <string name="termux_terminal_clipboard_reads_summary">Allow terminal programs to read the Android clipboard. Off by default; programs can read copied text when enabled.</string>
+            <!-- Terminal Clipboard (OSC 52/5522) -->
+            <string name="termux_terminal_clipboard_title">Terminal clipboard (OSC 52/5522)</string>
+            <string name="termux_terminal_clipboard_writes_title">Allow clipboard writes (OSC 52/5522)</string>
+            <string name="termux_terminal_clipboard_writes_summary">Ask before writing or clearing the Android clipboard for terminal output using OSC 52/5522. Off by default.</string>
+            <string name="termux_terminal_clipboard_reads_title">Allow clipboard reads (OSC 52/5522)</string>
+            <string name="termux_terminal_clipboard_reads_summary">Allow terminal programs using OSC 52/5522 to read the Android clipboard. Off by default; programs can read copied text when enabled.</string>
             <string name="termux_terminal_clipboard_write_title">Allow clipboard write?</string>
             <string name="termux_terminal_clipboard_clear_title">Allow clipboard clear?</string>
             <string name="termux_terminal_clipboard_prompt_selection">Selection: %1$s</string>

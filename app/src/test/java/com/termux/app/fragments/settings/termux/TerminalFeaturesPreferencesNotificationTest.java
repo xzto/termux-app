@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.provider.Settings;
 
 import androidx.preference.Preference;
+import androidx.preference.SwitchPreferenceCompat;
 
 import com.termux.R;
 import com.termux.app.activities.SettingsActivity;
@@ -27,28 +28,56 @@ import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33)
-public class TerminalIOPreferencesNotificationTest {
+public class TerminalFeaturesPreferencesNotificationTest {
 
     @Before
     public void resetDataStore() throws Exception {
         java.lang.reflect.Field instance =
-            TerminalIOPreferencesDataStore.class.getDeclaredField("mInstance");
+            TerminalFeaturesPreferencesDataStore.class.getDeclaredField("mInstance");
         instance.setAccessible(true);
         instance.set(null, null);
     }
 
-    private static TerminalIOPreferencesFragment attach(SettingsActivity activity) {
-        TerminalIOPreferencesFragment fragment = new TerminalIOPreferencesFragment();
+    private static TerminalFeaturesPreferencesFragment attach(SettingsActivity activity) {
+        TerminalFeaturesPreferencesFragment fragment = new TerminalFeaturesPreferencesFragment();
         activity.getSupportFragmentManager().beginTransaction()
             .replace(R.id.settings, fragment).commitNow();
         return fragment;
     }
 
     @Test
+    public void notificationPreferenceDefaultsFalseAndSeededValueSurvivesRecreation() throws Exception {
+        SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        Assert.assertFalse(TerminalFeaturesPreferencesDataStore.getInstance(activity)
+            .getBoolean("terminal_notifications", true));
+
+        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(activity);
+        Assert.assertNotNull(preferences);
+        preferences.setTerminalNotificationsEnabled(true);
+
+        resetDataStore();
+        TerminalFeaturesPreferencesFragment fragment = attach(activity);
+        Preference preference = fragment.findPreference("terminal_notifications");
+        Assert.assertNotNull(preference);
+        Assert.assertTrue(((SwitchPreferenceCompat) preference).isChecked());
+        Assert.assertTrue(TerminalFeaturesPreferencesDataStore.getInstance(activity)
+            .getBoolean("terminal_notifications", false));
+        Assert.assertTrue(TermuxAppSharedPreferences.build(activity).areTerminalNotificationsEnabled());
+
+        resetDataStore();
+        TerminalFeaturesPreferencesFragment recreated = attach(activity);
+        Preference recreatedPreference = recreated.findPreference("terminal_notifications");
+        Assert.assertNotNull(recreatedPreference);
+        Assert.assertTrue(((SwitchPreferenceCompat) recreatedPreference).isChecked());
+        Assert.assertTrue(TermuxAppSharedPreferences.build(activity).areTerminalNotificationsEnabled());
+        preferences.setTerminalNotificationsEnabled(false);
+    }
+
+    @Test
     public void enablingRequestsPostNotificationsPermissionWhenDenied() {
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         Shadows.shadowOf(activity).denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
-        TerminalIOPreferencesFragment fragment = attach(activity);
+        TerminalFeaturesPreferencesFragment fragment = attach(activity);
         Preference preference = fragment.findPreference("terminal_notifications");
         Assert.assertNotNull(preference);
         Assert.assertNotNull(preference.getOnPreferenceChangeListener());
@@ -64,8 +93,8 @@ public class TerminalIOPreferencesNotificationTest {
     public void deniedPermissionResultOpensNotificationSettings() {
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         Shadows.shadowOf(activity).denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
-        TerminalIOPreferencesFragment fragment = attach(activity);
-        fragment.onRequestPermissionsResult(TerminalIOPreferencesFragment.REQUEST_POST_NOTIFICATIONS,
+        TerminalFeaturesPreferencesFragment fragment = attach(activity);
+        fragment.onRequestPermissionsResult(TerminalFeaturesPreferencesFragment.REQUEST_POST_NOTIFICATIONS,
             new String[]{Manifest.permission.POST_NOTIFICATIONS},
             new int[]{PackageManager.PERMISSION_DENIED});
         Intent started = Shadows.shadowOf(activity).getNextStartedActivity();
@@ -91,7 +120,7 @@ public class TerminalIOPreferencesNotificationTest {
             new TerminalNotification("n1", "", "Title", "Body", TerminalNotification.Urgency.NORMAL));
         Assert.assertEquals(1, Shadows.shadowOf(manager).getAllNotifications().size());
 
-        TerminalIOPreferencesDataStore.getInstance(activity)
+        TerminalFeaturesPreferencesDataStore.getInstance(activity)
             .putBoolean("terminal_notifications", false);
         Assert.assertFalse(TermuxAppSharedPreferences.build(activity).areTerminalNotificationsEnabled());
         Assert.assertTrue(Shadows.shadowOf(manager).getAllNotifications().isEmpty());

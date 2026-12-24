@@ -1,0 +1,30 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        app:key="terminal_notifications_category"
+        app:title="@string/termux_terminal_notifications_title">
+
+        <SwitchPreferenceCompat
+            app:key="terminal_notifications"
+            app:summary="@string/termux_terminal_notifications_summary"
+            app:title="@string/termux_terminal_notifications_title" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="terminal_clipboard_category"
+        app:title="@string/termux_terminal_clipboard_title">
+
+        <SwitchPreferenceCompat
+            app:key="terminal_clipboard_writes"
+            app:summary="@string/termux_terminal_clipboard_writes_summary"
+            app:title="@string/termux_terminal_clipboard_writes_title" />
+
+        <SwitchPreferenceCompat
+            app:key="terminal_clipboard_reads"
+            app:summary="@string/termux_terminal_clipboard_reads_summary"
+            app:title="@string/termux_terminal_clipboard_reads_title" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>
