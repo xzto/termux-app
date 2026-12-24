@@ -57,16 +57,16 @@ make clean && make
 
 ### Optional Android NDK cross-build
 
-`make android` uses the NDK at
-`/home/xzto/opt/android-build/android-sdk/ndk/29.0.14206865` by default,
-API level 24, for `x86_64` and `aarch64`:
+`make android` finds the NDK from `ANDROID_NDK_HOME`, `ANDROID_HOME/ndk/29.0.14206865`,
+or a local `$HOME/opt/android-build/android-sdk/ndk/29.0.14206865` fallback;
+pass `ANDROID_NDK` explicitly if your setup differs. It builds API level 24
+for `x86_64` and `aarch64`:
 
 ```sh
 make android ANDROID_NDK=/path/to/ndk ANDROID_API=24
 # -> build/android/{x86_64,aarch64}/protocol-showcase
 ```
 
-The NDK path can also be passed via the `ANDROID_NDK` environment variable.
 The cross-build was verified with NDK 29.0.14206865 (both binaries produced,
 no warnings).
 
