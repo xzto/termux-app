@@ -112,7 +112,9 @@ public final class TerminalRenderer {
             TerminalCellRow lineObject = viewport.getRow(row);
             if (lineObject == null) continue;
             final char[] line = lineObject.getText();
-            final int charsUsedInLine = lineObject.getSpaceUsed();
+            if (line == null) continue;
+            final int charsUsedInLine = Math.min(lineObject.getSpaceUsed(), line.length);
+            if (charsUsedInLine <= 0) continue;
 
             long lastRunStyle = 0;
             boolean lastRunInsideCursor = false;
@@ -122,12 +124,13 @@ public final class TerminalRenderer {
             boolean lastRunFontWidthMismatch = false;
             int currentCharIndex = 0;
             float measuredWidthForRun = 0.f;
+            int column = 0;
 
-            for (int column = 0; column < columns; ) {
+            for (; column < columns; ) {
+                if (currentCharIndex >= charsUsedInLine) break;
                 final char charAtIndex = line[currentCharIndex];
-                final boolean charIsHighsurrogate = Character.isHighSurrogate(charAtIndex);
-                final int charsForCodePoint = charIsHighsurrogate ? 2 : 1;
-                final int codePoint = charIsHighsurrogate ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1]) : charAtIndex;
+                final int charsForCodePoint = codePointCharCount(line, charsUsedInLine, currentCharIndex);
+                final int codePoint = charsForCodePoint == 2 ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1]) : charAtIndex;
                 final long style = lineObject.getStyle(column);
                 if (TextStyle.isTerminalBitmap(style)) {
                     // If transitioning from text cells to bitmap, flush the pending text run
@@ -208,7 +211,10 @@ public final class TerminalRenderer {
                     continue;
                 }
 
-                final int codePointWcWidth = WcWidth.width(codePoint);
+                // A text cell occupies at least one column and never extends past the row edge.
+                int codePointWcWidth = WcWidth.width(codePoint);
+                if (codePointWcWidth <= 0) codePointWcWidth = 1;
+                codePointWcWidth = Math.min(codePointWcWidth, columns - column);
                 final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
                 final boolean insideSelection = column >= selx1 && column <= selx2;
 
@@ -245,10 +251,11 @@ public final class TerminalRenderer {
                 currentCharIndex = advanceToNextCodePointIndex(line, charsUsedInLine, charsForCodePoint, currentCharIndex);
             }
 
-            // Skip trailing text run flush if the row ended on a bitmap run.
-            if (lastRunStartColumn >= columns) continue;
+            // Skip trailing text run flush if the row ended on a bitmap run or ran out of chars.
+            final int endColumn = Math.min(column, columns);
+            if (lastRunStartColumn >= endColumn) continue;
 
-            final int columnWidthSinceLastRun = columns - lastRunStartColumn;
+            final int columnWidthSinceLastRun = endColumn - lastRunStartColumn;
             final int charsSinceLastRun = currentCharIndex - lastRunStartIndex;
             int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
             boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
@@ -345,18 +352,32 @@ public final class TerminalRenderer {
     }
 
 
+    private static int codePointCharCount(char[] line, int charsUsedInLine, int currentCharIndex) {
+        char first = line[currentCharIndex];
+        return Character.isHighSurrogate(first) && currentCharIndex + 1 < charsUsedInLine
+            && Character.isLowSurrogate(line[currentCharIndex + 1]) ? 2 : 1;
+    }
+
+    private static int codePointWidth(char[] line, int charsUsedInLine, int currentCharIndex) {
+        int charsForCodePoint = codePointCharCount(line, charsUsedInLine, currentCharIndex);
+        return charsForCodePoint == 2
+            ? WcWidth.width(Character.toCodePoint(line[currentCharIndex], line[currentCharIndex + 1]))
+            : WcWidth.width(line[currentCharIndex]);
+    }
+
     private static int advanceToNextCodePointIndex(char[] line, int charsUsedInLine, int currentCharIndex) {
-        int charsForCodePoint = Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
+        if (currentCharIndex >= charsUsedInLine) return charsUsedInLine;
+        int charsForCodePoint = codePointCharCount(line, charsUsedInLine, currentCharIndex);
         return advanceToNextCodePointIndex(line, charsUsedInLine, charsForCodePoint, currentCharIndex);
     }
 
     /** Advance char index past the current code point and any trailing zero-width combining chars. */
     private static int advanceToNextCodePointIndex(char[] line, int charsUsedInLine, int charsForCodePoint, int currentCharIndex) {
         currentCharIndex += charsForCodePoint;
-        while (currentCharIndex < charsUsedInLine && WcWidth.width(line, currentCharIndex) <= 0) {
+        while (currentCharIndex < charsUsedInLine && codePointWidth(line, charsUsedInLine, currentCharIndex) <= 0) {
             /// Eat combining chars so that they are treated as part of the last non-combining code point,
             /// instead of e.g. being considered inside the cursor in the next run.
-            currentCharIndex += Character.isHighSurrogate(line[currentCharIndex]) ? 2 : 1;
+            currentCharIndex += codePointCharCount(line, charsUsedInLine, currentCharIndex);
         }
         return currentCharIndex;
     }
