@@ -52,6 +52,7 @@ import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 /**
@@ -607,12 +608,24 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
             Logger.logVerboseExtended(LOG_TAG, executionCommand.toString());
 
+        SessionBackendFactory backendFactory = createDebugSessionBackendFactory();
+        HashMap<String, String> additionalEnvironment = null;
+        if (backendFactory != null) {
+            boolean terminfoAvailable = GhosttySessionEnvironment.hasTerminfoEntry(
+                TermuxConstants.TERMUX_PREFIX_DIR_PATH, TermuxConstants.TERMUX_HOME_DIR_PATH);
+            if (!terminfoAvailable) {
+                Logger.logWarn(LOG_TAG, "xterm-termux-ghostty terminfo entry missing; using "
+                    + GhosttySessionEnvironment.FALLBACK_TERM + " for the new Ghostty session");
+            }
+            additionalEnvironment = GhosttySessionEnvironment.getEnvironment(terminfoAvailable, BuildConfig.VERSION_NAME);
+        }
+
         // If the execution command was started for a plugin, only then will the stdout be set
         // Otherwise if command was manually started by the user like by adding a new terminal session,
         // then no need to set stdout
         TermuxSession newTermuxSession = TermuxSession.execute(this, executionCommand, getTermuxTerminalSessionClient(),
-            this, new TermuxShellEnvironment(), null, executionCommand.isPluginExecutionCommand,
-            createDebugSessionBackendFactory());
+            this, new TermuxShellEnvironment(), additionalEnvironment, executionCommand.isPluginExecutionCommand,
+            backendFactory);
         if (newTermuxSession == null) {
             Logger.logError(LOG_TAG, "Failed to execute new TermuxSession command for:\n" + executionCommand.getCommandIdAndLabelLogString());
             // If the execution command was started for a plugin, then process the error

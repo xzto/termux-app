@@ -33,6 +33,18 @@ GHOSTTY_VT_ABI=x86_64 scripts/build-ghostty-vt.sh android  # or arm64-v8a
 
 In the debug app open Settings -> Debugging -> **Ghostty Terminal Backend** (off by default) and enable it before creating a new session. Only new sessions use Ghostty; running sessions keep their existing backend. Selection is attempted once per new session and falls back to the Java backend, with a logcat warning, when API level < 29, no `arm64-v8a`/`x86_64` ABI is supported, or `libtermux-ghostty.so` cannot be loaded. Passing an explicit factory through the `TerminalSession` API never silently falls back.
 
+This is libghostty-vt inside Termux, not the Ghostty application, so Ghostty sessions use honest Termux-specific environment values: `TERM=xterm-termux-ghostty`, `COLORTERM=truecolor`, `TERM_PROGRAM=termux-ghostty` and `TERM_PROGRAM_VERSION` set to the Termux app version. Java/default sessions keep the existing `TERM=xterm-256color` and `COLORTERM=truecolor` environment with no `TERM_PROGRAM` added. Each session gets a new environment map; no shared environment array or map is mutated.
+
+**Terminfo setup:** `xterm-termux-ghostty` is a custom entry and is not shipped by Termux packages. If `$PREFIX/share/terminfo/x/xterm-termux-ghostty` (or `$PREFIX/lib/terminfo` / `$HOME/.terminfo`, optionally `.gz`) is absent when the session starts, the app logs a warning and falls back to `TERM=xterm-256color` instead of setting an unresolvable name. To enable the custom TERM, compile a renamed copy of an existing entry on the device, for example:
+
+```sh
+mkdir -p "$PREFIX/share/terminfo"
+infocmp -x xterm-256color | sed 's/^xterm-256color/xterm-termux-ghostty/' \
+  | tic -x -o "$PREFIX/share/terminfo" -
+```
+
+If a newer ncurses ships `xterm-ghostty`, you can instead copy and rename that richer definition, but do not set `TERM=xterm-ghostty` directly. Restart new sessions after installing the entry.
+
 Known limitations of this debug wiring: Ghostty mouse reports and Java image/sixel hooks are no-ops, Kitty keyboard encoding is not wired into the app input path, and the native parser/session lifecycle still follows the session backend contract described below. Do not install these debug APKs on the working phone or treat this path as release-ready.
 
 **Separate approval required:** only after desktop checks pass and installation is approved, use an isolated API 29+ test device/emulator with the selected ABI and no other devices connected. The child requires `/system/bin/sh` with `read -r -t`, `printf` with octal escapes, and `stty` supporting `-echo -icanon min 1 time 0` and `size` on `PATH=/system/bin`. API level alone does not guarantee these utilities. Missing support is a test failure, not a pass or skip.
