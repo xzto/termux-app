@@ -122,7 +122,7 @@ if [[ $mode == android || $mode == all ]]; then
     "$readelf" --dyn-syms -W "$tmp/lib/$abi/libtermux-ghostty.so" > "$tmp/symbols"
     awk '$4 == "FUNC" && $5 == "GLOBAL" && $6 == "DEFAULT" && $7 != "UND" { print $8 }' \
         "$tmp/symbols" > "$tmp/exports"
-    for method in Create Feed Resize Reset Metadata Snapshot Drain State CopyRow CopyPalette SetPalette ResetPalette SetColor ResetColor ScrollViewport SetViewportRow ClearScrollCounter TakeEvents KeyboardSupported EncodeKey Destroy; do
+    for method in Create Feed Resize Reset Metadata ConsumeMetadataChanged Colors Hyperlink Snapshot Drain State CopyRow CopyPalette SetPalette ResetPalette SetColor ResetColor ScrollViewport SetViewportRow ClearScrollCounter TakeEvents KeyboardSupported EncodeKey Destroy; do
         printf 'Java_com_termux_terminal_GhosttyVt_native%s\n' "$method"
     done | LC_ALL=C sort > "$tmp/expected-jni"
     awk '/^Java_/' "$tmp/exports" | LC_ALL=C sort > "$tmp/actual-jni"

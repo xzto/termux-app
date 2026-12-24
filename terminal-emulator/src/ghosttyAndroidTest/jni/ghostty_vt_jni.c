@@ -70,6 +70,40 @@ Java_com_termux_terminal_GhosttyVt_nativeMetadata(JNIEnv *env, jclass cls, jlong
     return result;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeConsumeMetadataChanged(JNIEnv *env, jclass cls,
+                                                               jlong handle, jint field) {
+    (void)env;
+    (void)cls;
+    return vt_take_metadata_changed(owner(handle), (VtMetadata)field) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeColors(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    int32_t colors[VT_COLOR_COUNT];
+    if (!vt_copy_colors(owner(handle), colors)) return NULL;
+    jintArray result = (*env)->NewIntArray(env, VT_COLOR_COUNT);
+    if (result) (*env)->SetIntArrayRegion(env, result, 0, VT_COLOR_COUNT, colors);
+    return result;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeHyperlink(JNIEnv *env, jclass cls, jlong handle,
+                                                  jint x, jint y) {
+    (void)cls;
+    size_t length;
+    uint8_t *copy = vt_copy_hyperlink(owner(handle), x, y, &length);
+    if (!copy) return NULL;
+    jbyteArray result = NULL;
+    if (length <= INT_MAX) {
+        result = (*env)->NewByteArray(env, (jsize)length);
+        if (result && length) (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (jbyte *)copy);
+    }
+    free(copy);
+    return result;
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeSnapshot(JNIEnv *env, jclass cls, jlong handle) {
     (void)cls;

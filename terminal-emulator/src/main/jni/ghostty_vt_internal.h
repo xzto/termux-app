@@ -37,6 +37,7 @@ struct GhosttyVt {
     uint32_t events;
     int32_t scroll_counter;
     VtEventProbe probe;
+    bool metadata_changed[2];
 };
 
 GhosttyKey vt_ghostty_key(uint8_t id);

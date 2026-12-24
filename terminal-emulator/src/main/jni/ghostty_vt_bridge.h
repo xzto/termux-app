@@ -65,6 +65,9 @@ typedef enum {
     VT_COLOR_CURSOR = 2,
 } VtColorSlot;
 
+#define VT_COLOR_COUNT 259
+#define VT_HYPERLINK_LIMIT 2048
+
 // One serialized owner. No callback crosses into Java or writes to a PTY.
 typedef struct GhosttyVt GhosttyVt;
 
@@ -85,6 +88,19 @@ bool vt_reset(GhosttyVt *vt);
 // at 1024 bytes for titles or 4096 for working directory URIs.
 typedef enum { VT_METADATA_TITLE, VT_METADATA_PWD } VtMetadata;
 uint8_t *vt_copy_metadata(GhosttyVt *vt, VtMetadata field, size_t *length);
+
+// True once after a title/pwd callback or in-stream RIS clearing. Consumes
+// the flag so each change is reported once across mutations.
+bool vt_take_metadata_changed(GhosttyVt *vt, VtMetadata field);
+
+// Copies effective foreground, background, cursor, then the 256-color palette
+// as 0xRRGGBB; unset colors are -1. out must hold VT_COLOR_COUNT entries.
+bool vt_copy_colors(const GhosttyVt *vt, int32_t out[VT_COLOR_COUNT]);
+
+// Caller frees the copied URI (including empty). Returns NULL for invalid
+// arguments/bounds, URI read failure, or a URI longer than VT_HYPERLINK_LIMIT.
+// A valid cell without a hyperlink returns a zero-length copy.
+uint8_t *vt_copy_hyperlink(GhosttyVt *vt, int x, int y, size_t *length);
 
 // Feed/resize overflow discards the whole pending batch after mutation;
 // never replay it. Drain after create and each mutation, including reset.
