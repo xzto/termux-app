@@ -1,0 +1,172 @@
+package com.termux.terminal;
+
+import java.util.LinkedHashMap;
+
+/** Per-session opt-in policy for notifications and clipboard requests with bounded state. */
+final class TerminalProtocolPolicy {
+
+	static final int NOTIFICATION_BURST = 2;
+	static final long NOTIFICATION_REFILL_PERIOD_MS = 2000L;
+	static final int MAX_PENDING_CLIPBOARD_REQUESTS = 4;
+	static final int MAX_PENDING_CLIPBOARD_BYTES = 128 * 1024;
+
+	enum NotificationDecision {
+		ALLOWED,
+		DENIED_DISABLED,
+		DENIED_EMPTY,
+		SUPPRESSED_FOCUSED_VISIBLE,
+		DENIED_RATE_LIMITED
+	}
+
+	enum ClipboardAction {
+		READ_ALLOWED,
+		EMPTY_READ_REPLY,
+		WRITE_DENIED_DISABLED,
+		WRITE_DENIED_QUEUE_FULL,
+		WRITE_REQUIRES_CONFIRMATION
+	}
+
+	static final class ClipboardDecision {
+		final ClipboardAction action;
+		final long pendingRequestId;
+		final byte[] replyBytes;
+
+		ClipboardDecision(ClipboardAction action, long pendingRequestId, byte[] replyBytes) {
+			this.action = action;
+			this.pendingRequestId = pendingRequestId;
+			this.replyBytes = replyBytes;
+		}
+	}
+
+	private boolean notificationsEnabled;
+	private boolean clipboardReadsEnabled;
+	private boolean clipboardWritesEnabled;
+	private String allowedClipboardSelections = GhosttyOscProtocol.DEFAULT_CLIPBOARD_SELECTION;
+
+	private int notificationTokens = NOTIFICATION_BURST;
+	private boolean notificationBucketStarted;
+	private long notificationLastRefillMs;
+
+	private final LinkedHashMap<Long, TerminalClipboardRequest> pendingClipboardRequests = new LinkedHashMap<>();
+	private long nextPendingRequestId = 1L;
+	private int pendingClipboardBytes;
+
+	void setNotificationsEnabled(boolean enabled) {
+		notificationsEnabled = enabled;
+	}
+
+	boolean isNotificationsEnabled() {
+		return notificationsEnabled;
+	}
+
+	void setClipboardReadsEnabled(boolean enabled) {
+		clipboardReadsEnabled = enabled;
+	}
+
+	void setClipboardWritesEnabled(boolean enabled) {
+		clipboardWritesEnabled = enabled;
+		if (!enabled) cancelAllPendingClipboardRequests();
+	}
+
+	void setClipboardAllowedSelections(String allowedSelections) {
+		if (allowedSelections == null) throw new IllegalArgumentException("allowedSelections");
+		if (allowedSelections.length() > GhosttyOscProtocol.MAX_CLIPBOARD_SELECTION_BYTES)
+			throw new IllegalArgumentException("allowedSelections");
+		for (int i = 0; i < allowedSelections.length(); i++) {
+			char c = allowedSelections.charAt(i);
+			boolean alnum = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+			if (!alnum) throw new IllegalArgumentException("allowedSelections");
+		}
+		allowedClipboardSelections = allowedSelections;
+	}
+
+	GhosttyOscProtocol.Result<TerminalClipboardRequest> parseClipboardRequest(byte[] content, int offset,
+			int length, GhosttyOscProtocol.Terminator terminator) {
+		return GhosttyOscProtocol.parseClipboard(content, offset, length, terminator, allowedClipboardSelections);
+	}
+
+	NotificationDecision decideNotification(TerminalNotification notification, boolean focused, boolean visible,
+			long nowMillis) {
+		if (!notificationsEnabled) return NotificationDecision.DENIED_DISABLED;
+		if (notification == null || notification.isEmpty()) return NotificationDecision.DENIED_EMPTY;
+		if (focused && visible) return NotificationDecision.SUPPRESSED_FOCUSED_VISIBLE;
+		if (!takeNotificationToken(nowMillis)) return NotificationDecision.DENIED_RATE_LIMITED;
+		return NotificationDecision.ALLOWED;
+	}
+
+	ClipboardDecision evaluateClipboardRequest(TerminalClipboardRequest request) {
+		if (request == null) throw new IllegalArgumentException("request");
+		switch (request.kind) {
+			case READ:
+				if (clipboardReadsEnabled)
+					return new ClipboardDecision(ClipboardAction.READ_ALLOWED, -1L, null);
+				return new ClipboardDecision(ClipboardAction.EMPTY_READ_REPLY, -1L, request.emptyReadReply());
+			case CLEAR:
+			case WRITE:
+				if (!clipboardWritesEnabled)
+					return new ClipboardDecision(ClipboardAction.WRITE_DENIED_DISABLED, -1L, null);
+				if (pendingClipboardRequests.size() >= MAX_PENDING_CLIPBOARD_REQUESTS
+						|| (long) pendingClipboardBytes + request.decodedByteLength > MAX_PENDING_CLIPBOARD_BYTES)
+					return new ClipboardDecision(ClipboardAction.WRITE_DENIED_QUEUE_FULL, -1L, null);
+				long id = nextPendingRequestId++;
+				pendingClipboardRequests.put(id, request);
+				pendingClipboardBytes += request.decodedByteLength;
+				return new ClipboardDecision(ClipboardAction.WRITE_REQUIRES_CONFIRMATION, id, null);
+			default:
+				throw new IllegalArgumentException("request.kind");
+		}
+	}
+
+	/** Returns and removes the pending write only when the user has explicitly confirmed it. */
+	TerminalClipboardRequest confirmPendingClipboardWrite(long pendingRequestId) {
+		TerminalClipboardRequest request = pendingClipboardRequests.remove(pendingRequestId);
+		if (request != null) pendingClipboardBytes -= request.decodedByteLength;
+		return request;
+	}
+
+	boolean cancelPendingClipboardWrite(long pendingRequestId) {
+		TerminalClipboardRequest request = pendingClipboardRequests.remove(pendingRequestId);
+		if (request == null) return false;
+		pendingClipboardBytes -= request.decodedByteLength;
+		return true;
+	}
+
+	void cancelAllPendingClipboardRequests() {
+		pendingClipboardRequests.clear();
+		pendingClipboardBytes = 0;
+	}
+
+	int pendingClipboardRequestCount() {
+		return pendingClipboardRequests.size();
+	}
+
+	int pendingClipboardBytes() {
+		return pendingClipboardBytes;
+	}
+
+	private boolean takeNotificationToken(long nowMillis) {
+		if (!notificationBucketStarted) {
+			notificationBucketStarted = true;
+			notificationLastRefillMs = nowMillis;
+		} else if (nowMillis < notificationLastRefillMs) {
+			notificationLastRefillMs = nowMillis;
+		} else {
+			long elapsed = nowMillis - notificationLastRefillMs;
+			if (elapsed >= NOTIFICATION_REFILL_PERIOD_MS) {
+				long gained = elapsed / NOTIFICATION_REFILL_PERIOD_MS;
+				int room = NOTIFICATION_BURST - notificationTokens;
+				if (gained >= room) {
+					notificationTokens = NOTIFICATION_BURST;
+					notificationLastRefillMs = nowMillis;
+				} else {
+					notificationTokens += (int) gained;
+					notificationLastRefillMs += gained * NOTIFICATION_REFILL_PERIOD_MS;
+				}
+			}
+		}
+		if (notificationTokens <= 0) return false;
+		notificationTokens--;
+		return true;
+	}
+
+}

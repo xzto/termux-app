@@ -1,0 +1,244 @@
+package com.termux.terminal;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+import junit.framework.TestCase;
+
+public class TerminalProtocolPolicyTest extends TestCase {
+
+	private static TerminalNotification notification(String title, String body) {
+		return new TerminalNotification("n1", "", title, body, TerminalNotification.Urgency.NORMAL);
+	}
+
+	private static TerminalClipboardRequest clipboard(String content, GhosttyOscProtocol.Terminator terminator) {
+		byte[] data = content.getBytes(StandardCharsets.UTF_8);
+		GhosttyOscProtocol.Result<TerminalClipboardRequest> result =
+				GhosttyOscProtocol.parseClipboard(data, 0, data.length, terminator, "c");
+		assertEquals(GhosttyOscProtocol.ParseStatus.OK, result.status);
+		return result.value;
+	}
+
+	private static String repeat(char c, int count) {
+		char[] chars = new char[count];
+		Arrays.fill(chars, c);
+		return new String(chars);
+	}
+
+	public void testNotificationsDisabledByDefaultAndEmptyDenied() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		assertFalse(policy.isNotificationsEnabled());
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_DISABLED,
+				policy.decideNotification(notification("T", "B"), false, false, 0L));
+
+		policy.setNotificationsEnabled(true);
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_EMPTY,
+				policy.decideNotification(notification("", ""), false, false, 0L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(notification("T", "B"), false, false, 0L));
+	}
+
+	public void testNotificationFocusVisibilityAndRateLimit() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		policy.setNotificationsEnabled(true);
+		TerminalNotification n = notification("Title", "Body");
+
+		for (int i = 0; i < 5; i++) {
+			assertEquals(TerminalProtocolPolicy.NotificationDecision.SUPPRESSED_FOCUSED_VISIBLE,
+					policy.decideNotification(n, true, true, 0L));
+		}
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, false, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, false, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
+				policy.decideNotification(n, false, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
+				policy.decideNotification(n, false, true, 2999L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, false, true, 3000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
+				policy.decideNotification(n, false, true, 4999L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, false, true, 5000L));
+	}
+
+	public void testNotificationInvisibleOccasionAndRefillCap() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		policy.setNotificationsEnabled(true);
+		TerminalNotification n = notification("Title", "Body");
+
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, true, false, 100000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, true, false, 100000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
+				policy.decideNotification(n, true, false, 100000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, true, false, 200000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, true, false, 200000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
+				policy.decideNotification(n, true, false, 200000L));
+	}
+
+	public void testNotificationBackwardsTimeDoesNotGrantTokens() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		policy.setNotificationsEnabled(true);
+		TerminalNotification n = notification("Title", "Body");
+
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, false, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, false, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
+				policy.decideNotification(n, false, true, 500L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
+				policy.decideNotification(n, false, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(n, false, true, 2500L));
+	}
+
+	public void testClipboardDefaultsDenyReadsAndWritesWithEmptyReadReply() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		TerminalClipboardRequest read = clipboard("52;c;?", GhosttyOscProtocol.Terminator.ST);
+		TerminalProtocolPolicy.ClipboardDecision readDecision = policy.evaluateClipboardRequest(read);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.EMPTY_READ_REPLY, readDecision.action);
+		assertEquals(-1L, readDecision.pendingRequestId);
+		assertTrue(Arrays.equals(read.emptyReadReply(), readDecision.replyBytes));
+
+		TerminalProtocolPolicy.ClipboardDecision writeDecision =
+				policy.evaluateClipboardRequest(clipboard("52;c;SGVsbG8=", GhosttyOscProtocol.Terminator.BEL));
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_DENIED_DISABLED, writeDecision.action);
+		TerminalProtocolPolicy.ClipboardDecision clearDecision =
+				policy.evaluateClipboardRequest(clipboard("52;c;", GhosttyOscProtocol.Terminator.BEL));
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_DENIED_DISABLED, clearDecision.action);
+		assertEquals(0, policy.pendingClipboardRequestCount());
+
+		policy.setClipboardReadsEnabled(true);
+		TerminalProtocolPolicy.ClipboardDecision allowedRead = policy.evaluateClipboardRequest(read);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.READ_ALLOWED, allowedRead.action);
+		assertNull(allowedRead.replyBytes);
+	}
+
+	public void testClipboardWriteConfirmationGatingAndCancellation() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		policy.setClipboardWritesEnabled(true);
+		TerminalClipboardRequest write = clipboard("52;c;SGVsbG8=", GhosttyOscProtocol.Terminator.BEL);
+
+		TerminalProtocolPolicy.ClipboardDecision first = policy.evaluateClipboardRequest(write);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_REQUIRES_CONFIRMATION, first.action);
+		assertTrue(first.pendingRequestId > 0);
+		assertEquals(1, policy.pendingClipboardRequestCount());
+		assertEquals(5, policy.pendingClipboardBytes());
+
+		TerminalClipboardRequest confirmed = policy.confirmPendingClipboardWrite(first.pendingRequestId);
+		assertSame(write, confirmed);
+		assertEquals(0, policy.pendingClipboardRequestCount());
+		assertEquals(0, policy.pendingClipboardBytes());
+		assertNull(policy.confirmPendingClipboardWrite(first.pendingRequestId));
+
+		TerminalProtocolPolicy.ClipboardDecision second = policy.evaluateClipboardRequest(write);
+		assertTrue(second.pendingRequestId != first.pendingRequestId);
+		assertTrue(policy.cancelPendingClipboardWrite(second.pendingRequestId));
+		assertFalse(policy.cancelPendingClipboardWrite(second.pendingRequestId));
+		assertNull(policy.confirmPendingClipboardWrite(second.pendingRequestId));
+
+		TerminalClipboardRequest clear = clipboard("52;c;", GhosttyOscProtocol.Terminator.BEL);
+		TerminalProtocolPolicy.ClipboardDecision clearDecision = policy.evaluateClipboardRequest(clear);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_REQUIRES_CONFIRMATION, clearDecision.action);
+		TerminalClipboardRequest confirmedClear = policy.confirmPendingClipboardWrite(clearDecision.pendingRequestId);
+		assertSame(clear, confirmedClear);
+		assertEquals(TerminalClipboardRequest.Kind.CLEAR, confirmedClear.kind);
+	}
+
+	public void testDisablingClipboardWritesCancelsPendingRequests() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		policy.setClipboardWritesEnabled(true);
+		TerminalClipboardRequest write = clipboard("52;c;SGVsbG8=", GhosttyOscProtocol.Terminator.BEL);
+		TerminalProtocolPolicy.ClipboardDecision decision = policy.evaluateClipboardRequest(write);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_REQUIRES_CONFIRMATION, decision.action);
+		assertEquals(1, policy.pendingClipboardRequestCount());
+
+		policy.setClipboardWritesEnabled(false);
+		assertEquals(0, policy.pendingClipboardRequestCount());
+		assertEquals(0, policy.pendingClipboardBytes());
+		assertNull(policy.confirmPendingClipboardWrite(decision.pendingRequestId));
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_DENIED_DISABLED,
+				policy.evaluateClipboardRequest(write).action);
+	}
+
+	public void testClipboardPendingQueueAndByteBounds() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		policy.setClipboardWritesEnabled(true);
+		TerminalClipboardRequest clear = clipboard("52;c;", GhosttyOscProtocol.Terminator.BEL);
+		long[] ids = new long[TerminalProtocolPolicy.MAX_PENDING_CLIPBOARD_REQUESTS];
+		for (int i = 0; i < ids.length; i++) {
+			TerminalProtocolPolicy.ClipboardDecision decision = policy.evaluateClipboardRequest(clear);
+			assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_REQUIRES_CONFIRMATION, decision.action);
+			ids[i] = decision.pendingRequestId;
+		}
+		TerminalProtocolPolicy.ClipboardDecision full = policy.evaluateClipboardRequest(clear);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_DENIED_QUEUE_FULL, full.action);
+		assertEquals(-1L, full.pendingRequestId);
+		assertEquals(TerminalProtocolPolicy.MAX_PENDING_CLIPBOARD_REQUESTS, policy.pendingClipboardRequestCount());
+
+		policy.cancelAllPendingClipboardRequests();
+		assertEquals(0, policy.pendingClipboardRequestCount());
+		assertEquals(0, policy.pendingClipboardBytes());
+		assertNull(policy.confirmPendingClipboardWrite(ids[0]));
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_REQUIRES_CONFIRMATION,
+				policy.evaluateClipboardRequest(clear).action);
+
+		policy.cancelAllPendingClipboardRequests();
+		String maxText = repeat('a', GhosttyOscProtocol.MAX_CLIPBOARD_DECODED_BYTES);
+		TerminalClipboardRequest big =
+				new TerminalClipboardRequest("c", TerminalClipboardRequest.Kind.WRITE, maxText,
+						GhosttyOscProtocol.Terminator.BEL);
+		TerminalClipboardRequest tiny =
+				new TerminalClipboardRequest("c", TerminalClipboardRequest.Kind.WRITE, "x",
+						GhosttyOscProtocol.Terminator.BEL);
+		TerminalProtocolPolicy.ClipboardDecision first = policy.evaluateClipboardRequest(big);
+		TerminalProtocolPolicy.ClipboardDecision second = policy.evaluateClipboardRequest(big);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_REQUIRES_CONFIRMATION, first.action);
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_REQUIRES_CONFIRMATION, second.action);
+		assertEquals(TerminalProtocolPolicy.MAX_PENDING_CLIPBOARD_BYTES, policy.pendingClipboardBytes());
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_DENIED_QUEUE_FULL,
+				policy.evaluateClipboardRequest(tiny).action);
+		assertTrue(policy.cancelPendingClipboardWrite(first.pendingRequestId));
+		assertEquals(TerminalProtocolPolicy.ClipboardAction.WRITE_REQUIRES_CONFIRMATION,
+				policy.evaluateClipboardRequest(tiny).action);
+		assertEquals(GhosttyOscProtocol.MAX_CLIPBOARD_DECODED_BYTES + 1, policy.pendingClipboardBytes());
+	}
+
+	public void testClipboardSelectionPolicyConfiguration() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		byte[] primary = "52;p;SGVsbG8=".getBytes(StandardCharsets.UTF_8);
+		assertEquals(GhosttyOscProtocol.ParseStatus.IGNORED,
+				policy.parseClipboardRequest(primary, 0, primary.length, GhosttyOscProtocol.Terminator.BEL).status);
+
+		policy.setClipboardAllowedSelections("cp");
+		GhosttyOscProtocol.Result<TerminalClipboardRequest> allowed =
+				policy.parseClipboardRequest(primary, 0, primary.length, GhosttyOscProtocol.Terminator.BEL);
+		assertEquals(GhosttyOscProtocol.ParseStatus.OK, allowed.status);
+		assertEquals("p", allowed.value.selection);
+
+		policy.setClipboardAllowedSelections("");
+		assertEquals(GhosttyOscProtocol.ParseStatus.IGNORED,
+				policy.parseClipboardRequest(primary, 0, primary.length, GhosttyOscProtocol.Terminator.BEL).status);
+
+		try {
+			policy.setClipboardAllowedSelections("c!");
+			fail("expected invalid selection configuration to be rejected");
+		} catch (IllegalArgumentException expected) {
+			// expected
+		}
+		try {
+			policy.setClipboardAllowedSelections(null);
+			fail("expected null selection configuration to be rejected");
+		} catch (IllegalArgumentException expected) {
+			// expected
+		}
+	}
+
+}
