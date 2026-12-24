@@ -149,6 +149,13 @@
     <!-- Termux App Preferences -->
     <string name="termux_preferences_title">&TERMUX_APP_NAME;</string>
     <string name="termux_preferences_summary">Preferences for &TERMUX_APP_NAME; app</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_clear">Clear</string>
+    <string name="settings_search_no_results">No matching settings</string>
+    <plurals name="settings_search_results_count">
+        <item quantity="one">%d setting found</item>
+        <item quantity="other">%d settings found</item>
+    </plurals>
 
         <!-- Debugging Preferences -->
         <string name="termux_debugging_preferences_title">Debugging</string>
