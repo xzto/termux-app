@@ -14,6 +14,7 @@ import androidx.preference.PreferenceManager;
 import com.termux.R;
 import com.termux.app.terminal.TerminalClipboard;
 import com.termux.app.terminal.TerminalNotifications;
+import com.termux.app.terminal.TerminalResizeWindow;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 
 @Keep
@@ -99,6 +100,8 @@ class TerminalFeaturesPreferencesDataStore extends TermuxPropertiesDataStore {
         } else if (TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS.equals(key)
             || TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES.equals(key)) {
             TerminalClipboard.onPreferenceChanged(mContext);
+        } else if (TermuxPropertyConstants.KEY_TERMINAL_RESIZE_WINDOW.equals(key)) {
+            TerminalResizeWindow.onPreferenceChanged(mContext);
         }
     }
 

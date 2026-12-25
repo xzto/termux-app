@@ -563,9 +563,8 @@ static void clear_transient_state(GhosttyVt *vt) {
     vt->progress_percent = -1;
     vt->progress_valid = false;
     vt->render_held = false;
-    vt->resize_request_valid = false;
-    vt->resize_rows = 0;
-    vt->resize_columns = 0;
+    // An applied resize already changed the grid; keep the pending request so
+    // the host still syncs its PTY/transport after RIS or explicit reset.
 }
 
 static void reset_callback(GhosttyTerminal terminal, void *userdata) {
@@ -637,12 +636,36 @@ static bool color_scheme_callback(GhosttyTerminal terminal, void *userdata,
 
 static void resize_window_callback(GhosttyTerminal terminal, void *userdata,
                                    const GhosttyTerminalResizeWindow *request) {
-    (void)terminal;
     GhosttyVt *vt = userdata;
-    if (!vt->resize_window_enabled || !request ||
+    if (!vt->resize_window_enabled || !request || vt->resize_window_applying ||
         request->tag != GHOSTTY_TERMINAL_RESIZE_WINDOW_GRID) return;
-    vt->resize_rows = request->value.grid.rows;
-    vt->resize_columns = request->value.grid.columns;
+    int cols = request->value.grid.columns;
+    int rows = request->value.grid.rows;
+    if (cols == 0) cols = vt->size.columns;
+    if (rows == 0) rows = vt->size.rows;
+    if (cols < 1) cols = 1;
+    else if (cols > 512) cols = 512;
+    if (rows < 1) rows = 1;
+    else if (rows > 512) rows = 512;
+    // ghostty_terminal_resize writes through the stream handler, which can
+    // callback again or emit reports; guard recursion before mutating size.
+    GhosttySizeReportSize previous = vt->size;
+    vt->size = (GhosttySizeReportSize){ .columns = cols, .rows = rows,
+                                        .cell_width = previous.cell_width,
+                                        .cell_height = previous.cell_height };
+    vt->resize_window_applying = true;
+    GhosttyResult result;
+    if (previous.cell_width > 0 && previous.cell_height > 0)
+        result = ghostty_terminal_resize(terminal, cols, rows, previous.cell_width, previous.cell_height);
+    else
+        result = GHOSTTY_INVALID_VALUE;
+    vt->resize_window_applying = false;
+    if (result != GHOSTTY_SUCCESS) {
+        vt->size = previous;
+        return;
+    }
+    vt->resize_rows = (uint16_t)rows;
+    vt->resize_columns = (uint16_t)cols;
     vt->resize_request_valid = true;
 }
 

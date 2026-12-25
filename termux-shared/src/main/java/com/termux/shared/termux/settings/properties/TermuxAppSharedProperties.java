@@ -51,6 +51,10 @@ public class TermuxAppSharedProperties extends TermuxSharedProperties {
         return getBooleanProperty(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES);
     }
 
+    public boolean isTerminalResizeWindowEnabled() {
+        return getBooleanProperty(TermuxPropertyConstants.KEY_TERMINAL_RESIZE_WINDOW);
+    }
+
     private boolean getBooleanProperty(String key) {
         Object value = getInternalPropertyValue(key, true);
         return value instanceof Boolean && (Boolean) value;

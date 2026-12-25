@@ -3438,37 +3438,46 @@ static void test_resize_request_and_2048(void) {
     assert(vt_take_resize_request(vt, &rows, &columns));
     assert(rows == 20 && columns == 80);
     assert(!vt_take_resize_request(vt, &rows, &columns));
+    assert(vt_get_state(vt, &state) && state.columns == 80 && state.rows == 20);
 
     feed(vt, "\033[8;30;100t\033[8;;120t");
     assert(vt_take_resize_request(vt, &rows, &columns));
-    assert(rows == 0 && columns == 120);
+    assert(rows == 30 && columns == 120);
     feed(vt, "\033[8;0;0t");
     assert(vt_take_resize_request(vt, &rows, &columns));
-    assert(rows == 0 && columns == 0);
+    assert(rows == 30 && columns == 120);
     feed(vt, "\033[?40h\033[?3h");
     assert(vt_take_resize_request(vt, &rows, &columns));
-    assert(rows == 0 && columns == 132);
-    assert(vt_get_state(vt, &state) && state.columns == 10 && state.rows == 4);
+    assert(rows == 30 && columns == 132);
+    assert(vt_get_state(vt, &state) && state.columns == 132 && state.rows == 30);
 
     feed(vt, "\033[8;21;81t");
     assert(vt_set_resize_window_enabled(vt, false));
     assert(!vt_take_resize_request(vt, &rows, &columns));
     feed(vt, "\033[8;22;82t");
     assert(!vt_take_resize_request(vt, &rows, &columns));
+    assert(vt_get_state(vt, &state) && state.columns == 81 && state.rows == 21);
     assert(vt_set_resize_window_enabled(vt, true));
 
     feed(vt, "\033[8;23;83t");
     feed(vt, "\033c");
-    assert(!vt_take_resize_request(vt, &rows, &columns));
+    // RIS resets 132-column mode to 80; pending host sync matches the actual grid.
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 23 && columns == 80);
+    assert(vt_get_state(vt, &state) && state.columns == 80 && state.rows == 23);
     feed(vt, "\033[8;24;84t");
     assert(vt_take_resize_request(vt, &rows, &columns));
     assert(rows == 24 && columns == 84);
     feed(vt, "\033[8;25;85t");
     assert(vt_reset(vt));
-    assert(!vt_take_resize_request(vt, &rows, &columns));
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 25 && columns == 85);
+    assert(vt_get_state(vt, &state) && state.columns == 85 && state.rows == 25);
     feed(vt, "\033[8;26;86t");
     assert(vt_take_resize_request(vt, &rows, &columns));
     assert(rows == 26 && columns == 86);
+    assert(vt_get_state(vt, &state) && state.columns == 86 && state.rows == 26);
+    assert(vt_resize_pixels(vt, 10, 4, 9, 18));
 
     bool on = true;
     assert(vt_mode(vt, VT_MODE_IN_BAND_SIZE_REPORTS, &on) && !on);
@@ -3513,6 +3522,71 @@ static void test_resize_request_and_2048(void) {
     vt_destroy(vt);
 }
 
+static void test_resize_request_same_write_layout(void) {
+    GhosttyVt *vt = vt_create_pixels(5, 3, 9, 18);
+    assert(vt);
+    // Disabled requests leave the grid and trailing output unchanged.
+    feed(vt, "\033[8;4;40t\033[4;40HX");
+    VtState state;
+    assert(vt_get_state(vt, &state) && state.columns == 5 && state.rows == 3);
+
+    assert(vt_set_resize_window_enabled(vt, true));
+    feed(vt, "\033[8;4;40t\033[4;40HX");
+    assert(vt_get_state(vt, &state) && state.columns == 40 && state.rows == 4);
+    size_t count;
+    int32_t *frame = snapshot(vt, &count);
+    const int32_t x[] = {'X'};
+    text(frame, count, 39, 3, x, 1);
+    free(frame);
+
+    // Oversized axes clamp before the trailing cursor position is processed.
+    feed(vt, "\033[8;0;999t\033[4;512HZ");
+    assert(vt_get_state(vt, &state) && state.columns == 512 && state.rows == 4);
+    frame = snapshot(vt, &count);
+    const int32_t z[] = {'Z'};
+    text(frame, count, 511, 3, z, 1);
+    free(frame);
+
+    // DECCOLM's 132-column request lays out the rest of the same write at 132.
+    feed(vt, "\033[?40h\033[?3h\033[1;132HX");
+    assert(vt_get_state(vt, &state) && state.columns == 132 && state.rows == 4 &&
+           state.cursor_col == 131 && state.cursor_row == 0);
+    frame = snapshot(vt, &count);
+    text(frame, count, 131, 0, x, 1);
+    free(frame);
+    int32_t rows = 0, columns = 0;
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 4 && columns == 132);
+
+    feed(vt, "\033[8;0;0t");
+    assert(vt_get_state(vt, &state) && state.columns == 132 && state.rows == 4);
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 4 && columns == 132);
+    vt_destroy(vt);
+}
+
+static void test_resize_request_ris_same_write(void) {
+    GhosttyVt *vt = vt_create_pixels(5, 3, 9, 18);
+    assert(vt);
+    assert(vt_set_resize_window_enabled(vt, true));
+
+    // In-stream RIS keeps the already-applied grid and its pending host sync.
+    feed(vt, "\033[8;6;44t\033c");
+    VtState state;
+    assert(vt_get_state(vt, &state) && state.columns == 44 && state.rows == 6);
+    int32_t rows = 0, columns = 0;
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 6 && columns == 44);
+
+    // DECCOLM followed by RIS in the same write resets to 80 columns; the
+    // pending host sync still matches the resulting grid.
+    feed(vt, "\033[?40h\033[?3h\033c");
+    assert(vt_get_state(vt, &state) && state.columns == 80 && state.rows == 6);
+    assert(vt_take_resize_request(vt, &rows, &columns));
+    assert(rows == 6 && columns == 80);
+    vt_destroy(vt);
+}
+
 int main(void) {
     test_viewport_state_modes_and_events();
     test_scrollback_and_viewport_scroll();
@@ -3552,6 +3626,8 @@ int main(void) {
     test_focus_and_color_scheme();
     test_mouse_encoding();
     test_resize_request_and_2048();
+    test_resize_request_same_write_layout();
+    test_resize_request_ris_same_write();
     test_kitty_direct_and_fetch();
     test_kitty_storage_formats_and_caps();
     test_kitty_png_header_validation();

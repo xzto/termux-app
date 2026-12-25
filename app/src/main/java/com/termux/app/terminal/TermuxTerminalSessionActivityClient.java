@@ -91,6 +91,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (mActivity.getTermuxService() != null) {
             mActivity.getTermuxService().refreshTerminalNotificationPolicy();
             mActivity.getTermuxService().refreshTerminalClipboardPolicy();
+            mActivity.getTermuxService().refreshTerminalResizeWindowPolicy();
             mActivity.getTermuxService().refreshTerminalColorScheme();
             setCurrentSession(getCurrentStoredSessionOrLast());
             termuxSessionListNotifyUpdated();

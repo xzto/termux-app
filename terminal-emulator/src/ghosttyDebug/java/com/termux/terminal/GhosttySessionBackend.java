@@ -285,6 +285,16 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         return vt.encodeFocus(gained);
     }
 
+    @Override public synchronized void setResizeWindowEnabled(boolean enabled) {
+        if (completed || closed) return;
+        vt.setResizeWindowEnabled(enabled);
+    }
+
+    @Override public synchronized int[] takeResizeRequest() {
+        if (completed || closed) return null;
+        return vt.takeResizeRequest();
+    }
+
     @Override public String getTitle() { return title; }
     @Override public TerminalProgress getProgress() { return progress; }
     @Override public boolean isRenderHeld() { return renderHeld && !completed && !closed; }

@@ -23,6 +23,7 @@ import com.termux.R;
 import com.termux.app.event.SystemEventReceiver;
 import com.termux.app.terminal.TerminalClipboard;
 import com.termux.app.terminal.TerminalNotifications;
+import com.termux.app.terminal.TerminalResizeWindow;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.TermuxTerminalSessionServiceClient;
 import com.termux.shared.termux.plugins.TermuxPluginUtils;
@@ -288,6 +289,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             if (!processResult) {
                 termuxSessions.get(i).getTerminalSession().clearProgress();
                 termuxSessions.get(i).getTerminalSession().cancelPendingClipboardRequests();
+                termuxSessions.get(i).getTerminalSession().clearPendingResizeRequests();
                 mShellManager.mTermuxSessions.remove(termuxSessions.get(i));
             }
         }
@@ -651,6 +653,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         mShellManager.mTermuxSessions.add(newTermuxSession);
         applyTerminalNotificationPolicy(newTermuxSession.getTerminalSession());
         applyTerminalClipboardPolicy(newTermuxSession.getTerminalSession());
+        applyTerminalResizeWindowPolicy(newTermuxSession.getTerminalSession());
         applyTerminalColorScheme(newTermuxSession.getTerminalSession());
 
         // Remove the execution command from the pending plugin execution commands list since it has
@@ -696,6 +699,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         TerminalNotifications.clear(this, sessionToRemove);
         sessionToRemove.clearProgress();
         sessionToRemove.cancelPendingClipboardRequests();
+        sessionToRemove.clearPendingResizeRequests();
         if (mShellManager.mTermuxSessions.remove(termuxSession)) {
             if (mTermuxTerminalSessionActivityClient != null)
                 mTermuxTerminalSessionActivityClient.termuxSessionListNotifyUpdated();
@@ -720,6 +724,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             TerminalNotifications.clear(this, termuxSession.getTerminalSession());
             termuxSession.getTerminalSession().clearProgress();
             termuxSession.getTerminalSession().cancelPendingClipboardRequests();
+            termuxSession.getTerminalSession().clearPendingResizeRequests();
             mShellManager.mTermuxSessions.remove(termuxSession);
 
             // Notify {@link TermuxSessionsListViewController} that sessions list has been updated if
@@ -837,6 +842,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             mShellManager.mTermuxSessions.get(i).getTerminalSession().updateTerminalSessionClient(mTermuxTerminalSessionActivityClient);
         refreshTerminalNotificationPolicy();
         refreshTerminalClipboardPolicy();
+        refreshTerminalResizeWindowPolicy();
         refreshTerminalColorScheme();
     }
 
@@ -850,6 +856,12 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     public synchronized void refreshTerminalClipboardPolicy() {
         for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
             applyTerminalClipboardPolicy(mShellManager.mTermuxSessions.get(i).getTerminalSession());
+    }
+
+    /** Apply the current opt-in CSI 8 t resize-window setting to every live session. */
+    public synchronized void refreshTerminalResizeWindowPolicy() {
+        for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
+            applyTerminalResizeWindowPolicy(mShellManager.mTermuxSessions.get(i).getTerminalSession());
     }
 
     /** Push the current app dark/light scheme and Termux palette to every live session. */
@@ -874,6 +886,11 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     private void applyTerminalClipboardPolicy(TerminalSession session) {
         if (session == null) return;
         TerminalClipboard.applyPolicy(this, session);
+    }
+
+    private void applyTerminalResizeWindowPolicy(TerminalSession session) {
+        if (session == null) return;
+        TerminalResizeWindow.applyPolicy(this, session);
     }
 
     /** This should be called when {@link TermuxActivity} has been destroyed and in {@link #onUnbind(Intent)}

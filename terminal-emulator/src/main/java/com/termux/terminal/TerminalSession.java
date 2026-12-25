@@ -40,6 +40,8 @@ public final class TerminalSession extends TerminalOutput {
     private static final int NATIVE_FEED_CHUNK = 4096;
     static final int OUTBOUND_STAGE_LIMIT = 64 * 1024;
     private static final int OUTBOUND_SCRATCH_LIMIT = 4096;
+    /** Matches the 1..512 per-axis grid limit enforced by GhosttyVt and SessionFrame. */
+    private static final int MAX_RESIZE_DIMENSION = 512;
 
     /** Outbound slice sink; package-private so JVM tests can capture writes without a PTY. */
     interface OutboundSink {
@@ -55,7 +57,7 @@ public final class TerminalSession extends TerminalOutput {
     private final boolean mLegacyJava;
     private SessionBackend mBackend;
     /** Only created for injected factories; the default Java path never loads the experimental transport. */
-    private PtyTransport mTransport;
+    private SessionTransport mTransport;
     OutboundSink mOutboundSink;
     boolean mBackendClosed;
     private boolean mProcessExitHandled;
@@ -71,6 +73,12 @@ public final class TerminalSession extends TerminalOutput {
     private boolean mDarkColorScheme;
     private boolean mTerminalColorsKnown;
     private final int[] mTerminalColors = new int[TextStyle.NUM_INDEXED_COLORS];
+    private boolean mResizeWindowEnabled;
+    private boolean mApplyingResizeRequest;
+    private int mColumns;
+    private int mRows;
+    private int mCellWidthPixels;
+    private int mCellHeightPixels;
 
     /**
      * A queue written to from a separate thread when the process outputs, and read by main thread to process by
@@ -165,15 +173,76 @@ public final class TerminalSession extends TerminalOutput {
 
     /** Inform the attached pty of the new size and reflow or initialize the emulator. */
     public void updateSize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
+        if (!mLegacyJava) validateSize(columns, rows, cellWidthPixels, cellHeightPixels);
         if (mBackend == null) {
             initializeEmulator(columns, rows, cellWidthPixels, cellHeightPixels);
         } else if (mLegacyJava) {
             resizeLegacyPty(rows, columns, cellWidthPixels, cellHeightPixels);
             mBackend.resize(columns, rows, cellWidthPixels, cellHeightPixels);
+            recordSize(columns, rows, cellWidthPixels, cellHeightPixels);
         } else {
+            int oldColumns = mColumns;
+            int oldRows = mRows;
+            int oldCellWidth = mCellWidthPixels;
+            int oldCellHeight = mCellHeightPixels;
+            recordSize(columns, rows, cellWidthPixels, cellHeightPixels);
+            try {
+                // Backend first: transport is only moved after the backend accepts the size.
+                mutateBackend(() -> mBackend.resize(columns, rows, cellWidthPixels, cellHeightPixels));
+            } catch (RuntimeException | Error failure) {
+                resyncSizeAfterFailure(oldColumns, oldRows, oldCellWidth, oldCellHeight,
+                    columns, rows, cellWidthPixels, cellHeightPixels);
+                throw failure;
+            }
             if (mTransport != null) mTransport.resize(rows, columns, cellWidthPixels, cellHeightPixels);
-            mutateBackend(() -> mBackend.resize(columns, rows, cellWidthPixels, cellHeightPixels));
         }
+    }
+
+    private static void validateSize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
+        if (columns < 1 || columns > MAX_RESIZE_DIMENSION || rows < 1 || rows > MAX_RESIZE_DIMENSION)
+            throw new IllegalArgumentException("Grid dimensions must be 1.." + MAX_RESIZE_DIMENSION);
+        if (cellWidthPixels < 1 || cellHeightPixels < 1 ||
+            cellWidthPixels > Integer.MAX_VALUE / columns || cellHeightPixels > Integer.MAX_VALUE / rows)
+            throw new IllegalArgumentException("Invalid cell pixel dimensions");
+    }
+
+    private void resyncSizeAfterFailure(int oldColumns, int oldRows, int oldCellWidth, int oldCellHeight,
+                                        int requestedColumns, int requestedRows,
+                                        int requestedCellWidth, int requestedCellHeight) {
+        int columns = oldColumns;
+        int rows = oldRows;
+        int cellWidth = oldCellWidth;
+        int cellHeight = oldCellHeight;
+        if (mBackend != null && !mBackendClosed) {
+            try {
+                TerminalViewport viewport = mBackend.getViewport();
+                if (viewport != null) {
+                    int actualColumns = viewport.getColumns();
+                    int actualRows = viewport.getRows();
+                    if (actualColumns > 0 && actualRows > 0) {
+                        columns = actualColumns;
+                        rows = actualRows;
+                        // Viewport has no cell-pixel query; only adopt requested cell
+                        // dimensions when its grid proves the resize was applied.
+                        if (actualColumns == requestedColumns && actualRows == requestedRows) {
+                            cellWidth = requestedCellWidth;
+                            cellHeight = requestedCellHeight;
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // Keep the last known size when the backend cannot report its grid.
+            }
+        }
+        recordSize(columns, rows, cellWidth, cellHeight);
+        if (mTransport != null) mTransport.resize(rows, columns, cellWidth, cellHeight);
+    }
+
+    private void recordSize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
+        mColumns = columns;
+        mRows = rows;
+        mCellWidthPixels = cellWidthPixels;
+        mCellHeightPixels = cellHeightPixels;
     }
 
     /** The terminal title as set through escape sequences or null if none set. */
@@ -191,6 +260,7 @@ public final class TerminalSession extends TerminalOutput {
         SessionBackend backend = mBackendFactory.create(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
         mBackend = backend;
         mBackendClosed = false;
+        recordSize(columns, rows, cellWidthPixels, cellHeightPixels);
         mTransport = null;
         mOutboundSink = null;
         mInboundOffset = 0;
@@ -209,6 +279,7 @@ public final class TerminalSession extends TerminalOutput {
             clearFocusState();
             try {
                 applyInitialColorConfig(backend);
+                applyResizeWindowPolicy(backend);
             } catch (RuntimeException | Error failure) {
                 closeBackendOnStartupFailure(failure);
                 throw failure;
@@ -430,6 +501,37 @@ public final class TerminalSession extends TerminalOutput {
         if (mClient != null) mClient.onNotificationsCleared(this);
     }
 
+    private boolean onMainThread(String action) {
+        if (Thread.currentThread() == mMainThread) return true;
+        Logger.logWarn(mClient, LOG_TAG, "Ignored " + action + " off the main thread");
+        return false;
+    }
+
+    /** Opt in this session to CSI 8 t resize-window requests; off by default. */
+    public void setResizeWindowEnabled(boolean enabled) {
+        if (!onMainThread("resize-window policy update")) return;
+        mResizeWindowEnabled = enabled;
+        if (mBackend == null || mBackendClosed) return;
+        if (!enabled) clearPendingResizeRequests();
+        if (mLegacyJava) return;
+        try {
+            mutateBackend(() -> mBackend.setResizeWindowEnabled(enabled));
+        } catch (RuntimeException failure) {
+            Logger.logWarn(mClient, LOG_TAG, "Failed to update resize-window policy: " + failure.getMessage());
+        }
+    }
+
+    /** Discard any pending resize-window request without resizing the session. */
+    public void clearPendingResizeRequests() {
+        if (!onMainThread("resize-window request clear")) return;
+        if (mBackend == null || mBackendClosed) return;
+        try {
+            mBackend.takeResizeRequest();
+        } catch (RuntimeException failure) {
+            Logger.logWarn(mClient, LOG_TAG, "Failed to clear resize-window request: " + failure.getMessage());
+        }
+    }
+
     /** Opt in this session to OSC 52 clipboard reads; off by default. */
     public void setClipboardReadsEnabled(boolean enabled) {
         mProtocolPolicy.setClipboardReadsEnabled(enabled);
@@ -580,6 +682,7 @@ public final class TerminalSession extends TerminalOutput {
                 mBackend.reset();
             } else {
                 // Host focus state survives a terminal reset so a later focus loss still reports.
+                // mutateBackend drains pending applied resize requests so the host stays in sync.
                 mutateBackend(() -> mBackend.reset());
                 reapplyColorConfig();
             }
@@ -643,6 +746,14 @@ public final class TerminalSession extends TerminalOutput {
         if (mColorSchemeKnown) backend.setColorScheme(mDarkColorScheme);
     }
 
+    private void applyResizeWindowPolicy(SessionBackend backend) {
+        try {
+            backend.setResizeWindowEnabled(mResizeWindowEnabled);
+        } catch (RuntimeException failure) {
+            Logger.logWarn(mClient, LOG_TAG, "Failed to apply resize-window policy: " + failure.getMessage());
+        }
+    }
+
     private void reapplyColorConfig() {
         if (mLegacyJava || mBackend == null || mBackendClosed || mProcessExitHandled) return;
         if (mTerminalColorsKnown) {
@@ -661,6 +772,7 @@ public final class TerminalSession extends TerminalOutput {
 
     /** Finish this terminal session by sending SIGKILL to the shell. */
     public void finishIfRunning() {
+        clearPendingResizeRequests();
         synchronized (this) {
             if (!isRunning() || mReaped || mShellPid <= 0) return;
             try {
@@ -749,7 +861,11 @@ public final class TerminalSession extends TerminalOutput {
                         try {
                             syncClipboard();
                         } finally {
-                            syncRenderHeld();
+                            try {
+                                syncResizeRequest();
+                            } finally {
+                                syncRenderHeld();
+                            }
                         }
                     }
                 }
@@ -784,6 +900,44 @@ public final class TerminalSession extends TerminalOutput {
         List<TerminalNotification> notifications = mBackend.takeNotifications();
         if (notifications == null) return;
         for (int i = 0; i < notifications.size(); i++) deliverNotification(notifications.get(i));
+    }
+
+    private void syncResizeRequest() {
+        if (mLegacyJava || mBackend == null || mBackendClosed) return;
+        // Leave the pending request for the session main thread instead of consuming it here.
+        if (Thread.currentThread() != mMainThread) return;
+        int[] request;
+        try {
+            request = mBackend.takeResizeRequest();
+        } catch (RuntimeException failure) {
+            Logger.logWarn(mClient, LOG_TAG, "Ignored unreadable resize-window request: " + failure.getMessage());
+            return;
+        }
+        if (request == null) return;
+        if (mApplyingResizeRequest || !mResizeWindowEnabled || mProcessExitHandled
+                || mShellPid <= 0) return;
+        if (request.length != 2) return;
+        int rows = request[0];
+        int columns = request[1];
+        if (rows < 0 || columns < 0) return;
+        if (rows == 0) rows = mRows;
+        if (columns == 0) columns = mColumns;
+        if (rows < 1 || columns < 1) return;
+        rows = Math.min(rows, MAX_RESIZE_DIMENSION);
+        columns = Math.min(columns, MAX_RESIZE_DIMENSION);
+        if (rows == mRows && columns == mColumns) return;
+        if (mCellWidthPixels <= 0 || mCellHeightPixels <= 0) return;
+        boolean resized = false;
+        mApplyingResizeRequest = true;
+        try {
+            updateSize(columns, rows, mCellWidthPixels, mCellHeightPixels);
+            resized = true;
+        } catch (RuntimeException failure) {
+            Logger.logWarn(mClient, LOG_TAG, "Ignored resize-window request: " + failure.getMessage());
+        } finally {
+            mApplyingResizeRequest = false;
+        }
+        if (resized && mClient != null) notifyScreenUpdate();
     }
 
     private void syncClipboard() {
@@ -960,7 +1114,7 @@ public final class TerminalSession extends TerminalOutput {
 
     /** Moves pending replies toward the PTY; returns how many bytes left the backend. */
     private int drainReplies() {
-        PtyTransport transport = mTransport;
+        SessionTransport transport = mTransport;
         OutboundSink sink = null;
         if (transport != null) sink = transport::offer;
         else if (!mLegacyJava) sink = mOutboundSink;
@@ -1002,6 +1156,7 @@ public final class TerminalSession extends TerminalOutput {
 
     private void closeBackendOnce() {
         if (mBackend != null && !mBackendClosed) {
+            clearPendingResizeRequests();
             mBackendClosed = true;
             try {
                 mBackend.close();
@@ -1017,6 +1172,7 @@ public final class TerminalSession extends TerminalOutput {
 
     private void closeBackendOnStartupFailure(Throwable failure) {
         if (mBackend == null || mBackendClosed) return;
+        clearPendingResizeRequests();
         mBackendClosed = true;
         try {
             mBackend.close();
@@ -1122,7 +1278,7 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     private void drainNativeInbound() {
-        PtyTransport transport = mTransport;
+        SessionTransport transport = mTransport;
         if (transport == null) return;
         boolean fedAny = false;
         boolean refilled = false;

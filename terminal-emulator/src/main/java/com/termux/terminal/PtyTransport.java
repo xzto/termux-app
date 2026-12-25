@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
  * master/wake descriptor closure; main and waiter threads only signal the wake pipe.
  */
 @SuppressLint("NewApi") // Experimental path only; constructor rejects API < 23.
-final class PtyTransport implements OutboundBuffer.Target {
+final class PtyTransport implements SessionTransport {
 
     interface Listener {
         void onInputAvailable();
@@ -100,7 +100,7 @@ final class PtyTransport implements OutboundBuffer.Target {
         }
     }
 
-    void start() {
+    @Override public void start() {
         Thread ioThread;
         Thread waiterThread;
         synchronized (mLock) {
@@ -139,7 +139,7 @@ final class PtyTransport implements OutboundBuffer.Target {
         }
     }
 
-    boolean resize(int rows, int cols, int cellWidth, int cellHeight) {
+    @Override public boolean resize(int rows, int cols, int cellWidth, int cellHeight) {
         synchronized (mLock) {
             if (mClosed || mMasterInt < 0) return false;
             JNI.setPtyWindowSize(mMasterInt, rows, cols, cellWidth, cellHeight);
@@ -147,14 +147,14 @@ final class PtyTransport implements OutboundBuffer.Target {
         }
     }
 
-    void onInboundConsumed() {
+    @Override public void onInboundConsumed() {
         synchronized (mLock) {
             if (!mClosed && !mCloseRequested) signalWakeLocked();
         }
     }
 
     /** Requests closure; a started IO worker performs the actual close without waiting. */
-    void close() {
+    @Override public void close() {
         synchronized (mLock) {
             if (mClosed) return;
             if (!mStarted) {

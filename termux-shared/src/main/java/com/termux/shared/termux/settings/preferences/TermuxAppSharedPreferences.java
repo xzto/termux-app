@@ -275,4 +275,5 @@ public class TermuxAppSharedPreferences extends AppSharedPreferences {
     public void setTerminalClipboardWritesAlwaysAllowed(boolean value) {
         SharedPreferenceUtils.setBoolean(mSharedPreferences, TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, value, false);
     }
+
 }

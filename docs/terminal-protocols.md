@@ -22,7 +22,8 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 | Focus reporting (1004) | Supported | CSI I/O emitted only for the active/current running session while mode 1004 is enabled; window focus loss/background clears state, and Java/default sessions no-op. |
 | Synchronized output (2026) | Supported | `CSI ? 2026 h/l` coalesces redraws; 500 ms max hold; reset, RIS, exit and background wake. Java/default sessions ignore it. |
 | Color scheme (2031 / CSI ? 996) | Supported | App dark/light scheme and Termux palette/fg/bg/cursor pushed to Ghostty; CSI ? 996 queries and unsolicited mode 2031 reports use bounded FIFO replies, and OSC 4/10/11/12 queries match the Termux theme. |
-| Resize window (2048) | Planned (opt-in) | Requires opt-in. |
+| In-band size reports (2048) | Supported | Mode 2048 size reports use the current grid and cell geometry; not gated by the resize-request preference. |
+| Resize window requests (CSI 8 t / DECCOLM) | Supported (opt-in) | Disabled by default; enable with `terminal-resize-window=true` or under Terminal Features. The native callback clamps to 1–512 and resizes the grid synchronously so trailing output in the same write uses the new width, then records the effective grid for the session main thread to update the PTY/transport; RIS and explicit reset keep the applied grid pending for host sync, while exit, close and removal discard pending requests, and Java/default sessions ignore them. |
 | OSC 133 semantic prompt marks | Planned | Prompt boundary integration. |
 | OSC 7501 program status | Planned | Program status reporting. |
 | `XTGETTCAP TN` | Planned | Termcap name query. |

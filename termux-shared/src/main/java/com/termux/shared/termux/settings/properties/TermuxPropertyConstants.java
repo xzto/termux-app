@@ -157,6 +157,11 @@ public final class TermuxPropertyConstants {
 
 
 
+    /** Defines the key for whether terminal CSI 8 t / DECCOLM resize-window requests are enabled */
+    public static final String KEY_TERMINAL_RESIZE_WINDOW =  "terminal-resize-window"; // Default: "terminal-resize-window"
+
+
+
     /** Defines the key for whether to use black UI */
     @Deprecated
     public static final String KEY_USE_BLACK_UI =  "use-black-ui"; // Default: "use-black-ui"
@@ -467,6 +472,7 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_NOTIFICATIONS,
         KEY_TERMINAL_CLIPBOARD_READS,
         KEY_TERMINAL_CLIPBOARD_WRITES,
+        KEY_TERMINAL_RESIZE_WINDOW,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
         KEY_USE_CTRL_SPACE_WORKAROUND,
         KEY_USE_FULLSCREEN,
@@ -528,6 +534,7 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_NOTIFICATIONS,
         KEY_TERMINAL_CLIPBOARD_READS,
         KEY_TERMINAL_CLIPBOARD_WRITES,
+        KEY_TERMINAL_RESIZE_WINDOW,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
         KEY_USE_CTRL_SPACE_WORKAROUND,
         KEY_USE_FULLSCREEN,

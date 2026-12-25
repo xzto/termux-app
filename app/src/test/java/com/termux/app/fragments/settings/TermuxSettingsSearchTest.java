@@ -104,7 +104,16 @@ public class TermuxSettingsSearchTest {
         setQuery("clipboard");
         Assert.assertTrue(hasResultContaining("Allow clipboard writes"));
         Assert.assertTrue(hasResultContaining("Allow clipboard reads"));
-        Assert.assertTrue(resultTitles().contains("Terminal Features: Notifications & Clipboard"));
+        Assert.assertTrue(resultTitles().contains("Terminal Features"));
+
+        setQuery("resize window");
+        Assert.assertTrue(hasResultContaining("Allow terminal resize requests"));
+
+        setQuery("DECCOLM");
+        Assert.assertTrue(hasResultContaining("Allow terminal resize requests"));
+
+        setQuery("2048");
+        Assert.assertTrue(hasResultContaining("Allow terminal resize requests"));
     }
 
     @Test
@@ -132,6 +141,8 @@ public class TermuxSettingsSearchTest {
         Assert.assertTrue(hasResultContaining("Allow clipboard writes"));
         setQuery("terminal-clipboard-reads");
         Assert.assertTrue(hasResultContaining("Allow clipboard reads"));
+        setQuery("terminal-resize-window");
+        Assert.assertTrue(hasResultContaining("Allow terminal resize requests"));
     }
 
     @Test

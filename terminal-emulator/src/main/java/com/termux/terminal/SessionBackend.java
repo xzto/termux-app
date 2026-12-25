@@ -106,6 +106,12 @@ interface SessionBackend extends AutoCloseable {
     /** Paste user clipboard text through the backend; false when unsupported. */
     default boolean pasteText(String text) { return false; }
 
+    /** Enables CSI 8 t resize-window requests; the default Java backend ignores them. */
+    default void setResizeWindowEnabled(boolean enabled) { }
+
+    /** Latest pending resize request as effective {rows, columns}, or null. */
+    default int[] takeResizeRequest() { return null; }
+
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 

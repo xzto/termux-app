@@ -190,8 +190,8 @@
 
 
         <!-- Terminal Features Preferences -->
-        <string name="termux_terminal_features_preferences_title">Terminal Features: Notifications &amp; Clipboard</string>
-        <string name="termux_terminal_features_preferences_summary">OSC 9/777/99 notifications and OSC 52/5522 clipboard access</string>
+        <string name="termux_terminal_features_preferences_title">Terminal Features</string>
+        <string name="termux_terminal_features_preferences_summary">Notifications, clipboard and terminal resize requests</string>
 
         <!-- Terminal IO Preferences -->
         <string name="termux_terminal_io_preferences_title">Terminal I/O</string>
@@ -221,6 +221,12 @@
             <string name="termux_terminal_clipboard_prompt_truncated">[truncated: showing first %1$d of %2$d characters]</string>
             <string name="action_clipboard_allow">Allow once</string>
             <string name="action_clipboard_always_allow">Always allow</string>
+
+            <!-- Terminal Resize Window Requests (CSI 8 t / DECCOLM) -->
+            <string name="termux_terminal_resize_window_title">Terminal resize requests (CSI 8 t / DECCOLM)</string>
+            <string name="termux_terminal_resize_window_enabled_title">Allow terminal resize requests (CSI 8 t / DECCOLM)</string>
+            <string name="termux_terminal_resize_window_enabled_off">Ignore terminal CSI 8 t / DECCOLM resize requests. Off by default; Java sessions ignore them. Mode 2048 in-band size reports are separate and not gated by this setting.</string>
+            <string name="termux_terminal_resize_window_enabled_on">Allow terminal programs in Ghostty sessions to request rows and columns via CSI 8 t or DECCOLM. Requests are clamped to safe bounds. Mode 2048 in-band size reports are separate and not gated by this setting.</string>
 
             <!-- Keyboard Category -->
             <string name="termux_keyboard_header">Keyboard</string>

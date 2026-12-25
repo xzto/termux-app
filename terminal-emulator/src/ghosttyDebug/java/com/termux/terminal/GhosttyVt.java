@@ -384,7 +384,7 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
             throw new IllegalStateException("VT resize window state update failed");
     }
 
-    /** Latest pending resize request as {rows, columns}, or null; zero keeps current. */
+    /** Latest pending resize request as effective {rows, columns}, or null. */
     synchronized int[] takeResizeRequest() {
         int[] request = nativeTakeResizeRequest(requireOpen());
         if (request != null && request.length != RESIZE_REQUEST_WORD_COUNT)

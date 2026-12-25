@@ -230,7 +230,8 @@ bool vt_encode_color_scheme(const GhosttyVt *vt,
 
 // Window resize requests are ignored until explicitly enabled.
 bool vt_set_resize_window_enabled(GhosttyVt *vt, bool enabled);
-// Takes the latest pending request; zeros mean keep the current dimension.
+// Takes the latest effective grid {rows, columns} applied by the native
+// callback for the host PTY/transport resize, or false when none is pending.
 bool vt_take_resize_request(GhosttyVt *vt, int32_t *rows, int32_t *columns);
 
 // Caller frees the copied URI (including empty). Coordinates are in the

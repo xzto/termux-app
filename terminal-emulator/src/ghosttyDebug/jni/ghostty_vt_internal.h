@@ -91,6 +91,7 @@ struct GhosttyVt {
     bool color_scheme_valid;
     bool color_scheme_dark;
     bool resize_window_enabled;
+    bool resize_window_applying;
     bool resize_request_valid;
     uint16_t resize_rows;
     uint16_t resize_columns;
