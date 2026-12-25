@@ -60,6 +60,7 @@ Device-verified on the lab: **Settings** Terminal Features page (reflecting `ter
 - **OSC 3008 hierarchical context**: not supported, excluded.
 - **OSC 72 drag-and-drop**: not supported, excluded.
 - **Other OSC 1337 commands**: not supported; `File`, `MultipartFile`, `SetMark`, `SetColors`, `SetProfile` ignored by the pinned libghostty.
+- **Image clipboard / screenshot paste**: not supported yet. Clipboard handling is text-only (OSC 52/5522 return `ENOSYS` for non-text MIME). Desired behavior: taking a screenshot and pasting it into the terminal should deliver image data (e.g. `image/png`) to terminal programs such as pi, matching Kitty desktop; needs Android image-clipboard integration and a terminal image-paste path.
 - **Win32 input mode (9001)**: not applicable on Android.
 - **Title report (`CSI 21 t`), XT checksum, glyph protocol**: disabled; kept disabled by default for security.
 
