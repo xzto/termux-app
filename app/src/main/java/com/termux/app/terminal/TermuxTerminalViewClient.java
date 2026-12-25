@@ -1302,13 +1302,16 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         doPaste(mActivity.getCurrentSession());
     }
 
+    @Override
+    public void onPasteFromClipboard(TerminalSession session) {
+        doPaste(session);
+    }
+
     private void doPaste(TerminalSession session) {
         if (session == null) return;
         if (!session.isRunning()) return;
 
-        String text = ShareUtils.getTextStringFromClipboardIfSet(mActivity, true);
-        if (text != null)
-            TermuxTerminalSessionActivityClient.pasteText(session, text);
+        TerminalClipboard.pasteFromClipboard(mActivity, session);
     }
 
 }

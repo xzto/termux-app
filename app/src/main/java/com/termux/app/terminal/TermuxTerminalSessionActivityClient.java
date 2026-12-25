@@ -242,16 +242,14 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     public void onPasteTextFromClipboard(@Nullable TerminalSession session) {
         if (!mActivity.isVisible()) return;
 
-        String text = ShareUtils.getTextStringFromClipboardIfSet(mActivity, true);
-        if (text == null) return;
         TerminalSession targetSession = session != null ? session : mActivity.getCurrentSession();
         if (targetSession != null)
-            pasteText(targetSession, text);
+            TerminalClipboard.pasteFromClipboard(mActivity, targetSession);
     }
 
     /** Paste through the session so native backends can emit Kitty mode 5522 events. */
-    static void pasteText(@NonNull TerminalSession session, @NonNull String text) {
-        session.pasteText(text);
+    static boolean pasteText(@NonNull TerminalSession session, @NonNull String text) {
+        return session.pasteText(text);
     }
 
     @Override
@@ -353,6 +351,13 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     public String readClipboardForOsc52(@NonNull TerminalSession session, @NonNull String selection) {
         if (!mActivity.isVisible() || !TerminalClipboard.isMainThread()) return null;
         return TerminalClipboard.read(mActivity);
+    }
+
+    @Override
+    @Nullable
+    public byte[] readClipboardImageForKitty(@NonNull TerminalSession session, @NonNull String selection) {
+        if (!mActivity.isVisible() || !TerminalClipboard.isMainThread()) return null;
+        return TerminalClipboard.readImagePng(mActivity);
     }
 
     private boolean resolveClipboardPrompt(PendingClipboardPrompt pending) {

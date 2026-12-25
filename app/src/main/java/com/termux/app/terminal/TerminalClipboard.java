@@ -1,8 +1,10 @@
 package com.termux.app.terminal;
 
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.net.Uri;
 import android.os.Looper;
 
 import androidx.annotation.NonNull;
@@ -18,8 +20,12 @@ import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.terminal.TerminalClipboardRequest;
 import com.termux.terminal.TerminalSession;
+import com.termux.terminal.graphics.ImagePixels;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
@@ -27,7 +33,12 @@ import java.util.ArrayList;
 public final class TerminalClipboard {
 
     static final int MAX_PREVIEW_CHARS = 4096;
+    static final int MAX_IMAGE_PNG_BYTES = 1024 * 1024;
     private static final String LOG_TAG = "TerminalClipboard";
+    private static final String MIME_IMAGE_PNG = "image/png";
+    private static final byte[] PNG_SIGNATURE = {
+        (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'
+    };
 
     private TerminalClipboard() {
     }
@@ -169,11 +180,96 @@ public final class TerminalClipboard {
         if (manager == null) return null;
         ClipData clip = manager.getPrimaryClip();
         if (clip == null || clip.getItemCount() == 0) return null;
-        CharSequence text = clip.getItemAt(0).getText();
-        if (text == null) text = clip.getItemAt(0).coerceToText(context);
+        ClipData.Item item = clip.getItemAt(0);
+        if (item == null) return null;
+        // Never coerce URIs or binary clips: image clipboard items must not paste as text.
+        CharSequence text = item.getText();
         // UTF-8 bytes are never fewer than UTF-16 units; skip materializing oversized text.
         if (text == null || text.length() > TerminalClipboardRequest.MAX_READ_REPLY_TEXT_BYTES) return null;
         return text.toString();
+    }
+
+    /** Paste clipboard text when present, otherwise bounded image/png bytes; main thread only. */
+    static boolean pasteFromClipboard(@NonNull Context context, @NonNull TerminalSession session) {
+        if (!isMainThread()) return false;
+        String text = read(context);
+        if (text != null && !text.isEmpty()) {
+            return TermuxTerminalSessionActivityClient.pasteText(session, text);
+        }
+        byte[] imagePng = readImagePng(context);
+        return imagePng != null && session.pasteImage(imagePng);
+    }
+
+    /**
+     * Read a bounded image/png clipboard item from a content:// URI without decoding it.
+     * Returns null for non-image clips, non-content URIs, oversized or invalid PNG data.
+     */
+    @Nullable
+    static byte[] readImagePng(@Nullable Context context) {
+        if (context == null || !isMainThread()) return null;
+        try {
+            ClipboardManager manager = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null) return null;
+            ClipData clip = manager.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return null;
+            ClipDescription description = clip.getDescription();
+            if (description == null) return null;
+            if (!description.hasMimeType(MIME_IMAGE_PNG)
+                && !description.hasMimeType(ClipDescription.MIMETYPE_TEXT_URILIST)) return null;
+            ClipData.Item item = clip.getItemAt(0);
+            if (item == null) return null;
+            Uri uri = item.getUri();
+            if (uri == null || !"content".equals(uri.getScheme())) return null;
+            byte[] data = readBounded(context, uri);
+            if (data == null || !isValidPng(data)) return null;
+            return data;
+        } catch (IOException | RuntimeException e) {
+            Logger.logStackTraceWithMessage(LOG_TAG, "Failed terminal clipboard image read", e);
+            return null;
+        }
+    }
+
+    @Nullable
+    private static byte[] readBounded(Context context, Uri uri) throws IOException {
+        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+            if (input == null) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                total += read;
+                if (total > MAX_IMAGE_PNG_BYTES) return null;
+                out.write(buffer, 0, read);
+            }
+            return out.toByteArray();
+        }
+    }
+
+    private static boolean isValidPng(byte[] data) {
+        // Signature + IHDR length/type + 13-byte IHDR body.
+        if (data == null || data.length < 29) return false;
+        for (int i = 0; i < PNG_SIGNATURE.length; i++) {
+            if (data[i] != PNG_SIGNATURE[i]) return false;
+        }
+        long chunkLength = readUnsignedInt(data, 8);
+        if (chunkLength != 13) return false;
+        if (data[12] != 'I' || data[13] != 'H' || data[14] != 'D' || data[15] != 'R') return false;
+        long width = readUnsignedInt(data, 16);
+        long height = readUnsignedInt(data, 20);
+        if (width <= 0 || height <= 0
+            || width > ImagePixels.MAX_DIMENSION || height > ImagePixels.MAX_DIMENSION) return false;
+        long pixels = width * height;
+        if (pixels > ImagePixels.MAX_PIXEL_COUNT) return false;
+        if (pixels * 4 > ImagePixels.MAX_DATA_BYTES) return false;
+        return true;
+    }
+
+    private static long readUnsignedInt(byte[] data, int offset) {
+        return ((long) (data[offset] & 0xFF) << 24)
+            | ((long) (data[offset + 1] & 0xFF) << 16)
+            | ((long) (data[offset + 2] & 0xFF) << 8)
+            | (long) (data[offset + 3] & 0xFF);
     }
 
 }

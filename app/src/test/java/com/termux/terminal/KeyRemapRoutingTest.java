@@ -3,6 +3,7 @@ package com.termux.terminal;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.ViewGroup;
@@ -36,7 +37,10 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -58,7 +62,9 @@ public class KeyRemapRoutingTest {
     private static final class FakeBackend implements SessionBackend {
         final List<TerminalKeyEvent> events = new ArrayList<>();
         String pastedText;
+        byte[] pastedImage;
         int pasteCalls;
+        int pasteImageCalls;
 
         FakeBackend(boolean keyEncoding, TerminalOutput output, int columns, int rows,
                     int cellWidth, int cellHeight, Integer transcriptRows,
@@ -83,6 +89,11 @@ public class KeyRemapRoutingTest {
         @Override public boolean pasteText(String text) {
             pasteCalls++;
             pastedText = text;
+            return true;
+        }
+        @Override public boolean pasteImage(byte[] imagePng) {
+            pasteImageCalls++;
+            pastedImage = imagePng;
             return true;
         }
     }
@@ -731,6 +742,45 @@ public class KeyRemapRoutingTest {
             Assert.assertTrue(oversized.backend.events.isEmpty());
             Assert.assertTrue(oversized.writes.isEmpty());
         }
+    }
+
+    @Test
+    public void pasteActionRoutesImageOnlyClipboardToPasteImage() throws Exception {
+        for (boolean keyEncoding : new boolean[]{true}) {
+            Harness harness = new Harness(keyEncoding, "ctrl+shift+v=paste");
+            byte[] png = png(2, 2);
+            Uri uri = Uri.parse("content://com.termux.test/image/key-remap");
+            Shadows.shadowOf(harness.activity.getContentResolver())
+                .registerInputStream(uri, new ByteArrayInputStream(png));
+            clipboard(harness.activity).setPrimaryClip(new ClipData("image",
+                new String[]{"image/png"}, new ClipData.Item(uri)));
+            harness.tap(KeyEvent.KEYCODE_V, CTRL_SHIFT);
+            Assert.assertEquals(0, harness.backend.pasteCalls);
+            Assert.assertEquals(1, harness.backend.pasteImageCalls);
+            Assert.assertArrayEquals(png, harness.backend.pastedImage);
+        }
+    }
+
+    private static byte[] png(int width, int height) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}, 0, 8);
+        writeInt(out, 13);
+        out.write('I');
+        out.write('H');
+        out.write('D');
+        out.write('R');
+        writeInt(out, width);
+        writeInt(out, height);
+        out.write(new byte[]{8, 6, 0, 0, 0}, 0, 5);
+        writeInt(out, 0);
+        return out.toByteArray();
+    }
+
+    private static void writeInt(ByteArrayOutputStream out, int value) {
+        out.write((value >>> 24) & 0xFF);
+        out.write((value >>> 16) & 0xFF);
+        out.write((value >>> 8) & 0xFF);
+        out.write(value & 0xFF);
     }
 
     @Test

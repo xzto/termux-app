@@ -8,6 +8,8 @@ import android.view.MotionEvent;
 import android.view.PointerIcon;
 
 import com.termux.shared.termux.terminal.TermuxTerminalViewClientBase;
+import com.termux.terminal.TerminalSession;
+import com.termux.terminal.TerminalSessionClient;
 import com.termux.terminal.TerminalViewport;
 
 import org.junit.Assert;
@@ -32,10 +34,18 @@ public class TerminalMouseTrackingRoutingTest {
 
     private static final class RecordingClient extends TermuxTerminalViewClientBase {
         int singleTaps;
+        int pasteCalls;
+        TerminalSession pastedSession;
 
         @Override
         public void onSingleTapUp(MotionEvent e) {
             singleTaps++;
+        }
+
+        @Override
+        public void onPasteFromClipboard(TerminalSession session) {
+            pasteCalls++;
+            pastedSession = session;
         }
     }
 
@@ -208,6 +218,30 @@ public class TerminalMouseTrackingRoutingTest {
             "32:5:2:true:0",
             "0:4:2:false:0"
         ), harness.mouseEvents);
+    }
+
+    @Test
+    public void middleClickRoutesClipboardPasteThroughClient() throws Exception {
+        Harness harness = new Harness(false);
+        TerminalSession session = new TerminalSession("/system/bin/sh", "/",
+            new String[0], new String[0], 10,
+            (TerminalSessionClient) Proxy.newProxyInstance(
+                TerminalSessionClient.class.getClassLoader(),
+                new Class<?>[]{TerminalSessionClient.class},
+                (proxy, method, args) -> {
+                    if (method.getReturnType() == boolean.class) return false;
+                    if (method.getReturnType() == int.class) return 0;
+                    return null;
+                }));
+        harness.view.mTermSession = session;
+
+        MotionEvent middleDown = harness.mouseButton(
+            MotionEvent.ACTION_DOWN, 35, 25, MotionEvent.BUTTON_TERTIARY, 0);
+        harness.view.onTouchEvent(middleDown);
+        middleDown.recycle();
+
+        Assert.assertEquals(1, harness.client.pasteCalls);
+        Assert.assertSame(session, harness.client.pastedSession);
     }
 
     @Test

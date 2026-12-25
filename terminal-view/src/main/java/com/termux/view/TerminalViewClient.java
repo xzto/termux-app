@@ -106,6 +106,10 @@ public interface TerminalViewClient {
         return false;
     }
 
+    /** Perform an explicit clipboard paste gesture (text or image) for the session; main thread. */
+    default void onPasteFromClipboard(TerminalSession session) {
+    }
+
 
     void onEmulatorSet();
 

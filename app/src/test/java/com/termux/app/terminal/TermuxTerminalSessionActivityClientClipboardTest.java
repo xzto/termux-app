@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Looper;
 
 import com.termux.app.TerminalTestProperties;
@@ -31,12 +32,15 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowAlertDialog;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 @RunWith(RobolectricTestRunner.class)
 public class TermuxTerminalSessionActivityClientClipboardTest {
@@ -96,6 +100,41 @@ public class TermuxTerminalSessionActivityClientClipboardTest {
 
     private static ClipboardManager clipboard(Context context) {
         return (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+    }
+
+    private static byte[] png(int width, int height) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}, 0, 8);
+        writeInt(out, 13);
+        out.write('I');
+        out.write('H');
+        out.write('D');
+        out.write('R');
+        writeInt(out, width);
+        writeInt(out, height);
+        out.write(8);
+        out.write(6);
+        out.write(0);
+        out.write(0);
+        out.write(0);
+        writeInt(out, 0);
+        return out.toByteArray();
+    }
+
+    private static void writeInt(ByteArrayOutputStream out, int value) {
+        out.write((value >>> 24) & 0xFF);
+        out.write((value >>> 16) & 0xFF);
+        out.write((value >>> 8) & 0xFF);
+        out.write(value & 0xFF);
+    }
+
+    private static ClipData imageClip(Context context, Uri uri, String mime) {
+        return new ClipData("image", new String[]{mime}, new ClipData.Item(uri));
+    }
+
+    private static void registerContent(Context context, Uri uri, byte[] data) {
+        Shadows.shadowOf(context.getContentResolver())
+            .registerInputStream(uri, new ByteArrayInputStream(data));
     }
 
     @Test
@@ -500,6 +539,116 @@ public class TermuxTerminalSessionActivityClientClipboardTest {
         worker.join();
         Assert.assertFalse(offMainResult[0]);
         Assert.assertEquals("before", manager.getPrimaryClip().getItemAt(0).getText().toString());
+    }
+
+    @Test
+    public void readImagePngAcceptsContentPngForImageAndUriListMimes() throws Exception {
+        TermuxActivity activity = buildVisibleActivity();
+        ClipboardManager manager = clipboard(activity);
+        byte[] png = png(2, 3);
+
+        Uri imageUri = Uri.parse("content://com.termux.test/image/1");
+        registerContent(activity, imageUri, png);
+        manager.setPrimaryClip(imageClip(activity, imageUri, "image/png"));
+        Assert.assertArrayEquals(png, TerminalClipboard.readImagePng(activity));
+
+        Uri listUri = Uri.parse("content://com.termux.test/image/2");
+        registerContent(activity, listUri, png);
+        manager.setPrimaryClip(imageClip(activity, listUri,
+            ClipDescription.MIMETYPE_TEXT_URILIST));
+        Assert.assertArrayEquals(png, TerminalClipboard.readImagePng(activity));
+    }
+
+    @Test
+    public void readImagePngRejectsInvalidOversizedAndNonContentClips() throws Exception {
+        TermuxActivity activity = buildVisibleActivity();
+        ClipboardManager manager = clipboard(activity);
+
+        Uri notPngUri = Uri.parse("content://com.termux.test/image/not-png");
+        registerContent(activity, notPngUri, "not a png".getBytes(StandardCharsets.UTF_8));
+        manager.setPrimaryClip(imageClip(activity, notPngUri, "image/png"));
+        Assert.assertNull(TerminalClipboard.readImagePng(activity));
+
+        byte[] oversized = new byte[TerminalClipboard.MAX_IMAGE_PNG_BYTES + 1];
+        System.arraycopy(png(1, 1), 0, oversized, 0, png(1, 1).length);
+        Uri oversizedUri = Uri.parse("content://com.termux.test/image/oversized");
+        registerContent(activity, oversizedUri, oversized);
+        manager.setPrimaryClip(imageClip(activity, oversizedUri, "image/png"));
+        Assert.assertNull(TerminalClipboard.readImagePng(activity));
+
+        Uri wideUri = Uri.parse("content://com.termux.test/image/wide");
+        registerContent(activity, wideUri, png(4097, 1));
+        manager.setPrimaryClip(imageClip(activity, wideUri, "image/png"));
+        Assert.assertNull(TerminalClipboard.readImagePng(activity));
+
+        Uri pixelsUri = Uri.parse("content://com.termux.test/image/pixels");
+        registerContent(activity, pixelsUri, png(2048, 2048));
+        manager.setPrimaryClip(imageClip(activity, pixelsUri, "image/png"));
+        Assert.assertNull(TerminalClipboard.readImagePng(activity));
+
+        Uri fileUri = Uri.parse("file:///tmp/image.png");
+        manager.setPrimaryClip(imageClip(activity, fileUri, "image/png"));
+        Assert.assertNull(TerminalClipboard.readImagePng(activity));
+
+        Uri missingUri = Uri.parse("content://com.termux.test/image/missing");
+        manager.setPrimaryClip(imageClip(activity, missingUri, "image/png"));
+        Assert.assertNull(TerminalClipboard.readImagePng(activity));
+
+        Assert.assertNull(TerminalClipboard.readImagePng(null));
+    }
+
+    @Test
+    public void readTextNeverCoercesImageClipUris() throws Exception {
+        TermuxActivity activity = buildVisibleActivity();
+        ClipboardManager manager = clipboard(activity);
+        Uri uri = Uri.parse("content://com.termux.test/image/1");
+        manager.setPrimaryClip(imageClip(activity, uri, "image/png"));
+        Assert.assertNull(TerminalClipboard.read(activity));
+
+        manager.setPrimaryClip(imageClip(activity, uri, ClipDescription.MIMETYPE_TEXT_URILIST));
+        Assert.assertNull(TerminalClipboard.read(activity));
+    }
+
+    @Test
+    public void readClipboardImageForKittyRespectsVisibilityThreadAndPolicy() throws Exception {
+        TermuxActivity activity = buildVisibleActivity();
+        TermuxTerminalSessionActivityClient client = new TermuxTerminalSessionActivityClient(activity);
+        TerminalSession session = newSession(client);
+        byte[] png = png(1, 1);
+        Uri uri = Uri.parse("content://com.termux.test/image/kitty");
+        registerContent(activity, uri, png);
+        clipboard(activity).setPrimaryClip(imageClip(activity, uri, "image/png"));
+
+        Assert.assertArrayEquals(png, client.readClipboardImageForKitty(session, "c"));
+
+        AtomicReference<byte[]> offMain = new AtomicReference<>(new byte[0]);
+        Thread worker = new Thread(() ->
+            offMain.set(client.readClipboardImageForKitty(session, "c")));
+        worker.start();
+        worker.join();
+        Assert.assertNull(offMain.get());
+
+        Field visible = TermuxActivity.class.getDeclaredField("mIsVisible");
+        visible.setAccessible(true);
+        visible.setBoolean(activity, false);
+        Assert.assertNull(client.readClipboardImageForKitty(session, "c"));
+
+        Method read = TerminalSession.class.getDeclaredMethod("readClipboardForKitty",
+            int.class, String[].class, boolean.class, String.class, boolean.class, boolean.class);
+        read.setAccessible(true);
+        Object denied = read.invoke(session, 0, new String[]{"image/png"}, false, "app", false, false);
+        Field status = denied.getClass().getDeclaredField("status");
+        status.setAccessible(true);
+        Assert.assertEquals(1, status.getInt(denied));
+
+        visible.setBoolean(activity, true);
+        session.setClipboardReadsEnabled(true);
+        registerContent(activity, uri, png);
+        Object allowed = read.invoke(session, 0, new String[]{"image/png"}, false, "app", false, false);
+        Assert.assertEquals(0, status.getInt(allowed));
+        Field imagePng = allowed.getClass().getDeclaredField("imagePng");
+        imagePng.setAccessible(true);
+        Assert.assertArrayEquals(png, (byte[]) imagePng.get(allowed));
     }
 
 }
