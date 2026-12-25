@@ -28,6 +28,18 @@ The script uses the exact Zig version on PATH or downloads and verifies the Linu
 
 `android` assembles, but does not run, `terminal-emulator/build/outputs/apk/androidTest/debug/*.apk`. It checks both ABIs for both `libtermux.so` and `libtermux-ghostty.so`, packaged ABI paths, each ABI's ELF machine (AArch64 or x86-64), 16 KiB or larger LOAD alignment, JNI exports and absence of a dynamic Ghostty dependency. This is not proof that Android can load the libraries. The Android test uses a debug test identity, not a release Termux package.
 
+## Host fuzzing
+
+`scripts/fuzz-ghostty-vt.sh` builds the promoted host bridge (`terminal-emulator/src/main/jni/ghostty`) and a sanitizer-instrumented harness (`terminal-emulator/src/test/native/ghostty_vt_fuzz.c`) against the cached `build/ghostty-vt/host` library. The cached `libghostty-vt.a` is a pinned release build and is not instrumented; ASan/UBSan cover the bridge, harness and allocator callbacks rather than Ghostty's own parser code. It fuzzes raw terminal streams plus structured operation sequences: arbitrary chunk splits and `vt_feed_chunked` pause handling, reset/RIS, valid/invalid resize, recreate, clear, paste, mouse/key encoding, state snapshots, OSC 8/9/22/52/99/133/5522/7501 scanners and program status snapshots/generation, Kitty graphics/PNG callbacks, clipboard host read/write/list/result/remember callbacks, XTVERSION/XTGETTCAP, DECSCUSR, color-scheme 996 queries, focus/color/sync modes, and teardown/leak checks. Before fuzzing, `--self-check` decodes the generated seeds to verify operand counts and opcodes and runs a timed raw input regression over 65535 bytes. If the compiler supports `-fsanitize=fuzzer,address,undefined` it runs libFuzzer; otherwise it runs the deterministic seeded corpus (sorted entries) and mutation fallback. Generated seeds live in a temporary directory and are removed afterward; libFuzzer reproducers and standalone failure inputs/info are written to `build/ghostty-vt/fuzz/artifacts/`.
+
+```sh
+scripts/build-ghostty-vt.sh host
+scripts/fuzz-ghostty-vt.sh                                  # libFuzzer when available, else standalone
+FUZZ_MODE=standalone FUZZ_SECONDS=20 scripts/fuzz-ghostty-vt.sh
+```
+
+Environment: `FUZZ_SECONDS` (default 60), `FUZZ_ITERATIONS` (standalone default 20000), `FUZZ_SEED`, `FUZZ_MODE=auto|libfuzzer|standalone`, `FUZZ_RSS_MB` (default 2048), and `CC` (may be multi-word, e.g. `"ccache clang"`). `FUZZ_SECONDS` is a wall-clock cap; standalone runs are reproducible from `FUZZ_SEED` and `FUZZ_ITERATIONS` only when the cap does not cut the run short, so set `FUZZ_SECONDS=0` for an unbounded deterministic standalone run. `FUZZ_RSS_MB` applies to libFuzzer only; standalone runs do not enforce an RSS limit. The harness keeps fuzz grids bounded (1-80 columns, 1-40 rows) and leaves the resize-window callback disabled to keep ASan memory use stable; the host native fixtures cover arbitrary resize-window bounds and 512-cell grids. Fuzzing cannot prove the absence of bugs, and all fuzzing is host-only (no Android device verification).
+
 ## App build and runtime selection
 
 After producing the native libraries with the script above, build the app directly. Both debug and release builds package `libtermux-ghostty.so` for `arm64-v8a` and `x86_64`; no property flag or debug-only source set is involved.
