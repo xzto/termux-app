@@ -142,6 +142,21 @@ public final class TermuxPropertyConstants {
 
 
 
+    /** Defines the key for whether terminal OSC 9/777/99 notifications are enabled */
+    public static final String KEY_TERMINAL_NOTIFICATIONS =  "terminal-notifications"; // Default: "terminal-notifications"
+
+
+
+    /** Defines the key for whether terminal OSC 52/5522 clipboard reads are enabled */
+    public static final String KEY_TERMINAL_CLIPBOARD_READS =  "terminal-clipboard-reads"; // Default: "terminal-clipboard-reads"
+
+
+
+    /** Defines the key for whether terminal OSC 52/5522 clipboard writes and clears are enabled */
+    public static final String KEY_TERMINAL_CLIPBOARD_WRITES =  "terminal-clipboard-writes"; // Default: "terminal-clipboard-writes"
+
+
+
     /** Defines the key for whether to use black UI */
     @Deprecated
     public static final String KEY_USE_BLACK_UI =  "use-black-ui"; // Default: "use-black-ui"
@@ -449,6 +464,9 @@ public final class TermuxPropertyConstants {
         KEY_EXTRA_KEYS_TEXT_ALL_CAPS,
         KEY_HIDE_SOFT_KEYBOARD_ON_STARTUP,
         KEY_RUN_TERMUX_AM_SOCKET_SERVER,
+        KEY_TERMINAL_NOTIFICATIONS,
+        KEY_TERMINAL_CLIPBOARD_READS,
+        KEY_TERMINAL_CLIPBOARD_WRITES,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
         KEY_USE_CTRL_SPACE_WORKAROUND,
         KEY_USE_FULLSCREEN,
@@ -507,6 +525,9 @@ public final class TermuxPropertyConstants {
         KEY_DISABLE_TERMINAL_SESSION_CHANGE_TOAST,
         KEY_ENFORCE_CHAR_BASED_INPUT,
         KEY_HIDE_SOFT_KEYBOARD_ON_STARTUP,
+        KEY_TERMINAL_NOTIFICATIONS,
+        KEY_TERMINAL_CLIPBOARD_READS,
+        KEY_TERMINAL_CLIPBOARD_WRITES,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
         KEY_USE_CTRL_SPACE_WORKAROUND,
         KEY_USE_FULLSCREEN,

@@ -866,8 +866,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     private void applyTerminalNotificationPolicy(TerminalSession session) {
         if (session == null) return;
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
-        session.setNotificationsEnabled(preferences != null && preferences.areTerminalNotificationsEnabled());
+        TermuxAppSharedProperties properties = mProperties != null ? mProperties
+            : TermuxAppSharedProperties.init(this);
+        session.setNotificationsEnabled(properties.areTerminalNotificationsEnabled());
     }
 
     private void applyTerminalClipboardPolicy(TerminalSession session) {

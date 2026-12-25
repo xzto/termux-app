@@ -32,7 +32,7 @@ public class TermuxPropertySpecTest {
 
     @Test
     public void coversEveryUserEditableTermuxProperty() {
-        Assert.assertEquals(44, TermuxPropertySpec.getSpecs().size());
+        Assert.assertEquals(47, TermuxPropertySpec.getSpecs().size());
         Assert.assertEquals(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.size(),
             TermuxPropertySpec.getSpecs().size());
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
@@ -138,6 +138,12 @@ public class TermuxPropertySpecTest {
         }
         Assert.assertEquals("Ctrl+Shift+0",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0).defaultValue);
+        Assert.assertEquals("false",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS).defaultValue);
+        Assert.assertEquals("false",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS).defaultValue);
+        Assert.assertEquals("false",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES).defaultValue);
     }
 
     @Test
@@ -158,6 +164,15 @@ public class TermuxPropertySpecTest {
         Assert.assertNull(validate("fullscreen", "true"));
         Assert.assertNull(validate("fullscreen", "FALSE"));
         Assert.assertNotNull(validate("fullscreen", "yes"));
+        for (String key : new String[]{
+            TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES
+        }) {
+            Assert.assertNull(key, validate(key, "true"));
+            Assert.assertNull(key, validate(key, "false"));
+            Assert.assertNotNull(key, validate(key, "yes"));
+        }
     }
 
     @Test

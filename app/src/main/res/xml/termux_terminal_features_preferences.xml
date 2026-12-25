@@ -5,8 +5,9 @@
         app:title="@string/termux_terminal_notifications_title">
 
         <SwitchPreferenceCompat
-            app:key="terminal_notifications"
-            app:summary="@string/termux_terminal_notifications_summary"
+            app:key="terminal-notifications"
+            app:summaryOff="@string/termux_terminal_notifications_off"
+            app:summaryOn="@string/termux_terminal_notifications_on"
             app:title="@string/termux_terminal_notifications_title" />
 
     </PreferenceCategory>
@@ -16,13 +17,15 @@
         app:title="@string/termux_terminal_clipboard_title">
 
         <SwitchPreferenceCompat
-            app:key="terminal_clipboard_writes"
-            app:summary="@string/termux_terminal_clipboard_writes_summary"
+            app:key="terminal-clipboard-writes"
+            app:summaryOff="@string/termux_terminal_clipboard_writes_off"
+            app:summaryOn="@string/termux_terminal_clipboard_writes_on"
             app:title="@string/termux_terminal_clipboard_writes_title" />
 
         <SwitchPreferenceCompat
-            app:key="terminal_clipboard_reads"
-            app:summary="@string/termux_terminal_clipboard_reads_summary"
+            app:key="terminal-clipboard-reads"
+            app:summaryOff="@string/termux_terminal_clipboard_reads_off"
+            app:summaryOn="@string/termux_terminal_clipboard_reads_on"
             app:title="@string/termux_terminal_clipboard_reads_title" />
 
     </PreferenceCategory>

@@ -17,7 +17,7 @@ import android.widget.Toast;
 import com.termux.R;
 import com.termux.app.TermuxActivity;
 import com.termux.shared.termux.TermuxConstants;
-import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.terminal.TerminalNotification;
@@ -59,8 +59,8 @@ public final class TerminalNotifications {
             }
             return;
         }
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(context);
-        if (preferences == null || !preferences.areTerminalNotificationsEnabled()) {
+        TermuxAppSharedProperties properties = TermuxAppSharedProperties.init(context);
+        if (!properties.areTerminalNotificationsEnabled()) {
             showBlockedFeedback(context, false);
             return;
         }

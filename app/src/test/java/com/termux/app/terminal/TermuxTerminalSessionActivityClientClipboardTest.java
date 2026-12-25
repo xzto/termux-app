@@ -8,16 +8,22 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.os.Looper;
 
+import com.termux.app.TerminalTestProperties;
 import com.termux.app.TermuxActivity;
 import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
+import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.terminal.TerminalClipboardRequest;
 import com.termux.terminal.TerminalSession;
 
+import org.junit.After;
 import org.junit.Assert;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowAlertDialog;
 
@@ -27,6 +33,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @RunWith(RobolectricTestRunner.class)
 public class TermuxTerminalSessionActivityClientClipboardTest {
+
+    private TermuxAppSharedProperties mProperties;
+
+    @Before
+    public void setUp() throws Exception {
+        mProperties = TerminalTestProperties.install(RuntimeEnvironment.getApplication());
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        TerminalTestProperties.restore();
+    }
 
     private static TermuxActivity buildVisibleActivity() throws Exception {
         TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
@@ -252,20 +270,18 @@ public class TermuxTerminalSessionActivityClientClipboardTest {
         Assert.assertNull(client.readClipboardForOsc52(session, "c"));
         Assert.assertFalse(client.canConfirmClipboardWrites(session));
 
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(activity);
-        Assert.assertNotNull(preferences);
-        Assert.assertFalse(preferences.areTerminalClipboardReadsEnabled());
-        Assert.assertFalse(preferences.areTerminalClipboardWritesEnabled());
+        Assert.assertFalse(mProperties.areTerminalClipboardReadsEnabled());
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesEnabled());
         TerminalClipboard.applyPolicy(activity, session);
         Assert.assertFalse(policyBoolean(session, "clipboardReadsEnabled"));
         Assert.assertFalse(policyBoolean(session, "clipboardWritesEnabled"));
 
-        preferences.setTerminalClipboardReadsEnabled(true);
-        preferences.setTerminalClipboardWritesEnabled(true);
-        Assert.assertTrue(TermuxAppSharedPreferences.build(activity)
-            .areTerminalClipboardReadsEnabled());
-        Assert.assertTrue(TermuxAppSharedPreferences.build(activity)
-            .areTerminalClipboardWritesEnabled());
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS, "true");
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES, "true");
+        Assert.assertTrue(mProperties.areTerminalClipboardReadsEnabled());
+        Assert.assertTrue(mProperties.areTerminalClipboardWritesEnabled());
         TerminalClipboard.applyPolicy(activity, session);
         Assert.assertTrue(policyBoolean(session, "clipboardReadsEnabled"));
         Assert.assertTrue(policyBoolean(session, "clipboardWritesEnabled"));

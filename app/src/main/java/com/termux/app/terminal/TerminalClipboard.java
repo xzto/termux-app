@@ -10,7 +10,7 @@ import androidx.annotation.Nullable;
 
 import com.termux.R;
 import com.termux.shared.logger.Logger;
-import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.terminal.TerminalClipboardRequest;
@@ -33,9 +33,9 @@ public final class TerminalClipboard {
     }
 
     public static void applyPolicy(@NonNull Context context, @NonNull TerminalSession session) {
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(context);
-        session.setClipboardReadsEnabled(preferences != null && preferences.areTerminalClipboardReadsEnabled());
-        session.setClipboardWritesEnabled(preferences != null && preferences.areTerminalClipboardWritesEnabled());
+        TermuxAppSharedProperties properties = TermuxAppSharedProperties.init(context);
+        session.setClipboardReadsEnabled(properties.areTerminalClipboardReadsEnabled());
+        session.setClipboardWritesEnabled(properties.areTerminalClipboardWritesEnabled());
     }
 
     /** Reapply the opt-in clipboard settings to live sessions and cancel pending prompts when disabled. */

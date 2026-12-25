@@ -126,7 +126,11 @@ public class TermuxSettingsSearchTest {
         setQuery("copied");
         Assert.assertTrue(hasResultContaining("Allow clipboard reads"));
 
-        setQuery("terminal_clipboard_reads");
+        setQuery("terminal-notifications");
+        Assert.assertTrue(hasResultContaining("Terminal notifications"));
+        setQuery("terminal-clipboard-writes");
+        Assert.assertTrue(hasResultContaining("Allow clipboard writes"));
+        setQuery("terminal-clipboard-reads");
         Assert.assertTrue(hasResultContaining("Allow clipboard reads"));
     }
 

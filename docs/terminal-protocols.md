@@ -8,10 +8,10 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 | Kitty graphics | Supported | Direct RGB/RGBA/gray and embedded PNG; bounded storage, placement and animation. File, temp-file and shared-memory mediums are excluded. |
 | Kitty keyboard + xterm modifyOtherKeys | Supported | Both input encodings are handled. |
 | OSC 8 hyperlinks | Supported | http/https links; local `file://` requires strict confirmation; tap/click or long-press offers Copy/Open/Cancel. |
-| OSC 9 / OSC 777 notifications | Supported | Bounded display. |
+| OSC 9 / OSC 777 notifications | Supported | Bounded display; opt-in with `terminal-notifications=true`. |
 | OSC 99 notifications | Supported (subset) | Title/body/close only; queries, icons, buttons and sounds are ignored. |
 | OSC 9;4 progress | Supported | Progress state and value exposed. |
-| OSC 52 clipboard | Supported (default `c`) | Confirmation for writes; reads denied with empty reply; rate and size bounds. Non-`c` selections are planned. |
+| OSC 52 clipboard | Supported (default `c`) | Opt-in with `terminal-clipboard-writes=true` (confirmation for writes) and `terminal-clipboard-reads=true` (otherwise empty reply); rate and size bounds. Non-`c` selections are planned. |
 | OSC 21 Kitty color | Supported | Handled internally. |
 | OSC 7 / OSC 1337 `CurrentDir` | Supported (capture only) | Parsed and captured; no app consumer yet. |
 | Mouse reporting modes + SGR | Supported | Buttons, motion, wheel and modifiers across X10/UTF-8/SGR/URXVT/SGR-Pixels; right/middle/hover routed while tracking is active. `XTSHIFTESCAPE` is planned. |

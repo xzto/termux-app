@@ -9,8 +9,11 @@ import android.content.Context;
 import android.os.Build;
 
 import com.termux.R;
-import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.app.TerminalTestProperties;
 import com.termux.shared.termux.TermuxConstants;
+import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
+import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.notification.TermuxNotificationUtils;
 import com.termux.terminal.TerminalNotification;
 import com.termux.terminal.TerminalSession;
@@ -33,10 +36,12 @@ public class TerminalNotificationsTest {
 
     private Application mApplication;
     private NotificationManager mManager;
+    private TermuxAppSharedProperties mProperties;
 
     @Before
-    public void setUp() {
+    public void setUp() throws Exception {
         mApplication = RuntimeEnvironment.getApplication();
+        mProperties = TerminalTestProperties.install(mApplication);
         mManager = (NotificationManager) mApplication.getSystemService(Context.NOTIFICATION_SERVICE);
         TerminalNotifications.clearAll(mApplication);
         if (Build.VERSION.SDK_INT >= 33)
@@ -44,14 +49,14 @@ public class TerminalNotificationsTest {
     }
 
     @After
-    public void tearDown() {
+    public void tearDown() throws Exception {
         TerminalNotifications.clearAll(mApplication);
+        TerminalTestProperties.restore();
     }
 
     private void setEnabled(boolean enabled) {
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(mApplication);
-        Assert.assertNotNull(preferences);
-        preferences.setTerminalNotificationsEnabled(enabled);
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS, String.valueOf(enabled));
     }
 
     private static TerminalSession session() {
@@ -68,7 +73,7 @@ public class TerminalNotificationsTest {
 
     @Test
     public void disabledByDefaultAndRespectsOptIn() {
-        Assert.assertFalse(TermuxAppSharedPreferences.build(mApplication).areTerminalNotificationsEnabled());
+        Assert.assertFalse(mProperties.areTerminalNotificationsEnabled());
         TerminalSession session = session();
         TerminalNotifications.show(mApplication, session, notification("", "Title", "Body"));
         Assert.assertTrue(notifications().isEmpty());
@@ -188,14 +193,12 @@ public class TerminalNotificationsTest {
     }
 
     @Test
-    public void notificationSettingDefaultsOffAndPersists() {
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(mApplication);
-        Assert.assertNotNull(preferences);
-        Assert.assertFalse(preferences.areTerminalNotificationsEnabled());
-        preferences.setTerminalNotificationsEnabled(true);
-        Assert.assertTrue(TermuxAppSharedPreferences.build(mApplication).areTerminalNotificationsEnabled());
-        preferences.setTerminalNotificationsEnabled(false);
-        Assert.assertFalse(TermuxAppSharedPreferences.build(mApplication).areTerminalNotificationsEnabled());
+    public void notificationSettingDefaultsOffAndPersistsInPropertiesFile() {
+        Assert.assertFalse(mProperties.areTerminalNotificationsEnabled());
+        setEnabled(true);
+        Assert.assertTrue(mProperties.areTerminalNotificationsEnabled());
+        setEnabled(false);
+        Assert.assertFalse(mProperties.areTerminalNotificationsEnabled());
     }
 
 }

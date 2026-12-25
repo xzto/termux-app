@@ -188,6 +188,9 @@ public final class TermuxPropertySpec {
         addBoolean(specs, TermuxPropertyConstants.KEY_EXTRA_KEYS_TEXT_ALL_CAPS, true);
         addBoolean(specs, TermuxPropertyConstants.KEY_HIDE_SOFT_KEYBOARD_ON_STARTUP, false);
         addBoolean(specs, TermuxPropertyConstants.KEY_RUN_TERMUX_AM_SOCKET_SERVER, true);
+        addBoolean(specs, TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS, false);
+        addBoolean(specs, TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS, false);
+        addBoolean(specs, TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES, false);
         addBoolean(specs, TermuxPropertyConstants.KEY_TERMINAL_ONCLICK_URL_OPEN, false);
         addBoolean(specs, TermuxPropertyConstants.KEY_USE_CTRL_SPACE_WORKAROUND, false);
         addBoolean(specs, TermuxPropertyConstants.KEY_USE_FULLSCREEN, false);

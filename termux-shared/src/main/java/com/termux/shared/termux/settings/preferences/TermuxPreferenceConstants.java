@@ -187,19 +187,19 @@ public final class TermuxPreferenceConstants {
         public static final boolean DEFAULT_VALUE_GHOSTTY_VT_ENABLED = false;
 
         /**
-         * Defines the key for whether terminal notifications are enabled.
+         * Legacy SharedPreferences keys migrated once to `termux.properties` terminal feature keys.
          */
         public static final String KEY_TERMINAL_NOTIFICATIONS = "terminal_notifications";
         public static final boolean DEFAULT_VALUE_TERMINAL_NOTIFICATIONS = false;
 
         /**
-         * Defines the key for whether terminal OSC 52 clipboard reads are enabled.
+         * Legacy SharedPreferences key migrated once to `terminal-clipboard-reads`.
          */
         public static final String KEY_TERMINAL_CLIPBOARD_READS = "terminal_clipboard_reads";
         public static final boolean DEFAULT_VALUE_TERMINAL_CLIPBOARD_READS = false;
 
         /**
-         * Defines the key for whether terminal OSC 52 clipboard writes and clears are enabled.
+         * Legacy SharedPreferences key migrated once to `terminal-clipboard-writes`.
          */
         public static final String KEY_TERMINAL_CLIPBOARD_WRITES = "terminal_clipboard_writes";
         public static final boolean DEFAULT_VALUE_TERMINAL_CLIPBOARD_WRITES = false;

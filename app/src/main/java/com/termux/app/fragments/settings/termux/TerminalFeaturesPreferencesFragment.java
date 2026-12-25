@@ -14,7 +14,7 @@ import androidx.preference.PreferenceManager;
 import com.termux.R;
 import com.termux.app.terminal.TerminalClipboard;
 import com.termux.app.terminal.TerminalNotifications;
-import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 
 @Keep
 public class TerminalFeaturesPreferencesFragment extends PreferenceFragmentCompat {
@@ -32,11 +32,12 @@ public class TerminalFeaturesPreferencesFragment extends PreferenceFragmentCompa
 
         setPreferencesFromResource(R.xml.termux_terminal_features_preferences, rootKey);
 
+        TermuxPropertyPreferenceUtils.configurePreferences(this, dataStore);
         configureNotificationPreference();
     }
 
     private void configureNotificationPreference() {
-        Preference preference = findPreference("terminal_notifications");
+        Preference preference = findPreference(TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS);
         if (preference == null) return;
         preference.setOnPreferenceChangeListener((pref, newValue) -> {
             if (Boolean.TRUE.equals(newValue)) requestNotificationPermissionIfNeeded();
@@ -76,13 +77,10 @@ public class TerminalFeaturesPreferencesFragment extends PreferenceFragmentCompa
 
 class TerminalFeaturesPreferencesDataStore extends TermuxPropertiesDataStore {
 
-    private final TermuxAppSharedPreferences mPreferences;
-
     private static TerminalFeaturesPreferencesDataStore mInstance;
 
     private TerminalFeaturesPreferencesDataStore(Context context) {
         super(context);
-        mPreferences = TermuxAppSharedPreferences.build(context, true);
     }
 
     public static synchronized TerminalFeaturesPreferencesDataStore getInstance(Context context) {
@@ -95,42 +93,12 @@ class TerminalFeaturesPreferencesDataStore extends TermuxPropertiesDataStore {
     @Override
     public void putBoolean(String key, boolean value) {
         if (key == null) return;
-
-        if (mPreferences != null) {
-            switch (key) {
-                case "terminal_notifications":
-                    mPreferences.setTerminalNotificationsEnabled(value);
-                    TerminalNotifications.onPreferenceChanged(mContext, value);
-                    return;
-                case "terminal_clipboard_reads":
-                    mPreferences.setTerminalClipboardReadsEnabled(value);
-                    TerminalClipboard.onPreferenceChanged(mContext);
-                    return;
-                case "terminal_clipboard_writes":
-                    mPreferences.setTerminalClipboardWritesEnabled(value);
-                    TerminalClipboard.onPreferenceChanged(mContext);
-                    return;
-                default:
-                    break;
-            }
-        }
-
         super.putBoolean(key, value);
-    }
-
-    @Override
-    public boolean getBoolean(String key, boolean defValue) {
-        if (key == null) return false;
-
-        switch (key) {
-            case "terminal_notifications":
-                return mPreferences != null && mPreferences.areTerminalNotificationsEnabled();
-            case "terminal_clipboard_reads":
-                return mPreferences != null && mPreferences.areTerminalClipboardReadsEnabled();
-            case "terminal_clipboard_writes":
-                return mPreferences != null && mPreferences.areTerminalClipboardWritesEnabled();
-            default:
-                return super.getBoolean(key, defValue);
+        if (TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS.equals(key)) {
+            TerminalNotifications.onPreferenceChanged(mContext, getBoolean(key, false));
+        } else if (TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS.equals(key)
+            || TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES.equals(key)) {
+            TerminalClipboard.onPreferenceChanged(mContext);
         }
     }
 

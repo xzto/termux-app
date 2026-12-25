@@ -39,4 +39,21 @@ public class TermuxAppSharedProperties extends TermuxSharedProperties {
         return properties;
     }
 
+    public boolean areTerminalNotificationsEnabled() {
+        return getBooleanProperty(TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS);
+    }
+
+    public boolean areTerminalClipboardReadsEnabled() {
+        return getBooleanProperty(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS);
+    }
+
+    public boolean areTerminalClipboardWritesEnabled() {
+        return getBooleanProperty(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES);
+    }
+
+    private boolean getBooleanProperty(String key) {
+        Object value = getInternalPropertyValue(key, true);
+        return value instanceof Boolean && (Boolean) value;
+    }
+
 }

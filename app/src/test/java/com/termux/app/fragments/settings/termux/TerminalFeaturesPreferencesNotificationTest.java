@@ -11,27 +11,50 @@ import androidx.preference.Preference;
 import androidx.preference.SwitchPreferenceCompat;
 
 import com.termux.R;
+import com.termux.app.TerminalTestProperties;
 import com.termux.app.activities.SettingsActivity;
 import com.termux.app.terminal.TerminalNotifications;
-import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
+import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.terminal.TerminalNotification;
 import com.termux.terminal.TerminalSession;
 
+import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33)
 public class TerminalFeaturesPreferencesNotificationTest {
 
+    private static final String KEY = TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS;
+
+    private TermuxAppSharedProperties mProperties;
+
     @Before
-    public void resetDataStore() throws Exception {
+    public void setUp() throws Exception {
+        mProperties = TerminalTestProperties.install(RuntimeEnvironment.getApplication());
+        TerminalNotifications.clearAll(RuntimeEnvironment.getApplication());
+        resetDataStore();
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        TerminalNotifications.clearAll(RuntimeEnvironment.getApplication());
+        TerminalTestProperties.restore();
+    }
+
+    private static void resetDataStore() throws Exception {
         java.lang.reflect.Field instance =
             TerminalFeaturesPreferencesDataStore.class.getDeclaredField("mInstance");
         instance.setAccessible(true);
@@ -45,32 +68,35 @@ public class TerminalFeaturesPreferencesNotificationTest {
         return fragment;
     }
 
+    private static String propertiesFileContent(TermuxAppSharedProperties properties) throws Exception {
+        return new String(Files.readAllBytes(properties.getPropertiesFile().toPath()), StandardCharsets.UTF_8);
+    }
+
     @Test
-    public void notificationPreferenceDefaultsFalseAndSeededValueSurvivesRecreation() throws Exception {
+    public void notificationPreferenceDefaultsFalseAndPersistsThroughPropertiesFile() throws Exception {
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         Assert.assertFalse(TerminalFeaturesPreferencesDataStore.getInstance(activity)
-            .getBoolean("terminal_notifications", true));
+            .getBoolean(KEY, true));
 
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(activity);
-        Assert.assertNotNull(preferences);
-        preferences.setTerminalNotificationsEnabled(true);
+        TerminalFeaturesPreferencesDataStore.getInstance(activity).putBoolean(KEY, true);
+        Assert.assertTrue(mProperties.areTerminalNotificationsEnabled());
+        Assert.assertTrue(propertiesFileContent(mProperties).contains(KEY + "=true"));
 
         resetDataStore();
         TerminalFeaturesPreferencesFragment fragment = attach(activity);
-        Preference preference = fragment.findPreference("terminal_notifications");
+        Preference preference = fragment.findPreference(KEY);
         Assert.assertNotNull(preference);
         Assert.assertTrue(((SwitchPreferenceCompat) preference).isChecked());
         Assert.assertTrue(TerminalFeaturesPreferencesDataStore.getInstance(activity)
-            .getBoolean("terminal_notifications", false));
-        Assert.assertTrue(TermuxAppSharedPreferences.build(activity).areTerminalNotificationsEnabled());
+            .getBoolean(KEY, false));
+        Assert.assertTrue(mProperties.areTerminalNotificationsEnabled());
 
         resetDataStore();
         TerminalFeaturesPreferencesFragment recreated = attach(activity);
-        Preference recreatedPreference = recreated.findPreference("terminal_notifications");
+        Preference recreatedPreference = recreated.findPreference(KEY);
         Assert.assertNotNull(recreatedPreference);
         Assert.assertTrue(((SwitchPreferenceCompat) recreatedPreference).isChecked());
-        Assert.assertTrue(TermuxAppSharedPreferences.build(activity).areTerminalNotificationsEnabled());
-        preferences.setTerminalNotificationsEnabled(false);
+        Assert.assertTrue(mProperties.areTerminalNotificationsEnabled());
     }
 
     @Test
@@ -78,7 +104,7 @@ public class TerminalFeaturesPreferencesNotificationTest {
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         Shadows.shadowOf(activity).denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
         TerminalFeaturesPreferencesFragment fragment = attach(activity);
-        Preference preference = fragment.findPreference("terminal_notifications");
+        Preference preference = fragment.findPreference(KEY);
         Assert.assertNotNull(preference);
         Assert.assertNotNull(preference.getOnPreferenceChangeListener());
         Assert.assertTrue(preference.getOnPreferenceChangeListener().onPreferenceChange(preference, true));
@@ -105,13 +131,10 @@ public class TerminalFeaturesPreferencesNotificationTest {
     }
 
     @Test
-    public void dataStoreDisableClearsPostedNotifications() {
+    public void dataStoreDisableClearsPostedNotifications() throws Exception {
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         Shadows.shadowOf(activity).grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(activity);
-        Assert.assertNotNull(preferences);
-        preferences.setTerminalNotificationsEnabled(true);
-        TerminalNotifications.clearAll(activity);
+        TerminalTestProperties.setProperty(mProperties, KEY, "true");
         NotificationManager manager =
             (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
         TerminalSession session = new TerminalSession("/system/bin/sh", "/",
@@ -121,8 +144,11 @@ public class TerminalFeaturesPreferencesNotificationTest {
         Assert.assertEquals(1, Shadows.shadowOf(manager).getAllNotifications().size());
 
         TerminalFeaturesPreferencesDataStore.getInstance(activity)
-            .putBoolean("terminal_notifications", false);
-        Assert.assertFalse(TermuxAppSharedPreferences.build(activity).areTerminalNotificationsEnabled());
+            .putBoolean(KEY, false);
+        Assert.assertFalse(mProperties.areTerminalNotificationsEnabled());
+        Assert.assertTrue(propertiesFileContent(mProperties).contains(KEY + "=false"));
+        Assert.assertFalse(TerminalFeaturesPreferencesDataStore.getInstance(activity)
+            .getBoolean(KEY, true));
         Assert.assertTrue(Shadows.shadowOf(manager).getAllNotifications().isEmpty());
     }
 
