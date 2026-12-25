@@ -32,7 +32,7 @@ public class TermuxPropertySpecTest {
 
     @Test
     public void coversEveryUserEditableTermuxProperty() {
-        Assert.assertEquals(48, TermuxPropertySpec.getSpecs().size());
+        Assert.assertEquals(49, TermuxPropertySpec.getSpecs().size());
         Assert.assertEquals(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.size(),
             TermuxPropertySpec.getSpecs().size());
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
@@ -145,6 +145,8 @@ public class TermuxPropertySpecTest {
         Assert.assertEquals("false",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES).defaultValue);
         Assert.assertEquals("false",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS).defaultValue);
+        Assert.assertEquals("false",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_RESIZE_WINDOW).defaultValue);
     }
 
@@ -170,6 +172,7 @@ public class TermuxPropertySpecTest {
             TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS,
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS,
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS,
             TermuxPropertyConstants.KEY_TERMINAL_RESIZE_WINDOW
         }) {
             Assert.assertNull(key, validate(key, "true"));

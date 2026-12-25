@@ -35,11 +35,14 @@ public class TerminalFeaturePropertiesTest {
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS);
         Assert.assertEquals("terminal-clipboard-writes",
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES);
+        Assert.assertEquals("terminal-clipboard-writes-always",
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS);
         Assert.assertEquals("terminal-resize-window",
             TermuxPropertyConstants.KEY_TERMINAL_RESIZE_WINDOW);
         Assert.assertFalse(mProperties.areTerminalNotificationsEnabled());
         Assert.assertFalse(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertFalse(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesAlwaysAllowed());
         Assert.assertFalse(mProperties.isTerminalResizeWindowEnabled());
     }
 
@@ -64,6 +67,10 @@ public class TerminalFeaturePropertiesTest {
         TerminalTestProperties.setProperty(mProperties,
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES, value);
         Assert.assertEquals(expected, mProperties.areTerminalClipboardWritesEnabled());
+
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, value);
+        Assert.assertEquals(expected, mProperties.areTerminalClipboardWritesAlwaysAllowed());
 
         TerminalTestProperties.setProperty(mProperties,
             TermuxPropertyConstants.KEY_TERMINAL_RESIZE_WINDOW, value);

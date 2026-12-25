@@ -10,13 +10,16 @@ import androidx.annotation.Nullable;
 
 import com.termux.R;
 import com.termux.shared.logger.Logger;
-import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.shared.termux.TermuxConstants;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
+import com.termux.shared.termux.settings.properties.TermuxPropertiesFile;
+import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.terminal.TerminalClipboardRequest;
 import com.termux.terminal.TerminalSession;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
@@ -35,17 +38,28 @@ public final class TerminalClipboard {
 
     public static void applyPolicy(@NonNull Context context, @NonNull TerminalSession session) {
         TermuxAppSharedProperties properties = TermuxAppSharedProperties.init(context);
+        boolean writesEnabled = properties.areTerminalClipboardWritesEnabled();
         session.setClipboardReadsEnabled(properties.areTerminalClipboardReadsEnabled());
-        session.setClipboardWritesEnabled(properties.areTerminalClipboardWritesEnabled());
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(context);
-        session.setClipboardWritesAlwaysAllowed(preferences != null
-            && preferences.areTerminalClipboardWritesAlwaysAllowed());
+        session.setClipboardWritesEnabled(writesEnabled);
+        session.setClipboardWritesAlwaysAllowed(writesEnabled
+            && properties.areTerminalClipboardWritesAlwaysAllowed());
     }
 
     static boolean setWritesAlwaysAllowed(@NonNull Context context, boolean value) {
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(context);
-        if (preferences == null) return false;
-        preferences.setTerminalClipboardWritesAlwaysAllowed(value);
+        return setWritesAlwaysAllowed(context, value, TermuxConstants.TERMUX_PROPERTIES_PRIMARY_FILE);
+    }
+
+    static boolean setWritesAlwaysAllowed(@NonNull Context context, boolean value,
+                                          @Nullable File primaryPropertiesFile) {
+        TermuxAppSharedProperties properties = TermuxAppSharedProperties.init(context);
+        File file = TermuxPropertiesFile.getWritableFile(properties.getPropertiesFile(),
+            primaryPropertiesFile);
+        if (file == null) return false;
+        if (!new TermuxPropertiesFile(file).setProperty(
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, String.valueOf(value))) {
+            return false;
+        }
+        properties.loadTermuxPropertiesFromDisk();
         return true;
     }
 

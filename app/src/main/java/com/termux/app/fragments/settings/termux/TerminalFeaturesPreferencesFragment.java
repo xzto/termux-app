@@ -98,7 +98,8 @@ class TerminalFeaturesPreferencesDataStore extends TermuxPropertiesDataStore {
         if (TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS.equals(key)) {
             TerminalNotifications.onPreferenceChanged(mContext, getBoolean(key, false));
         } else if (TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS.equals(key)
-            || TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES.equals(key)) {
+            || TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES.equals(key)
+            || TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS.equals(key)) {
             TerminalClipboard.onPreferenceChanged(mContext);
         } else if (TermuxPropertyConstants.KEY_TERMINAL_RESIZE_WINDOW.equals(key)) {
             TerminalResizeWindow.onPreferenceChanged(mContext);

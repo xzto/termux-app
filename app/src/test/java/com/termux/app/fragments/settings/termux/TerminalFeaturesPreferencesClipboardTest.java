@@ -34,6 +34,7 @@ public class TerminalFeaturesPreferencesClipboardTest {
 
     private static final String KEY_READS = TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS;
     private static final String KEY_WRITES = TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES;
+    private static final String KEY_ALWAYS = TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS;
 
     private TermuxAppSharedProperties mProperties;
 
@@ -83,36 +84,76 @@ public class TerminalFeaturesPreferencesClipboardTest {
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         Assert.assertFalse(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertFalse(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesAlwaysAllowed());
 
         TerminalFeaturesPreferencesFragment fragment = new TerminalFeaturesPreferencesFragment();
         activity.getSupportFragmentManager().beginTransaction()
             .replace(R.id.settings, fragment).commitNow();
         Preference writes = fragment.findPreference(KEY_WRITES);
         Preference reads = fragment.findPreference(KEY_READS);
+        Preference always = fragment.findPreference(KEY_ALWAYS);
         Assert.assertNotNull(writes);
         Assert.assertNotNull(reads);
+        Assert.assertNotNull(always);
         Assert.assertFalse(((SwitchPreferenceCompat) writes).isChecked());
         Assert.assertFalse(((SwitchPreferenceCompat) reads).isChecked());
+        Assert.assertFalse(((SwitchPreferenceCompat) always).isChecked());
+        Assert.assertFalse(always.isEnabled());
 
         TerminalFeaturesPreferencesDataStore store =
             TerminalFeaturesPreferencesDataStore.getInstance(activity);
         Assert.assertFalse(store.getBoolean(KEY_READS, true));
         Assert.assertFalse(store.getBoolean(KEY_WRITES, true));
+        Assert.assertFalse(store.getBoolean(KEY_ALWAYS, true));
 
         store.putBoolean(KEY_READS, true);
         store.putBoolean(KEY_WRITES, true);
+        store.putBoolean(KEY_ALWAYS, true);
         Assert.assertTrue(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertTrue(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertTrue(mProperties.areTerminalClipboardWritesAlwaysAllowed());
         Assert.assertTrue(store.getBoolean(KEY_READS, false));
         Assert.assertTrue(store.getBoolean(KEY_WRITES, false));
+        Assert.assertTrue(store.getBoolean(KEY_ALWAYS, false));
         String content = propertiesFileContent(mProperties);
         Assert.assertTrue(content.contains(KEY_READS + "=true"));
         Assert.assertTrue(content.contains(KEY_WRITES + "=true"));
+        Assert.assertTrue(content.contains(KEY_ALWAYS + "=true"));
 
         store.putBoolean(KEY_READS, false);
         store.putBoolean(KEY_WRITES, false);
+        store.putBoolean(KEY_ALWAYS, false);
         Assert.assertFalse(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertFalse(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesAlwaysAllowed());
+    }
+
+    @Test
+    public void clipboardAlwaysAllowSwitchIsDisabledWhileWritesAreOff() throws Exception {
+        SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        TerminalFeaturesPreferencesFragment fragment = new TerminalFeaturesPreferencesFragment();
+        activity.getSupportFragmentManager().beginTransaction()
+            .replace(R.id.settings, fragment).commitNow();
+        SwitchPreferenceCompat writes = (SwitchPreferenceCompat) fragment.findPreference(KEY_WRITES);
+        SwitchPreferenceCompat always = (SwitchPreferenceCompat) fragment.findPreference(KEY_ALWAYS);
+        Assert.assertNotNull(writes);
+        Assert.assertNotNull(always);
+        Assert.assertFalse(always.isEnabled());
+
+        writes.setChecked(true);
+        Assert.assertTrue(writes.isChecked());
+        Assert.assertTrue(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertTrue(always.isEnabled());
+
+        always.setChecked(true);
+        Assert.assertTrue(always.isChecked());
+        Assert.assertTrue(mProperties.areTerminalClipboardWritesAlwaysAllowed());
+        Assert.assertTrue(propertiesFileContent(mProperties).contains(KEY_ALWAYS + "=true"));
+
+        writes.setChecked(false);
+        Assert.assertFalse(writes.isChecked());
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertFalse(always.isEnabled());
     }
 
     @Test
@@ -120,6 +161,7 @@ public class TerminalFeaturesPreferencesClipboardTest {
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         TerminalTestProperties.setProperty(mProperties, KEY_READS, "true");
         TerminalTestProperties.setProperty(mProperties, KEY_WRITES, "true");
+        TerminalTestProperties.setProperty(mProperties, KEY_ALWAYS, "true");
 
         resetDataStore();
         TerminalFeaturesPreferencesFragment fragment = new TerminalFeaturesPreferencesFragment();
@@ -127,15 +169,20 @@ public class TerminalFeaturesPreferencesClipboardTest {
             .replace(R.id.settings, fragment).commitNow();
         Preference reads = fragment.findPreference(KEY_READS);
         Preference writes = fragment.findPreference(KEY_WRITES);
+        Preference always = fragment.findPreference(KEY_ALWAYS);
         Assert.assertNotNull(reads);
         Assert.assertNotNull(writes);
+        Assert.assertNotNull(always);
         Assert.assertTrue(((SwitchPreferenceCompat) reads).isChecked());
         Assert.assertTrue(((SwitchPreferenceCompat) writes).isChecked());
+        Assert.assertTrue(((SwitchPreferenceCompat) always).isChecked());
+        Assert.assertTrue(always.isEnabled());
 
         TerminalFeaturesPreferencesDataStore store =
             TerminalFeaturesPreferencesDataStore.getInstance(activity);
         Assert.assertTrue(store.getBoolean(KEY_READS, false));
         Assert.assertTrue(store.getBoolean(KEY_WRITES, false));
+        Assert.assertTrue(store.getBoolean(KEY_ALWAYS, false));
 
         resetDataStore();
         TerminalFeaturesPreferencesFragment recreated = new TerminalFeaturesPreferencesFragment();
@@ -143,12 +190,17 @@ public class TerminalFeaturesPreferencesClipboardTest {
             .replace(R.id.settings, recreated).commitNow();
         Preference recreatedReads = recreated.findPreference(KEY_READS);
         Preference recreatedWrites = recreated.findPreference(KEY_WRITES);
+        Preference recreatedAlways = recreated.findPreference(KEY_ALWAYS);
         Assert.assertNotNull(recreatedReads);
         Assert.assertNotNull(recreatedWrites);
+        Assert.assertNotNull(recreatedAlways);
         Assert.assertTrue(((SwitchPreferenceCompat) recreatedReads).isChecked());
         Assert.assertTrue(((SwitchPreferenceCompat) recreatedWrites).isChecked());
+        Assert.assertTrue(((SwitchPreferenceCompat) recreatedAlways).isChecked());
+        Assert.assertTrue(recreatedAlways.isEnabled());
         Assert.assertTrue(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertTrue(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertTrue(mProperties.areTerminalClipboardWritesAlwaysAllowed());
     }
 
     @Test
@@ -159,6 +211,7 @@ public class TerminalFeaturesPreferencesClipboardTest {
         TerminalClipboard.applyPolicy(activity, session);
         Assert.assertFalse(policyBoolean(session, "clipboardReadsEnabled"));
         Assert.assertFalse(policyBoolean(session, "clipboardWritesEnabled"));
+        Assert.assertFalse(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
 
         Field shellManagerField = TermuxShellManager.class.getDeclaredField("shellManager");
         shellManagerField.setAccessible(true);
@@ -172,11 +225,17 @@ public class TerminalFeaturesPreferencesClipboardTest {
             store.putBoolean(KEY_WRITES, true);
             Assert.assertTrue(policyBoolean(session, "clipboardWritesEnabled"));
             Assert.assertFalse(policyBoolean(session, "clipboardReadsEnabled"));
+            store.putBoolean(KEY_ALWAYS, true);
+            Assert.assertTrue(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
             store.putBoolean(KEY_READS, true);
             Assert.assertTrue(policyBoolean(session, "clipboardReadsEnabled"));
             store.putBoolean(KEY_WRITES, false);
             Assert.assertFalse(policyBoolean(session, "clipboardWritesEnabled"));
+            Assert.assertFalse(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
             Assert.assertTrue(policyBoolean(session, "clipboardReadsEnabled"));
+            store.putBoolean(KEY_WRITES, true);
+            Assert.assertTrue(policyBoolean(session, "clipboardWritesEnabled"));
+            Assert.assertTrue(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
         } finally {
             shellManagerField.set(null, previous);
         }
@@ -202,9 +261,11 @@ public class TerminalFeaturesPreferencesClipboardTest {
         Assert.assertNotNull(features.findPreference(TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS));
         Assert.assertNotNull(features.findPreference(KEY_WRITES));
         Assert.assertNotNull(features.findPreference(KEY_READS));
+        Assert.assertNotNull(features.findPreference(KEY_ALWAYS));
         Assert.assertNull(features.findPreference("terminal_notifications"));
         Assert.assertNull(features.findPreference("terminal_clipboard_writes"));
         Assert.assertNull(features.findPreference("terminal_clipboard_reads"));
+        Assert.assertNull(features.findPreference("terminal_clipboard_writes_always"));
 
         TerminalIOPreferencesFragment terminalIO = new TerminalIOPreferencesFragment();
         activity.getSupportFragmentManager().beginTransaction()
@@ -213,6 +274,7 @@ public class TerminalFeaturesPreferencesClipboardTest {
         Assert.assertNull(terminalIO.findPreference(TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS));
         Assert.assertNull(terminalIO.findPreference(KEY_WRITES));
         Assert.assertNull(terminalIO.findPreference(KEY_READS));
+        Assert.assertNull(terminalIO.findPreference(KEY_ALWAYS));
     }
 
 }

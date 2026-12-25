@@ -7,11 +7,14 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.DialogInterface;
+import android.content.SharedPreferences;
 import android.os.Looper;
 
 import com.termux.app.TerminalTestProperties;
 import com.termux.app.TermuxActivity;
+import com.termux.shared.termux.TermuxConstants;
 import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
+import com.termux.shared.termux.settings.preferences.TermuxPreferenceConstants;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.terminal.TerminalClipboardRequest;
@@ -28,8 +31,11 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowAlertDialog;
 
+import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @RunWith(RobolectricTestRunner.class)
@@ -273,11 +279,16 @@ public class TermuxTerminalSessionActivityClientClipboardTest {
 
         Assert.assertFalse(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertFalse(mProperties.areTerminalClipboardWritesEnabled());
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(activity);
-        Assert.assertNotNull(preferences);
-        Assert.assertFalse(preferences.areTerminalClipboardWritesAlwaysAllowed());
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesAlwaysAllowed());
         TerminalClipboard.applyPolicy(activity, session);
         Assert.assertFalse(policyBoolean(session, "clipboardReadsEnabled"));
+        Assert.assertFalse(policyBoolean(session, "clipboardWritesEnabled"));
+        Assert.assertFalse(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
+
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, "true");
+        TerminalClipboard.applyPolicy(activity, session);
+        Assert.assertTrue(mProperties.areTerminalClipboardWritesAlwaysAllowed());
         Assert.assertFalse(policyBoolean(session, "clipboardWritesEnabled"));
         Assert.assertFalse(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
 
@@ -285,11 +296,8 @@ public class TermuxTerminalSessionActivityClientClipboardTest {
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS, "true");
         TerminalTestProperties.setProperty(mProperties,
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES, "true");
-        preferences.setTerminalClipboardWritesAlwaysAllowed(true);
         Assert.assertTrue(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertTrue(mProperties.areTerminalClipboardWritesEnabled());
-        Assert.assertTrue(TermuxAppSharedPreferences.build(activity)
-            .areTerminalClipboardWritesAlwaysAllowed());
         TerminalClipboard.applyPolicy(activity, session);
         Assert.assertTrue(policyBoolean(session, "clipboardReadsEnabled"));
         Assert.assertTrue(policyBoolean(session, "clipboardWritesEnabled"));
@@ -349,8 +357,16 @@ public class TermuxTerminalSessionActivityClientClipboardTest {
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         Assert.assertEquals("First", manager.getPrimaryClip().getItemAt(0).getText().toString());
-        Assert.assertTrue(TermuxAppSharedPreferences.build(activity)
-            .areTerminalClipboardWritesAlwaysAllowed());
+        Assert.assertTrue(mProperties.areTerminalClipboardWritesAlwaysAllowed());
+        String content = new String(Files.readAllBytes(
+            mProperties.getPropertiesFile().toPath()), StandardCharsets.UTF_8);
+        Assert.assertTrue(content.contains(
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS + "=true"));
+        SharedPreferences legacy = RuntimeEnvironment.getApplication().getSharedPreferences(
+            TermuxConstants.TERMUX_DEFAULT_PREFERENCES_FILE_BASENAME_WITHOUT_EXTENSION,
+            Context.MODE_PRIVATE);
+        Assert.assertFalse(legacy.contains(
+            TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS));
         Assert.assertTrue(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
 
         Method write = TerminalSession.class.getDeclaredMethod("writeClipboardForKitty",
@@ -362,6 +378,94 @@ public class TermuxTerminalSessionActivityClientClipboardTest {
         status.setAccessible(true);
         Assert.assertEquals(0, status.getInt(result));
         Assert.assertEquals("Second", manager.getPrimaryClip().getItemAt(0).getText().toString());
+    }
+
+    @Test
+    public void alwaysAllowButtonDoesNotBypassWhenPropertyWriteFails() throws Exception {
+        File propertiesFile = mProperties.getPropertiesFile();
+        File blockedTemp = new File(propertiesFile.getParentFile(), propertiesFile.getName() + ".tmp");
+        Assert.assertTrue(blockedTemp.mkdirs());
+        try {
+            TermuxActivity activity = buildVisibleActivity();
+            TermuxTerminalSessionActivityClient client = new TermuxTerminalSessionActivityClient(activity);
+            TerminalSession session = newSession(client);
+            ClipboardManager manager = clipboard(activity);
+            manager.setPrimaryClip(ClipData.newPlainText("before", "before"));
+
+            TerminalClipboardRequest request = new TerminalClipboardRequest("c",
+                TerminalClipboardRequest.Kind.WRITE, "First");
+            long id = enqueuePendingWrite(session, request);
+            client.onClipboardWriteRequested(session, id, request);
+            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+            Assert.assertNotNull(dialog);
+            dialog.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Assert.assertEquals("First", manager.getPrimaryClip().getItemAt(0).getText().toString());
+            Assert.assertFalse(mProperties.areTerminalClipboardWritesAlwaysAllowed());
+            Assert.assertFalse(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
+
+            Method write = TerminalSession.class.getDeclaredMethod("writeClipboardForKitty",
+                int.class, String[].class, byte[][].class, String.class, boolean.class, boolean.class);
+            write.setAccessible(true);
+            Object result = write.invoke(session, 0, new String[]{"text/plain"},
+                new byte[][]{new byte[]{'S', 'e', 'c', 'o', 'n', 'd'}}, "app", false, false);
+            Field status = result.getClass().getDeclaredField("status");
+            status.setAccessible(true);
+            Assert.assertEquals(3, status.getInt(result));
+        } finally {
+            Assert.assertTrue(blockedTemp.delete());
+        }
+    }
+
+    @Test
+    public void alwaysAllowRejectsExistingPrimaryPathsAndDoesNotReplaceThem() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        File dir = Files.createTempDirectory("termux-clipboard-primary").toFile();
+
+        File target = new File(dir, "target.properties");
+        Files.write(target.toPath(), "keep=1\n".getBytes(StandardCharsets.UTF_8));
+        File symlink = new File(dir, "symlink.properties");
+        Files.createSymbolicLink(symlink.toPath(), target.toPath());
+        assertAlwaysAllowRejected(context, dir, symlink);
+        Assert.assertTrue(Files.isSymbolicLink(symlink.toPath()));
+        Assert.assertEquals("keep=1\n", readText(target));
+
+        File missingTarget = new File(dir, "missing-target.properties");
+        File dangling = new File(dir, "dangling.properties");
+        Files.createSymbolicLink(dangling.toPath(), missingTarget.toPath());
+        assertAlwaysAllowRejected(context, dir, dangling);
+        Assert.assertTrue(Files.isSymbolicLink(dangling.toPath()));
+        Assert.assertFalse(missingTarget.exists());
+
+        File directory = new File(dir, "directory.properties");
+        Assert.assertTrue(directory.mkdirs());
+        assertAlwaysAllowRejected(context, dir, directory);
+        Assert.assertTrue(directory.isDirectory());
+        Assert.assertEquals(0, directory.listFiles().length);
+
+        File unreadable = new File(dir, "unreadable.properties");
+        Files.write(unreadable.toPath(), "keep=2\n".getBytes(StandardCharsets.UTF_8));
+        Assert.assertTrue(unreadable.setReadable(false));
+        try {
+            assertAlwaysAllowRejected(context, dir, unreadable);
+        } finally {
+            Assert.assertTrue(unreadable.setReadable(true));
+        }
+        Assert.assertEquals("keep=2\n", readText(unreadable));
+    }
+
+    private void assertAlwaysAllowRejected(Context context, File dir, File primary) throws Exception {
+        File missingLoaded = new File(dir, "missing.properties");
+        TerminalTestProperties.setPropertiesFile(mProperties, missingLoaded);
+        Assert.assertNull(mProperties.getPropertiesFile());
+        Assert.assertFalse(TerminalClipboard.setWritesAlwaysAllowed(context, true, primary));
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesAlwaysAllowed());
+        Assert.assertFalse(missingLoaded.exists());
+        Assert.assertFalse(new File(primary.getPath() + ".tmp").exists());
+    }
+
+    private static String readText(File file) throws Exception {
+        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
     }
 
     @Test

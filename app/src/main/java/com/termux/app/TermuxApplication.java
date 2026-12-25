@@ -6,8 +6,6 @@ import android.content.SharedPreferences;
 
 import com.termux.BuildConfig;
 import com.termux.shared.errors.Error;
-import com.termux.shared.file.FileUtils;
-import com.termux.shared.file.filesystem.FileType;
 import com.termux.shared.logger.Logger;
 import com.termux.shared.settings.preferences.SharedPreferenceUtils;
 import com.termux.shared.termux.TermuxBootstrap;
@@ -100,12 +98,14 @@ public class TermuxApplication extends Application {
         String[] legacyKeys = {
             TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_NOTIFICATIONS,
             TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_READS,
-            TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES
+            TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES,
+            TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS
         };
         String[] propertyKeys = {
             TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS,
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS,
-            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS
         };
 
         Properties existing = properties.getProperties(true);
@@ -138,20 +138,13 @@ public class TermuxApplication extends Application {
 
     private static TermuxPropertiesFile resolveMigrationWriter(TermuxSharedProperties properties,
                                                                File primaryPropertiesFile) {
-        File file = properties.getPropertiesFile();
+        File file = TermuxPropertiesFile.getWritableFile(properties.getPropertiesFile(),
+            primaryPropertiesFile);
         if (file != null) return new TermuxPropertiesFile(file);
-        if (primaryPropertiesFile == null) return null;
-
-        String primaryPath = primaryPropertiesFile.getPath();
-        // File.exists() is false for dangling symlinks, so check the type before treating the
-        // primary path as missing. Existing symlinks, directories and unreadable files are left
-        // untouched so the legacy key can be retried later.
-        if (!primaryPropertiesFile.exists()
-            && FileUtils.getFileType(primaryPath, false) != FileType.SYMLINK)
-            return new TermuxPropertiesFile(primaryPropertiesFile);
-
-        Logger.logError(LOG_TAG, "Not migrating legacy terminal feature preferences: \""
-            + primaryPath + "\" exists but is not a readable regular file");
+        if (primaryPropertiesFile != null) {
+            Logger.logError(LOG_TAG, "Not migrating legacy terminal feature preferences: \""
+                + primaryPropertiesFile.getPath() + "\" exists but is not a readable regular file");
+        }
         return null;
     }
 

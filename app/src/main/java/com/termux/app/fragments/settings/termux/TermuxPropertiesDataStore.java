@@ -8,7 +8,6 @@ import androidx.preference.PreferenceDataStore;
 
 import com.termux.app.TermuxActivity;
 import com.termux.shared.logger.Logger;
-import com.termux.shared.termux.TermuxConstants;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertiesFile;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
@@ -21,7 +20,7 @@ import java.util.Properties;
 /**
  * {@link PreferenceDataStore} backed by the user's `termux.properties` file. Writes go to the
  * file currently loaded by {@link TermuxAppSharedProperties} (falling back to the primary path
- * when no file exists yet) and then reload the in-memory properties cache.
+ * only when nothing exists there yet) and then reload the in-memory properties cache.
  */
 public class TermuxPropertiesDataStore extends PreferenceDataStore {
 
@@ -110,9 +109,7 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
 
     @Nullable
     public File getWritablePropertiesFile() {
-        File file = mProperties.getPropertiesFile();
-        if (file != null) return file;
-        return TermuxConstants.TERMUX_PROPERTIES_PRIMARY_FILE;
+        return TermuxPropertiesFile.getWritableFile(mProperties.getPropertiesFile());
     }
 
     protected String getEffectiveString(@NonNull TermuxPropertySpec spec) {
@@ -148,9 +145,14 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
     }
 
     private void writeProperty(@NonNull String key, @NonNull String value) {
-        TermuxPropertiesFile propertiesFile = new TermuxPropertiesFile(getWritablePropertiesFile());
+        File file = getWritablePropertiesFile();
+        if (file == null) {
+            Logger.logError(LOG_TAG, "Failed to write \"" + key + "\": no writable properties file");
+            return;
+        }
+        TermuxPropertiesFile propertiesFile = new TermuxPropertiesFile(file);
         if (!propertiesFile.setProperty(key, value)) {
-            Logger.logError(LOG_TAG, "Failed to write \"" + key + "\" to \"" + propertiesFile.getFile().getAbsolutePath() + "\"");
+            Logger.logError(LOG_TAG, "Failed to write \"" + key + "\" to \"" + file.getAbsolutePath() + "\"");
             return;
         }
         mProperties.loadTermuxPropertiesFromDisk();
@@ -164,9 +166,14 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
     }
 
     private boolean removeProperties(@NonNull Collection<String> keys) {
-        TermuxPropertiesFile propertiesFile = new TermuxPropertiesFile(getWritablePropertiesFile());
+        File file = getWritablePropertiesFile();
+        if (file == null) {
+            Logger.logError(LOG_TAG, "Failed to remove properties: no writable properties file");
+            return false;
+        }
+        TermuxPropertiesFile propertiesFile = new TermuxPropertiesFile(file);
         if (!propertiesFile.removeProperties(keys)) {
-            Logger.logError(LOG_TAG, "Failed to remove properties from \"" + propertiesFile.getFile().getAbsolutePath() + "\"");
+            Logger.logError(LOG_TAG, "Failed to remove properties from \"" + file.getAbsolutePath() + "\"");
             return false;
         }
         mProperties.loadTermuxPropertiesFromDisk();

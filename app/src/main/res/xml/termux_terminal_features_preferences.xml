@@ -23,6 +23,13 @@
             app:title="@string/termux_terminal_clipboard_writes_title" />
 
         <SwitchPreferenceCompat
+            app:dependency="terminal-clipboard-writes"
+            app:key="terminal-clipboard-writes-always"
+            app:summaryOff="@string/termux_terminal_clipboard_writes_always_off"
+            app:summaryOn="@string/termux_terminal_clipboard_writes_always_on"
+            app:title="@string/termux_terminal_clipboard_writes_always_title" />
+
+        <SwitchPreferenceCompat
             app:key="terminal-clipboard-reads"
             app:summaryOff="@string/termux_terminal_clipboard_reads_off"
             app:summaryOn="@string/termux_terminal_clipboard_reads_on"

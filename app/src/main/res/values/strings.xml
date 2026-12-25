@@ -210,6 +210,9 @@
             <string name="termux_terminal_clipboard_writes_title">Allow clipboard writes (OSC 52/5522)</string>
             <string name="termux_terminal_clipboard_writes_off">Ignore terminal OSC 52/5522 clipboard writes and clears. Off by default.</string>
             <string name="termux_terminal_clipboard_writes_on">Ask before terminal output using OSC 52/5522 writes or clears the Android clipboard.</string>
+            <string name="termux_terminal_clipboard_writes_always_title">Skip clipboard write prompts (always allow)</string>
+            <string name="termux_terminal_clipboard_writes_always_off">Ask before terminal OSC 52/5522 writes or clears the Android clipboard. Off by default.</string>
+            <string name="termux_terminal_clipboard_writes_always_on">Allow terminal OSC 52/5522 writes and clears without asking while clipboard writes are enabled.</string>
             <string name="termux_terminal_clipboard_reads_title">Allow clipboard reads (OSC 52/5522)</string>
             <string name="termux_terminal_clipboard_reads_off">Deny terminal OSC 52/5522 clipboard reads with an empty reply. Off by default; programs cannot read copied text.</string>
             <string name="termux_terminal_clipboard_reads_on">Allow terminal programs using OSC 52/5522 to read the Android clipboard while the terminal is visible; programs can read copied text.</string>

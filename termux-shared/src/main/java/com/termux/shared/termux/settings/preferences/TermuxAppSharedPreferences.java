@@ -268,12 +268,4 @@ public class TermuxAppSharedPreferences extends AppSharedPreferences {
         SharedPreferenceUtils.setBoolean(mSharedPreferences, TERMUX_APP.KEY_GHOSTTY_VT_ENABLED, value, false);
     }
 
-    public boolean areTerminalClipboardWritesAlwaysAllowed() {
-        return SharedPreferenceUtils.getBoolean(mSharedPreferences, TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, TERMUX_APP.DEFAULT_VALUE_TERMINAL_CLIPBOARD_WRITES_ALWAYS);
-    }
-
-    public void setTerminalClipboardWritesAlwaysAllowed(boolean value) {
-        SharedPreferenceUtils.setBoolean(mSharedPreferences, TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, value, false);
-    }
-
 }

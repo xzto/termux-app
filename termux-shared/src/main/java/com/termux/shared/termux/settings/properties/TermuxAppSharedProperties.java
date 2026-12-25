@@ -51,6 +51,10 @@ public class TermuxAppSharedProperties extends TermuxSharedProperties {
         return getBooleanProperty(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES);
     }
 
+    public boolean areTerminalClipboardWritesAlwaysAllowed() {
+        return getBooleanProperty(TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS);
+    }
+
     public boolean isTerminalResizeWindowEnabled() {
         return getBooleanProperty(TermuxPropertyConstants.KEY_TERMINAL_RESIZE_WINDOW);
     }

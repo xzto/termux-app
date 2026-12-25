@@ -157,6 +157,11 @@ public final class TermuxPropertyConstants {
 
 
 
+    /** Defines the key for whether terminal OSC 52/5522 clipboard writes and clears skip prompts */
+    public static final String KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS =  "terminal-clipboard-writes-always"; // Default: "terminal-clipboard-writes-always"
+
+
+
     /** Defines the key for whether terminal CSI 8 t / DECCOLM resize-window requests are enabled */
     public static final String KEY_TERMINAL_RESIZE_WINDOW =  "terminal-resize-window"; // Default: "terminal-resize-window"
 
@@ -472,6 +477,7 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_NOTIFICATIONS,
         KEY_TERMINAL_CLIPBOARD_READS,
         KEY_TERMINAL_CLIPBOARD_WRITES,
+        KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS,
         KEY_TERMINAL_RESIZE_WINDOW,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
         KEY_USE_CTRL_SPACE_WORKAROUND,
@@ -534,6 +540,7 @@ public final class TermuxPropertyConstants {
         KEY_TERMINAL_NOTIFICATIONS,
         KEY_TERMINAL_CLIPBOARD_READS,
         KEY_TERMINAL_CLIPBOARD_WRITES,
+        KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS,
         KEY_TERMINAL_RESIZE_WINDOW,
         KEY_TERMINAL_ONCLICK_URL_OPEN,
         KEY_USE_CTRL_SPACE_WORKAROUND,

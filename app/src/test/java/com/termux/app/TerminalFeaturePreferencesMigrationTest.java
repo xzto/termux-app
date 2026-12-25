@@ -48,6 +48,7 @@ public class TerminalFeaturePreferencesMigrationTest {
             .remove(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_NOTIFICATIONS)
             .remove(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_READS)
             .remove(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES)
+            .remove(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS)
             .commit();
     }
 
@@ -65,6 +66,7 @@ public class TerminalFeaturePreferencesMigrationTest {
             .putBoolean(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_NOTIFICATIONS, true)
             .putBoolean(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_READS, true)
             .putBoolean(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES, true)
+            .putBoolean(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, true)
             .commit();
 
         TermuxApplication.migrateLegacyTerminalFeaturePreferences(mContext, mProperties);
@@ -72,22 +74,28 @@ public class TerminalFeaturePreferencesMigrationTest {
         Assert.assertTrue(mProperties.areTerminalNotificationsEnabled());
         Assert.assertTrue(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertTrue(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertTrue(mProperties.areTerminalClipboardWritesAlwaysAllowed());
         String content = fileContent();
         Assert.assertTrue(content.contains("terminal-notifications=true"));
         Assert.assertTrue(content.contains("terminal-clipboard-reads=true"));
         Assert.assertTrue(content.contains("terminal-clipboard-writes=true"));
+        Assert.assertTrue(content.contains("terminal-clipboard-writes-always=true"));
         Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_NOTIFICATIONS));
         Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_READS));
         Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES));
+        Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS));
     }
 
     @Test
     public void existingPropertiesWinAndFalseLegacyValuesAreCleared() throws Exception {
         TerminalTestProperties.setProperty(mProperties,
             TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS, "false");
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, "false");
         mLegacy.edit()
             .putBoolean(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_NOTIFICATIONS, true)
             .putBoolean(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_READS, false)
+            .putBoolean(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, true)
             .commit();
 
         TermuxApplication.migrateLegacyTerminalFeaturePreferences(mContext, mProperties);
@@ -95,8 +103,11 @@ public class TerminalFeaturePreferencesMigrationTest {
         Assert.assertFalse(mProperties.areTerminalNotificationsEnabled());
         Assert.assertTrue(fileContent().contains("terminal-notifications=false"));
         Assert.assertFalse(mProperties.areTerminalClipboardReadsEnabled());
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesAlwaysAllowed());
+        Assert.assertTrue(fileContent().contains("terminal-clipboard-writes-always=false"));
         Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_NOTIFICATIONS));
         Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_READS));
+        Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS));
     }
 
     @Test
@@ -104,15 +115,19 @@ public class TerminalFeaturePreferencesMigrationTest {
         mLegacy.edit()
             .putString(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_NOTIFICATIONS, "corrupt")
             .putBoolean(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_READS, true)
+            .putString(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS, "corrupt")
             .commit();
 
         TermuxApplication.migrateLegacyTerminalFeaturePreferences(mContext, mProperties);
 
         Assert.assertFalse(mProperties.areTerminalNotificationsEnabled());
         Assert.assertTrue(mProperties.areTerminalClipboardReadsEnabled());
+        Assert.assertFalse(mProperties.areTerminalClipboardWritesAlwaysAllowed());
         Assert.assertFalse(fileContent().contains("terminal-notifications=true"));
+        Assert.assertFalse(fileContent().contains("terminal-clipboard-writes-always=true"));
         Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_NOTIFICATIONS));
         Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_READS));
+        Assert.assertFalse(mLegacy.contains(TermuxPreferenceConstants.TERMUX_APP.KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS));
     }
 
     @Test

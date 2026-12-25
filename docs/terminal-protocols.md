@@ -11,7 +11,7 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 | OSC 9 / OSC 777 notifications | Supported | Bounded display; opt-in with `terminal-notifications=true`. |
 | OSC 99 notifications | Supported (subset) | Title/body/close only; queries, icons, buttons and sounds are ignored. |
 | OSC 9;4 progress | Supported | Progress state and value exposed. |
-| OSC 52 clipboard | Supported (default `c`) | Opt-in with `terminal-clipboard-writes=true` (confirmation for writes; Always allow persists `terminal_clipboard_writes_always`) and `terminal-clipboard-reads=true` (otherwise empty reply); native sessions use the pinned clipboard callbacks, legacy raw scanner remains for direct tests; rate and size bounds. Non-`c` selections are gated by policy. |
+| OSC 52 clipboard | Supported (default `c`) | Opt-in with `terminal-clipboard-writes=true` (confirmation for writes; `terminal-clipboard-writes-always=true` skips prompts while writes stay enabled, legacy `terminal_clipboard_writes_always` migrated once) and `terminal-clipboard-reads=true` (otherwise empty reply); native sessions use the pinned clipboard callbacks, legacy raw scanner remains for direct tests; rate and size bounds. Non-`c` selections are gated by policy. |
 | OSC 21 Kitty color | Supported | Handled internally. |
 | OSC 7 / OSC 1337 `CurrentDir` | Supported (capture only) | Parsed and captured; no app consumer yet. |
 | Mouse reporting modes + SGR | Supported | Buttons, motion, wheel and modifiers across X10/UTF-8/SGR/URXVT/SGR-Pixels; right/middle/hover routed while tracking is active. `XTSHIFTESCAPE` is planned. |

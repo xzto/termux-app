@@ -3,6 +3,8 @@ package com.termux.shared.termux.settings.properties;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.termux.shared.file.FileUtils;
+import com.termux.shared.file.filesystem.FileType;
 import com.termux.shared.logger.Logger;
 import com.termux.shared.termux.TermuxConstants;
 
@@ -35,6 +37,45 @@ public final class TermuxPropertiesFile {
     @NonNull
     public static TermuxPropertiesFile forPrimaryFile() {
         return new TermuxPropertiesFile(TermuxConstants.TERMUX_PROPERTIES_PRIMARY_FILE);
+    }
+
+    /**
+     * Resolve the properties file to write to. Falls back to the primary path only when nothing
+     * exists there at all, so symlinks, directories and unreadable files are never replaced.
+     */
+    @Nullable
+    public static File getWritableFile(@Nullable File loadedPropertiesFile) {
+        return getWritableFile(loadedPropertiesFile, TermuxConstants.TERMUX_PROPERTIES_PRIMARY_FILE);
+    }
+
+    @Nullable
+    public static File getWritableFile(@Nullable File loadedPropertiesFile,
+                                       @Nullable File primaryPropertiesFile) {
+        if (loadedPropertiesFile != null) return loadedPropertiesFile;
+        if (primaryPropertiesFile == null) return null;
+        String primaryPath = primaryPropertiesFile.getPath();
+        FileType primaryType = FileUtils.getFileType(primaryPath, false);
+        // lstat reports symlinks as SYMLINK, including dangling ones. Some filesystems report a
+        // non-NO_EXIST type for a missing path, so also require no directory entry at that path.
+        boolean missing = primaryType == FileType.NO_EXIST
+            || (primaryType != FileType.SYMLINK && !primaryPropertiesFile.exists()
+                && !hasDirectoryEntry(primaryPropertiesFile));
+        if (missing && !FileUtils.symlinkFileExists(primaryPath)) {
+            return primaryPropertiesFile;
+        }
+        return null;
+    }
+
+    private static boolean hasDirectoryEntry(@NonNull File file) {
+        File parent = file.getParentFile();
+        String name = file.getName();
+        if (parent == null || name.isEmpty()) return false;
+        String[] entries = parent.list();
+        if (entries == null) return false;
+        for (String entry : entries) {
+            if (name.equals(entry)) return true;
+        }
+        return false;
     }
 
     @NonNull
