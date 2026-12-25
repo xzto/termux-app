@@ -202,6 +202,26 @@ public class TermuxPropertiesFileTest {
     }
 
     @Test
+    public void setPropertyCollapsesDuplicateLinesToSingleValueAtLastOccurrence() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "foo=old1\nbar=keep\nfoo=old2\nbaz=keep\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
+
+        Assert.assertEquals("bar=keep\nfoo=new\nbaz=keep\n", read(file));
+    }
+
+    @Test
+    public void setPropertyCollapsesDuplicateLinesAfterInclude() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "foo=old1\ninclude = extra.properties\nfoo=old2\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
+
+        Assert.assertEquals("include = extra.properties\nfoo=new\n", read(file));
+    }
+
+    @Test
     public void setPropertyArrayMovesAfterIncludeAndRemovesStaleLines() throws Exception {
         File file = tempPropertiesFile();
         write(file,

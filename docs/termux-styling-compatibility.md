@@ -79,6 +79,8 @@ been built or installed. The fork's consumer-side file contract was exercised
 on the x86_64 API 33 lab: `colors.properties` theme keys with Catppuccin
 Latte/Mocha, `mode` filtering, `night-mode-terminal` light/dark reporting,
 concrete-scheme fallback, comment-only Default reset, and the settings theme
-pickers/warnings. `selection` rendering is JVM-tested only, and ARM64 runtime
-is unverified. Treat Termux:Styling interoperability above as the intended
-file contract, not a tested integration.
+pickers/warnings. Selection rendering was visually confirmed in both light and
+dark mode by the user on the x86_64 API 33 device; automated pixel-level
+selection contrast tests remain JVM-only, and ARM64 runtime is unverified. Treat
+Termux:Styling interoperability above as the intended file contract, not a tested
+integration.

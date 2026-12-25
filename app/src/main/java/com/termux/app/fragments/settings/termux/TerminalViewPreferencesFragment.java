@@ -65,15 +65,10 @@ public class TerminalViewPreferencesFragment extends PreferenceFragmentCompat {
     private void showThemePicker(Context context, TerminalThemeStore store,
                                  ThemePreference control, List<ThemePreference> themePreferences) {
         List<String> values = new ArrayList<>();
-        values.add("");
         List<CharSequence> labels = new ArrayList<>();
-        labels.add(context.getString(R.string.termux_theme_none));
-        for (TerminalTheme.ThemeInfo info : store.listForMode(control.mode)) {
-            values.add(info.name);
-            labels.add(info.name);
-        }
         String current = selectedTheme(store, control.propertyKey);
-        int checked = values.indexOf(current == null ? "" : current);
+        int checked = buildThemeChoices(context, values, labels,
+            store.listForMode(control.mode), current);
         new AlertDialog.Builder(context)
             .setTitle(control.preference.getTitle())
             .setSingleChoiceItems(labels.toArray(new CharSequence[0]), checked,
@@ -86,6 +81,25 @@ public class TerminalViewPreferencesFragment extends PreferenceFragmentCompat {
                 })
             .setNegativeButton(android.R.string.cancel, null)
             .show();
+    }
+
+    static int buildThemeChoices(Context context, List<String> values,
+                                 List<CharSequence> labels,
+                                 List<TerminalTheme.ThemeInfo> themes, String current) {
+        values.add("");
+        labels.add(context.getString(R.string.termux_theme_none));
+        for (TerminalTheme.ThemeInfo info : themes) {
+            values.add(info.name);
+            labels.add(info.name);
+        }
+        String selected = current == null ? "" : current;
+        int checked = values.indexOf(selected);
+        if (checked < 0) {
+            values.add(selected);
+            labels.add(context.getString(R.string.termux_theme_unavailable, selected));
+            checked = values.size() - 1;
+        }
+        return checked;
     }
 
     static void updateThemeSummaries(Context context, TerminalThemeStore store,

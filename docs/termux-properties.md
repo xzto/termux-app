@@ -27,6 +27,9 @@ include: extra/keys.properties
 - No shell expansion is performed (`~`, `$VAR` and backticks are not expanded), and
   URLs/URIs (`https://`, `file:`, `content:` etc.) are rejected. Paths escaped with
   Java properties escapes, such as `my\ file.properties`, work as usual.
+- `#` and `!` start a comment only at the beginning of a line. Inline comments after
+  a value are not stripped and become part of the value, matching standard Java
+  `Properties` behavior.
 
 ## Limits and safety
 
@@ -52,7 +55,8 @@ included file is ignored as a whole. Warnings are written to logcat with the
 `key-remap` maps keyboard chords to another key or a built-in terminal action. Each
 `key-remap` line adds one `source=target` entry in order, so repeated lines form an
 ordered array. An absent, empty or `disabled` value keeps the default behavior with
-no remapping.
+no remapping. Mixing `disabled` or an empty entry with mappings in the same value
+segment is invalid and fails safe by yielding no remaps.
 
 ```properties
 key-remap = ctrl+backspace = alt+backspace
@@ -88,11 +92,19 @@ key-remap = ctrl+shift+v = paste
   `ctrl+backspace=alt+backspace` sends the matching protocol sequence when
   enhanced keyboard modes are active.
 - A matched remap consumes both key down and key up; the original chord is never
-  sent to the PTY. Unmatched chords and plain keys pass through unchanged. Remaps
-  are evaluated before client shortcuts, so configured session shortcuts such as
+  sent to the PTY. Unmatched chords and plain keys pass through unchanged.
+- Remaps are evaluated before client shortcuts. A remap source that matches a
+  configured `shortcut.*` chord shadows that shortcut: the chord is consumed and
+  performs the remap instead of the shortcut. A remap target key, even when it
+  equals a configured shortcut chord, goes through the backend key encoder/PTY and
+  never re-triggers shortcut handling. Configured session shortcuts such as
   Ctrl+Shift+T/N/P/R/S/Q and Ctrl+Shift+digit continue to work unless explicitly
   remapped. Session shortcuts are unbound unless set with `shortcut.*` properties;
   the original Ctrl+Alt hardware shortcuts remain available.
+- Duplicate `shortcut.*` chords are allowed. When multiple configured shortcuts
+  share a chord, the later entry in the shortcut definition order takes precedence
+  (the number shortcuts are defined first, so an explicit action shortcut overrides
+  a conflicting number shortcut).
 - Input is validated when saved or reloaded: malformed entries, empty entries,
   unknown modifiers/keys/actions, duplicate sources and lists longer than 64
   entries are rejected. The setting is edited one mapping per line under
@@ -118,14 +130,24 @@ them through **Settings -> Termux -> Terminal Features** writes there and refres
 sessions where supported.
 
 ```properties
-terminal-notifications=true           # OSC 9/777/99 notifications
-terminal-clipboard-writes=true        # OSC 52 / OSC 5522 writes and clears
-terminal-clipboard-writes-always=true # skip write prompts while writes are enabled
-terminal-clipboard-reads=true         # allow reads (visible activity, rate limited)
-terminal-resize-window=true           # allow CSI 8 t / DECCOLM resize requests
-night-mode=system                     # UI only: true/false/system
-night-mode-terminal=system            # terminal palette: light/dark/system/follow-ui
+# terminal-notifications: OSC 9/777/99 notifications
+terminal-notifications=true
+# terminal-clipboard-writes: OSC 52 / OSC 5522 writes and clears
+terminal-clipboard-writes=true
+# terminal-clipboard-writes-always: skip write prompts while writes are enabled
+terminal-clipboard-writes-always=true
+# terminal-clipboard-reads: allow reads (visible activity, rate limited)
+terminal-clipboard-reads=true
+# terminal-resize-window: allow CSI 8 t / DECCOLM resize requests
+terminal-resize-window=true
+# night-mode: UI only: true/false/system
+night-mode=system
+# night-mode-terminal: terminal palette: light/dark/system/follow-ui
+night-mode-terminal=system
 ```
+
+Do not append inline comments to property values; they are not stripped (see
+[Syntax](#syntax)).
 
 `terminal-clipboard-writes-always` defaults off and is inactive while writes are disabled.
 

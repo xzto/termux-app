@@ -85,8 +85,9 @@ public final class TermuxPropertiesFile {
     }
 
     /**
-     * Set the value for a key in the properties file. Existing occurrences are replaced in place
-     * and the key is appended if it does not exist yet. A {@code null} value removes the key.
+     * Set the value for a key in the properties file. Existing occurrences are collapsed to one
+     * line at the last occurrence and the key is appended if it does not exist yet. A
+     * {@code null} value removes the key.
      *
      * @param key The property key.
      * @param value The literal property value, or {@code null} to remove the key.
@@ -197,20 +198,17 @@ public final class TermuxPropertiesFile {
                     boolean updateLine = updateKey != null && lineKey != null
                         && lineKey.equals(updateKey);
                     if (lineKey != null && (removeKeys.contains(lineKey)
-                        || (updateLine && (moveUpdateToEnd || arrayMode)))) {
-                        if (arrayMode && updateLine && !moveUpdateToEnd
-                            && i == lastUpdateIndex) {
-                            newLines.addAll(updateLines);
-                            updated = true;
-                        }
+                        || (updateLine && moveUpdateToEnd))) {
                         inContinuation = isContinuationLine(line);
                         skippingContinuation = inContinuation;
                         continue;
                     }
 
-                    if (updateLine && !moveUpdateToEnd && !arrayMode) {
-                        newLines.addAll(updateLines);
-                        updated = true;
+                    if (updateLine) {
+                        if (i == lastUpdateIndex) {
+                            newLines.addAll(updateLines);
+                            updated = true;
+                        }
                         inContinuation = isContinuationLine(line);
                         skippingContinuation = inContinuation;
                         continue;

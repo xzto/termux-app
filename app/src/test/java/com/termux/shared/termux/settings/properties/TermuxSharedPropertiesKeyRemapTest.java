@@ -129,6 +129,22 @@ public class TermuxSharedPropertiesKeyRemapTest {
     }
 
     @Test
+    public void mixedDisabledOrEmptyWithMappingsProducesNoRemaps() throws Exception {
+        File file = mProperties.getPropertiesFile();
+        Files.write(file.toPath(), (
+            "key-remap=disabled\n"
+                + "key-remap=ctrl+backspace=alt+backspace\n").getBytes(StandardCharsets.UTF_8));
+        mProperties.loadTermuxPropertiesFromDisk();
+        Assert.assertTrue(mProperties.getKeyRemaps().isEmpty());
+
+        Files.write(file.toPath(), (
+            "key-remap=\n"
+                + "key-remap=ctrl+backspace=alt+backspace\n").getBytes(StandardCharsets.UTF_8));
+        mProperties.loadTermuxPropertiesFromDisk();
+        Assert.assertTrue(mProperties.getKeyRemaps().isEmpty());
+    }
+
+    @Test
     public void invalidValueProducesNoRemapsInsteadOfFailingLoad() {
         TerminalTestProperties.setProperty(mProperties, TermuxPropertyConstants.KEY_KEY_REMAP,
             "ctrl+backspace=not-a-key");

@@ -703,6 +703,40 @@ public class KeyRemapRoutingTest {
     }
 
     @Test
+    public void remapSourceShadowsConfiguredShortcutAndPerformsRemap() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
+        harness.setProperty(TermuxPropertyConstants.KEY_KEY_REMAP,
+            "ctrl+shift+t=alt+backspace");
+        harness.tap(KeyEvent.KEYCODE_T, CTRL_SHIFT);
+
+        Assert.assertTrue(harness.sessionClient.added.isEmpty());
+        assertPressAndRelease(harness, TerminalKeyEvent.Key.BACKSPACE, TerminalKeyEvent.MOD_ALT);
+        Assert.assertTrue(harness.writes.isEmpty());
+    }
+
+    @Test
+    public void remapTargetMatchingShortcutGoesToEncoderNotShortcutHandling() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
+        harness.setProperty(TermuxPropertyConstants.KEY_KEY_REMAP,
+            "ctrl+backspace=ctrl+shift+t");
+        harness.tap(KeyEvent.KEYCODE_DEL, CTRL);
+
+        Assert.assertTrue(harness.sessionClient.added.isEmpty());
+        Assert.assertEquals(2, harness.backend.events.size());
+        TerminalKeyEvent press = harness.backend.events.get(0);
+        Assert.assertEquals(TerminalKeyEvent.Key.T, press.key);
+        Assert.assertEquals(TerminalKeyEvent.Action.PRESS, press.action);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_SHIFT, press.mods);
+        TerminalKeyEvent release = harness.backend.events.get(1);
+        Assert.assertEquals(TerminalKeyEvent.Key.T, release.key);
+        Assert.assertEquals(TerminalKeyEvent.Action.RELEASE, release.action);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_SHIFT, release.mods);
+        Assert.assertTrue(harness.writes.isEmpty());
+    }
+
+    @Test
     public void matchedActionConsumesKeyUp() throws Exception {
         for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, "ctrl+shift+c=copy");

@@ -350,6 +350,7 @@
             <string name="termux_theme_dark_summary">Theme from ~/.termux/themes/ used in dark mode. Default: none.</string>
 
             <string name="termux_theme_none">None</string>
+            <string name="termux_theme_unavailable">%1$s (unavailable)</string>
             <string name="termux_theme_coexistence_warning">Warning: colors.properties also contains concrete color entries; theme keys override them.</string>
 
 
