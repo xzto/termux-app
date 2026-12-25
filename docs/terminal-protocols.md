@@ -14,7 +14,7 @@ Features are grouped by the strongest evidence currently available. Device/runti
 - **Kitty graphics**: direct RGB/RGBA/gray and embedded PNG; bounded storage, placement and animation. Earlier baseline verified direct RGB/RGBA/PNG output, a real cat image visible, and cleanup. File, temp-file and shared-memory mediums are excluded (see below).
 - **Kitty keyboard + xterm modifyOtherKeys**: both input encodings are handled. Earlier baseline covered the Kitty keyboard showcase; xterm modifyOtherKeys has host/JVM/build coverage only.
 - **Session environment and terminfo**: `TERM=xterm-termux-ghostty` and the installed `xterm-termux-ghostty` terminfo entry were verified in the earlier baseline.
-- **Basic showcase flows**: earlier baseline exercised basic protocol showcase flows; a deliberate full 19-showcase rerun was not performed after late features.
+- **Basic showcase flows**: earlier baseline exercised basic protocol showcase flows; a deliberate full 20-showcase rerun was not performed after late features.
 - **Old settings UI**: the previous settings UI was exercised in the earlier baseline; the dedicated settings page and search are not device-verified.
 
 ### Host native + JVM/Robolectric + default x86_64 build; not device-runtime verified
@@ -42,7 +42,7 @@ Features are grouped by the strongest evidence currently available. Device/runti
 ### JVM/Robolectric + build only; no device runtime
 - **Extra-key `SHIFT`/backtab and toolbar colors**: active `SHIFT` encodes Shift+Tab/arrows through the Ghostty key path, one-shot sticky modifiers clear on handled shortcuts/session-manager keys, and both the extra-keys bar and swipe-to text input follow the active terminal palette. Derived colors target 4.5:1 normal/hint/selected text and 3:1 cursor, focus border, handles and active background; selection background reaches 3:1 when the base foreground/background contrast allows, else at least 1.5:1 while keeping selected text 4.5:1. Palettes below 7:1 use high-contrast black/white text, and palettes below 1.5:1 or invalid colors fall back to the app theme. Covered with JVM/Robolectric and a fake backend only; no device runtime verification yet.
 - **OSC 1337 `Copy` + non-`c` OSC 52 selections (text)**: text writes use the same confirmation path; selections are gated by policy. Direct coverage is conservative and low.
-- **Light/dark terminal themes**: `theme-light` / `theme-dark` select bounded `~/.termux/themes/<name>.properties` files (`colors.properties` format; `selection` is validated for compatibility but ignored by the renderer) following `night-mode` (`true`/`false`/`system`), with safe name/path validation and fallback to `colors.properties` or defaults; applied to Ghostty sessions at service initialization, session creation, reload and night-mode changes, with one resolved dark/light decision shared by palette and color scheme. Catppuccin presets are included. Theme files were installed live, but there is no visual or system-theme-switch device test.
+- **Light/dark terminal themes**: `theme-light` / `theme-dark` select bounded `~/.termux/themes/<name>.properties` files (`colors.properties` format; `selection` is validated for compatibility but ignored by the renderer) following `night-mode` (`true`/`false`/`system`), with safe name/path validation and fallback to `colors.properties` or defaults; applied to Ghostty sessions at service initialization, session creation, reload and night-mode changes, with one resolved dark/light decision shared by palette and color scheme. Catppuccin Latte/Mocha preset files are included in the lab Termux assets. Theme files were installed live, but there is no visual or system-theme-switch device test.
 
 ### Host/build only; no direct device tests
 
@@ -68,10 +68,10 @@ All of these are JVM/Robolectric + default x86_64 build only, not device-runtime
 ## Confidence / testing gaps
 
 - **Overall confidence**: the core Ghostty foundation (viewport/renderer, Kitty graphics, Kitty keyboard showcase, TERM/terminfo setup) has high confidence from the earlier x86_64 API33 lab baseline. Newer protocol slices have medium confidence from host native, JVM/Robolectric and default x86_64 build coverage. Android UI integration paths (permissions, clipboard, hyperlink chooser, themes, keyboard/UI flows) have low or untested confidence until a lab pass.
-- No full deliberate 19-showcase rerun has been done after late features.
+- No full deliberate 20-showcase rerun has been done after late features.
 - Many Android UI, permission, clipboard, chooser, theme and keyboard paths are only unit-tested.
 - Recent instrumentation tests compiled but were not executed on the lab.
 - Device/lab runtime validation is x86_64 API33 only; there is no ARM64 runtime validation.
 - Runtime checks still cover the earlier opt-in x86_64 lab baseline only; after promotion default debug and release builds ship Ghostty for arm64-v8a and x86_64 with minSdk/targetSdk 29, and no device/lab pass has been rerun. The Java backend classes have been deleted.
-- OSC 99 parser fix has host native and JVM/Robolectric coverage only; no device runtime verification.
+- OSC 99 defaults, metadata handling and occasion fixes have host native and JVM/Robolectric coverage only; no device runtime verification.
 - Remaining feature gaps: OSC 1337 Copy/non-`c` selections have conservative low direct coverage; key-remap has JVM/Robolectric + default x86_64 build coverage only and no device keyboard test.

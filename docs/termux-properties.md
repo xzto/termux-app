@@ -96,6 +96,28 @@ background, popups use the active text/background colors, and the bar border fol
 the terminal foreground. An active `SHIFT` with `TAB`, arrow or other key buttons uses the same
 Ghostty key-encoding path as a physical Shift chord.
 
+## Terminal feature toggles and themes
+
+Terminal features default off and are configured in the same properties file; changing
+them through **Settings -> Termux -> Terminal Features** writes there and refreshes live
+sessions where supported.
+
+```properties
+terminal-notifications=true           # OSC 9/777/99 notifications
+terminal-clipboard-writes=true        # OSC 52 / OSC 5522 writes and clears
+terminal-clipboard-writes-always=true # skip write prompts while writes are enabled
+terminal-clipboard-reads=true         # allow reads (visible activity, rate limited)
+terminal-resize-window=true           # allow CSI 8 t / DECCOLM resize requests
+night-mode=system                     # true/false/system
+theme-light=catppuccin-latte
+theme-dark=catppuccin-mocha
+```
+
+`terminal-clipboard-writes-always` defaults off and is inactive while writes are disabled.
+`theme-light` and `theme-dark` name files in `~/.termux/themes/` (for example the lab's
+Catppuccin Latte/Mocha presets); unset or invalid themes fall back to `colors.properties`
+and then the built-in defaults.
+
 ## Editing and settings
 
 The settings UI and `TermuxPropertiesFile` only modify the currently loaded properties
