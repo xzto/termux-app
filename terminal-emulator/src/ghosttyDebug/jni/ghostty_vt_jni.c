@@ -1062,6 +1062,15 @@ Java_com_termux_terminal_GhosttyVt_nativeState(JNIEnv *env, jclass cls, jlong ha
 }
 
 JNIEXPORT jintArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeMouseState(JNIEnv *env, jclass cls, jlong handle) {
+    (void)cls;
+    int32_t shape, shift_capture;
+    if (!vt_get_mouse_state(owner(handle), &shape, &shift_capture)) return NULL;
+    int32_t words[2] = {shape, shift_capture};
+    return copy_int_array(env, words, 2);
+}
+
+JNIEXPORT jintArray JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeCopyRow(JNIEnv *env, jclass cls, jlong handle,
                                               jint external_row) {
     (void)cls;

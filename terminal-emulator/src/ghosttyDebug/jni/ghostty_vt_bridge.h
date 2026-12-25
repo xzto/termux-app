@@ -110,6 +110,12 @@ typedef enum {
 #define VT_FOCUS_OUTPUT_LIMIT 8u
 #define VT_COLOR_SCHEME_OUTPUT_LIMIT 16u
 #define VT_MOUSE_OUTPUT_LIMIT 128u
+// OSC 22 shapes use the pinned GhosttyMouseShape values; unknown values map to default.
+#define VT_MOUSE_SHAPE_DEFAULT 0
+#define VT_MOUSE_SHAPE_MAX 33
+#define VT_MOUSE_SHIFT_CAPTURE_UNSET 0
+#define VT_MOUSE_SHIFT_CAPTURE_FALSE 1
+#define VT_MOUSE_SHIFT_CAPTURE_TRUE 2
 #define VT_MODE_FOCUS_EVENT 1004u
 #define VT_MODE_SYNCHRONIZED_OUTPUT 2026u
 #define VT_MODE_REPORT_COLOR_SCHEME 2031u
@@ -345,6 +351,9 @@ int32_t *vt_snapshot(GhosttyVt *vt, size_t *word_count);
 // Bounded viewport state, rows and color surfaces. All functions return false
 // or NULL without partial output on invalid arguments or limits.
 bool vt_get_state(GhosttyVt *vt, VtState *out);
+// Current OSC 22 pointer shape (VT_MOUSE_SHAPE_*) and XTSHIFTESCAPE state
+// (VT_MOUSE_SHIFT_CAPTURE_*). Invalid or missing shape state reports default.
+bool vt_get_mouse_state(const GhosttyVt *vt, int32_t *pointer_shape, int32_t *shift_capture);
 
 // Packed row copy at an external row coordinate (-history_rows .. rows-1).
 // Header: external row, columns, wrapped flag, UTF-16 length, total words, 0.

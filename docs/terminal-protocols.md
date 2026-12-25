@@ -14,7 +14,9 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 - **OSC 52 clipboard (default `c`)**: opt-in with `terminal-clipboard-writes=true` (confirmation for writes; `terminal-clipboard-writes-always=true` skips prompts while writes stay enabled, legacy `terminal_clipboard_writes_always` migrated once) and `terminal-clipboard-reads=true` (otherwise empty reply); native sessions use the pinned clipboard callbacks, legacy raw scanner remains for direct tests; rate and size bounds. Non-`c` selections are gated by policy.
 - **OSC 21 Kitty color**: handled internally.
 - **OSC 7 / OSC 1337 `CurrentDir` (capture only)**: parsed and captured; no app consumer yet.
-- **Mouse reporting modes + SGR**: buttons, motion, wheel and modifiers across X10/UTF-8/SGR/URXVT/SGR-Pixels; right/middle/hover routed while tracking is active. `XTSHIFTESCAPE` is planned.
+- **Mouse reporting modes + SGR**: buttons, motion, wheel and modifiers across X10/UTF-8/SGR/URXVT/SGR-Pixels; right/middle/hover routed while tracking is active.
+- **OSC 22 pointer shape**: bounded shape query from libghostty (`text` initial, unknown names ignored, empty resets to `text`); mouse/stylus hover maps to Android system `PointerIcon`s on API 24+ with default fallback (no-op pre-24).
+- **`XTSHIFTESCAPE`**: capture toggle for Shift+mouse reporting; unset/false lets Shift bypass mouse tracking and keeps existing click, motion, wheel and hover gesture behavior, while true sends Shift reports to the application. Java/default backends keep reporting Shift mouse events as before.
 - **OSC 5522 Kitty clipboard + mode 5522 paste (text MIME only)**: strict text MIME validation, 64 KiB write cap, opt-in reads/rate limit, async confirmation (`EBUSY`), bounded password grants cleared on RIS/reset/close, mode 5522 listing paste events.
 - **OSC 1337 `Copy` + non-`c` OSC 52 selections (text)**: text writes use the same confirmation path; selections gated by policy.
 - **Paste safety, native paste API, mode 2004 (native backend)**: `ghostty_terminal_paste` replaces C0/DEL/C1 controls with spaces, frames mode 2004 once or emits mode 5522 paste events; 64 KiB UTF-8 cap shared with Java's `TerminalPaste` policy, which strips controls and frames Java/default pastes.
@@ -29,8 +31,6 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 
 ## Planned / queued
 
-- **`XTSHIFTESCAPE`**: mouse shift-escape reporting.
-- **OSC 22 pointer shape**: not current.
 - **Identity/query callbacks (`XTVERSION`, DA, ENQ)**: planned optional query responses.
 
 ## Not supported / excluded

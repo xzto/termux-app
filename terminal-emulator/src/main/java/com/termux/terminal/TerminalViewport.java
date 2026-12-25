@@ -87,6 +87,56 @@ public interface TerminalViewport {
 
     boolean isBracketedPasteMode();
 
+    // Pointer shape and mouse shift capture (OSC 22 / XTSHIFTESCAPE)
+
+    int POINTER_SHAPE_DEFAULT = 0;
+    int POINTER_SHAPE_CONTEXT_MENU = 1;
+    int POINTER_SHAPE_HELP = 2;
+    int POINTER_SHAPE_POINTER = 3;
+    int POINTER_SHAPE_PROGRESS = 4;
+    int POINTER_SHAPE_WAIT = 5;
+    int POINTER_SHAPE_CELL = 6;
+    int POINTER_SHAPE_CROSSHAIR = 7;
+    int POINTER_SHAPE_TEXT = 8;
+    int POINTER_SHAPE_VERTICAL_TEXT = 9;
+    int POINTER_SHAPE_ALIAS = 10;
+    int POINTER_SHAPE_COPY = 11;
+    int POINTER_SHAPE_MOVE = 12;
+    int POINTER_SHAPE_NO_DROP = 13;
+    int POINTER_SHAPE_NOT_ALLOWED = 14;
+    int POINTER_SHAPE_GRAB = 15;
+    int POINTER_SHAPE_GRABBING = 16;
+    int POINTER_SHAPE_ALL_SCROLL = 17;
+    int POINTER_SHAPE_COL_RESIZE = 18;
+    int POINTER_SHAPE_ROW_RESIZE = 19;
+    int POINTER_SHAPE_N_RESIZE = 20;
+    int POINTER_SHAPE_E_RESIZE = 21;
+    int POINTER_SHAPE_S_RESIZE = 22;
+    int POINTER_SHAPE_W_RESIZE = 23;
+    int POINTER_SHAPE_NE_RESIZE = 24;
+    int POINTER_SHAPE_NW_RESIZE = 25;
+    int POINTER_SHAPE_SE_RESIZE = 26;
+    int POINTER_SHAPE_SW_RESIZE = 27;
+    int POINTER_SHAPE_EW_RESIZE = 28;
+    int POINTER_SHAPE_NS_RESIZE = 29;
+    int POINTER_SHAPE_NESW_RESIZE = 30;
+    int POINTER_SHAPE_NWSE_RESIZE = 31;
+    int POINTER_SHAPE_ZOOM_IN = 32;
+    int POINTER_SHAPE_ZOOM_OUT = 33;
+
+    /** Current OSC 22 pointer shape, one of the {@code POINTER_SHAPE_*} constants. */
+    default int getPointerShape() {
+        return POINTER_SHAPE_DEFAULT;
+    }
+
+    /**
+     * Whether Shift+mouse events are captured by terminal mouse tracking, as requested
+     * through XTSHIFTESCAPE. Backends without XTSHIFTESCAPE keep the existing behavior.
+     */
+    default boolean isMouseShiftCaptureEnabled() {
+        return true;
+    }
+
     // View and selection state
 
     /** Viewport scroll offset in rows: 0 is the current screen, negative values scroll into history. */

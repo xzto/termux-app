@@ -5,6 +5,7 @@ import android.os.Looper;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.PointerIcon;
 
 import com.termux.shared.termux.terminal.TermuxTerminalViewClientBase;
 import com.termux.terminal.TerminalViewport;
@@ -44,6 +45,8 @@ public class TerminalMouseTrackingRoutingTest {
         final RecordingClient client = new RecordingClient();
         final List<String> mouseEvents = new ArrayList<>();
         int topRow = 0;
+        boolean shiftCapture = true;
+        int pointerShape = TerminalViewport.POINTER_SHAPE_DEFAULT;
 
         Harness(boolean mouseTracking) throws Exception {
             ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class)
@@ -68,6 +71,8 @@ public class TerminalMouseTrackingRoutingTest {
                             topRow = (Integer) args[0];
                             return null;
                         case "isMouseTrackingActive": return mouseTracking;
+                        case "isMouseShiftCaptureEnabled": return shiftCapture;
+                        case "getPointerShape": return pointerShape;
                         case "getHyperlinkAt": return "https://example.com/link";
                         case "sendMouseEvent":
                             if (args.length == 5) {
@@ -118,7 +123,12 @@ public class TerminalMouseTrackingRoutingTest {
         }
 
         void hover(int action, float x, float y) {
-            MotionEvent event = MotionEvent.obtain(0, 0, action, x, y, 0);
+            hover(action, x, y, 0, 0);
+        }
+
+        void hover(int action, float x, float y, int metaState, int source) {
+            MotionEvent event = MotionEvent.obtain(0, 0, action, x, y, metaState);
+            if (source != 0) event.setSource(source);
             view.onHoverEvent(event);
             event.recycle();
         }
@@ -131,7 +141,11 @@ public class TerminalMouseTrackingRoutingTest {
         }
 
         void scrollMouse(float x, float y, boolean up) {
-            MotionEvent event = mouse(MotionEvent.ACTION_SCROLL, x, y, 0);
+            scrollMouse(x, y, up, 0);
+        }
+
+        void scrollMouse(float x, float y, boolean up, int metaState) {
+            MotionEvent event = mouse(MotionEvent.ACTION_SCROLL, x, y, metaState);
             view.doScroll(event, up ? -3 : 3);
             event.recycle();
         }
@@ -259,5 +273,109 @@ public class TerminalMouseTrackingRoutingTest {
         scrolling.scrollMouse(35, 25, true);
         Assert.assertTrue(scrolling.mouseEvents.isEmpty());
         Assert.assertEquals(-3, scrolling.topRow);
+    }
+
+    @Test
+    public void shiftBypassesMouseTrackingUnlessXtshiftescapeCapturesIt() throws Exception {
+        int shift = KeyEvent.META_SHIFT_ON;
+        Harness bypassed = new Harness(true);
+        bypassed.shiftCapture = false;
+
+        MotionEvent down = bypassed.mouse(MotionEvent.ACTION_DOWN, 35, 25, shift);
+        bypassed.view.onTouchEvent(down);
+        down.recycle();
+        MotionEvent move = bypassed.mouse(MotionEvent.ACTION_MOVE, 45, 25, shift);
+        bypassed.view.onTouchEvent(move);
+        move.recycle();
+        MotionEvent up = bypassed.mouse(MotionEvent.ACTION_UP, 35, 25, shift);
+        bypassed.view.onTouchEvent(up);
+        up.recycle();
+        Assert.assertTrue(bypassed.mouseEvents.isEmpty());
+
+        bypassed.hover(MotionEvent.ACTION_HOVER_ENTER, 35, 25, shift, InputDevice.SOURCE_MOUSE);
+        bypassed.hover(MotionEvent.ACTION_HOVER_MOVE, 45, 25, shift, InputDevice.SOURCE_MOUSE);
+        Assert.assertTrue(bypassed.mouseEvents.isEmpty());
+
+        bypassed.scrollMouse(35, 25, true, shift);
+        Assert.assertTrue(bypassed.mouseEvents.isEmpty());
+        Assert.assertEquals(-3, bypassed.topRow);
+
+        // Without Shift, tracking still receives the same events.
+        bypassed.hover(MotionEvent.ACTION_HOVER_MOVE, 45, 25, 0, InputDevice.SOURCE_MOUSE);
+        Assert.assertEquals(Arrays.asList("35:5:2:true:0"), bypassed.mouseEvents);
+
+        Harness captured = new Harness(true);
+        captured.shiftCapture = true;
+        MotionEvent capturedDown = captured.mouse(MotionEvent.ACTION_DOWN, 35, 25, shift);
+        captured.view.onTouchEvent(capturedDown);
+        capturedDown.recycle();
+        MotionEvent capturedUp = captured.mouse(MotionEvent.ACTION_UP, 35, 25, shift);
+        captured.view.onTouchEvent(capturedUp);
+        capturedUp.recycle();
+        captured.hover(MotionEvent.ACTION_HOVER_MOVE, 45, 25, shift, InputDevice.SOURCE_MOUSE);
+        captured.scrollMouse(35, 25, true, shift);
+        Assert.assertEquals(Arrays.asList(
+            "0:4:2:true:1",
+            "0:4:2:false:1",
+            "35:5:2:true:1",
+            "64:4:2:true:1",
+            "64:4:2:true:1",
+            "64:4:2:true:1"
+        ), captured.mouseEvents);
+    }
+
+    @Test
+    public void shiftBypassMidDragReleasesCapturedButtonWithoutStaleRelease() throws Exception {
+        int shift = KeyEvent.META_SHIFT_ON;
+        Harness harness = new Harness(true);
+        harness.shiftCapture = false;
+
+        MotionEvent down = harness.mouseButton(
+            MotionEvent.ACTION_DOWN, 35, 25, MotionEvent.BUTTON_SECONDARY, 0);
+        harness.view.onTouchEvent(down);
+        down.recycle();
+        MotionEvent bypassedMove = harness.mouse(MotionEvent.ACTION_MOVE, 45, 25, shift);
+        harness.view.onTouchEvent(bypassedMove);
+        bypassedMove.recycle();
+        MotionEvent up = harness.mouse(MotionEvent.ACTION_UP, 45, 25, 0);
+        harness.view.onTouchEvent(up);
+        up.recycle();
+
+        Assert.assertEquals(Arrays.asList(
+            "2:4:2:true:0",
+            "2:5:2:false:1"
+        ), harness.mouseEvents);
+    }
+
+    @Test
+    public void pointerShapeMapsToSystemPointerIcon() throws Exception {
+        Assert.assertEquals(PointerIcon.TYPE_HAND,
+            TerminalView.pointerIconType(TerminalViewport.POINTER_SHAPE_POINTER));
+        Assert.assertEquals(PointerIcon.TYPE_TEXT,
+            TerminalView.pointerIconType(TerminalViewport.POINTER_SHAPE_TEXT));
+        Assert.assertEquals(PointerIcon.TYPE_DEFAULT,
+            TerminalView.pointerIconType(TerminalViewport.POINTER_SHAPE_PROGRESS));
+        Assert.assertEquals(PointerIcon.TYPE_DEFAULT, TerminalView.pointerIconType(999));
+
+        Harness harness = new Harness(false);
+        harness.pointerShape = TerminalViewport.POINTER_SHAPE_POINTER;
+        harness.hover(MotionEvent.ACTION_HOVER_ENTER, 35, 25, 0, InputDevice.SOURCE_MOUSE);
+        PointerIcon icon = harness.view.getPointerIcon();
+        Assert.assertNotNull(icon);
+        Assert.assertEquals(PointerIcon.TYPE_HAND, pointerIconType(icon));
+
+        harness.pointerShape = TerminalViewport.POINTER_SHAPE_CROSSHAIR;
+        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 35, 25, 0, InputDevice.SOURCE_STYLUS);
+        Assert.assertEquals(PointerIcon.TYPE_CROSSHAIR, pointerIconType(harness.view.getPointerIcon()));
+
+        harness.pointerShape = TerminalViewport.POINTER_SHAPE_DEFAULT;
+        harness.hover(MotionEvent.ACTION_HOVER_MOVE, 35, 25, 0, InputDevice.SOURCE_MOUSE);
+        Assert.assertEquals(PointerIcon.TYPE_DEFAULT, pointerIconType(harness.view.getPointerIcon()));
+    }
+
+    private static int pointerIconType(PointerIcon icon) throws Exception {
+        Assert.assertNotNull(icon);
+        Method method = PointerIcon.class.getMethod("getType");
+        return (Integer) method.invoke(icon);
     }
 }

@@ -3304,6 +3304,65 @@ static void expect_mouse_tracking(GhosttyVt *vt, bool active) {
     assert(((state.flags & VT_STATE_MOUSE_TRACKING) != 0) == active);
 }
 
+static void expect_mouse_state(GhosttyVt *vt, int32_t shape, int32_t shift_capture) {
+    int32_t got_shape, got_shift_capture;
+    assert(vt_get_mouse_state(vt, &got_shape, &got_shift_capture));
+    assert(got_shape == shape);
+    assert(got_shift_capture == shift_capture);
+}
+
+static void test_mouse_shape_and_shift_capture(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt != NULL);
+    int32_t shape, shift_capture;
+    assert(!vt_get_mouse_state(NULL, &shape, &shift_capture));
+    assert(!vt_get_mouse_state(vt, NULL, &shift_capture));
+    assert(!vt_get_mouse_state(vt, &shape, NULL));
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+
+    // OSC 22 replaces the requested shape; unknown names leave it unchanged.
+    feed(vt, "\033]22;pointer\007");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_POINTER, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    feed(vt, "\033]22;xterm\033\\");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    feed(vt, "\033]22;not-a-shape\007");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    feed(vt, "\033]8;;https://example.com\033\\link\033]8;;\033\\");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    // An incomplete OSC does not update the shape before its terminator.
+    feed(vt, "\033]22;wait");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    feed(vt, "\007");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_WAIT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    // Empty OSC 22 and explicit reset restore the initial text shape.
+    feed(vt, "\033]22;\007");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    feed(vt, "\033]22;crosshair\007");
+    assert(vt_reset(vt));
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+
+    // XTSHIFTESCAPE toggles capture and ignores invalid commands.
+    feed(vt, "\033[>1s");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_TRUE);
+    feed(vt, "\033[>0s");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_FALSE);
+    feed(vt, "\033[>2s");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_FALSE);
+    feed(vt, "\033[>s");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_FALSE);
+    feed(vt, "\033[>1s\033]22;zoom-out\007");
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_ZOOM_OUT, VT_MOUSE_SHIFT_CAPTURE_TRUE);
+    // RIS clears XTSHIFTESCAPE; explicit reset clears both shape and capture.
+    feed(vt, "\033c");
+    assert(vt_get_mouse_state(vt, &shape, &shift_capture));
+    assert(shift_capture == VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    assert(shape == GHOSTTY_MOUSE_SHAPE_ZOOM_OUT);
+    feed(vt, "\033[>1s");
+    assert(vt_reset(vt));
+    expect_mouse_state(vt, GHOSTTY_MOUSE_SHAPE_TEXT, VT_MOUSE_SHIFT_CAPTURE_UNSET);
+    vt_destroy(vt);
+}
+
 static void test_mouse_encoding(void) {
     GhosttyVt *vt = vt_create_pixels(10, 4, 8, 16);
     assert(vt != NULL);
@@ -4026,6 +4085,7 @@ int main(void) {
     test_render_hold_and_modes();
     test_focus_and_color_scheme();
     test_mouse_encoding();
+    test_mouse_shape_and_shift_capture();
     test_resize_request_and_2048();
     test_resize_request_same_write_layout();
     test_resize_request_ris_same_write();

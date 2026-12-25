@@ -40,6 +40,10 @@ final class GhosttyViewport implements TerminalViewport {
     private int[] frozenColors;
     private GhosttyCellRow[] frozenRows;
 
+    private boolean mouseStateValid;
+    private int pointerShape = TerminalViewport.POINTER_SHAPE_DEFAULT;
+    private int mouseShiftCapture = GhosttyVt.MOUSE_SHIFT_CAPTURE_UNSET;
+
     private boolean cursorBlinkingEnabled;
     private boolean cursorBlinkState = true;
     private boolean autoScrollDisabled;
@@ -59,6 +63,7 @@ final class GhosttyViewport implements TerminalViewport {
         if (frozen) return;
         stateValid = false;
         colorsValid = false;
+        mouseStateValid = false;
     }
 
     /**
@@ -67,6 +72,8 @@ final class GhosttyViewport implements TerminalViewport {
      */
     synchronized void freeze() {
         if (frozen) return;
+        // Best effort: frozen getters keep the last shape/shift state without native calls.
+        ensureMouseState();
         int[] snapshot;
         int[] palette;
         try {
@@ -106,6 +113,24 @@ final class GhosttyViewport implements TerminalViewport {
             stateValid = true;
         }
         return state;
+    }
+
+    private boolean ensureMouseState() {
+        if (frozen || mouseStateValid) return true;
+        try {
+            int[] value = vt.mouseState();
+            if (value == null || value.length != GhosttyVt.MOUSE_STATE_WORD_COUNT) return false;
+            pointerShape = value[0] >= TerminalViewport.POINTER_SHAPE_DEFAULT
+                && value[0] <= TerminalViewport.POINTER_SHAPE_ZOOM_OUT
+                ? value[0] : TerminalViewport.POINTER_SHAPE_DEFAULT;
+            mouseShiftCapture = value[1] == GhosttyVt.MOUSE_SHIFT_CAPTURE_FALSE
+                || value[1] == GhosttyVt.MOUSE_SHIFT_CAPTURE_TRUE
+                ? value[1] : GhosttyVt.MOUSE_SHIFT_CAPTURE_UNSET;
+            mouseStateValid = true;
+            return true;
+        } catch (RuntimeException failure) {
+            return false;
+        }
     }
 
     @Override
@@ -324,6 +349,14 @@ final class GhosttyViewport implements TerminalViewport {
 
     @Override public synchronized boolean isBracketedPasteMode() {
         return (state()[STATE_FLAGS] & GhosttyVt.STATE_BRACKETED_PASTE) != 0;
+    }
+
+    @Override public synchronized int getPointerShape() {
+        return ensureMouseState() ? pointerShape : TerminalViewport.POINTER_SHAPE_DEFAULT;
+    }
+
+    @Override public synchronized boolean isMouseShiftCaptureEnabled() {
+        return ensureMouseState() && mouseShiftCapture == GhosttyVt.MOUSE_SHIFT_CAPTURE_TRUE;
     }
 
     @Override public synchronized int getTopRow() {

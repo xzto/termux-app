@@ -2231,6 +2231,20 @@ static int32_t effective_color(GhosttyTerminal terminal, GhosttyTerminalData key
     return rgb_to_argb(rgb);
 }
 
+bool vt_get_mouse_state(const GhosttyVt *vt, int32_t *pointer_shape, int32_t *shift_capture) {
+    if (!vt || !pointer_shape || !shift_capture) return false;
+    *pointer_shape = VT_MOUSE_SHAPE_DEFAULT;
+    *shift_capture = VT_MOUSE_SHIFT_CAPTURE_UNSET;
+    GhosttyMouseShape shape;
+    if (ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE, &shape) == GHOSTTY_SUCCESS &&
+        (int)shape >= GHOSTTY_MOUSE_SHAPE_DEFAULT && (int)shape <= VT_MOUSE_SHAPE_MAX)
+        *pointer_shape = (int32_t)shape;
+    bool capture;
+    if (ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE, &capture) == GHOSTTY_SUCCESS)
+        *shift_capture = capture ? VT_MOUSE_SHIFT_CAPTURE_TRUE : VT_MOUSE_SHIFT_CAPTURE_FALSE;
+    return true;
+}
+
 bool vt_get_state(GhosttyVt *vt, VtState *out) {
     if (!vt || !out) return false;
     memset(out, 0, sizeof(*out));

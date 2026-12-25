@@ -1,18 +1,23 @@
 package com.termux.terminal;
 
 /** Narrow native seam for {@link GhosttyViewport}, replaceable in JVM tests. */
-interface GhosttyViewportSource {
-    int[] state();
+abstract class GhosttyViewportSource {
+    abstract int[] state();
 
-    int[] colors();
+    /** Current {OSC 22 pointer shape, XTSHIFTESCAPE state}, or null when unavailable. */
+    int[] mouseState() {
+        return null;
+    }
 
-    int[] copyRow(int externalRow);
+    abstract int[] colors();
 
-    String hyperlink(int x, int y);
+    abstract int[] copyRow(int externalRow);
 
-    void setViewportRow(int row);
+    abstract String hyperlink(int x, int y);
 
-    void clearScrollCounter();
+    abstract void setViewportRow(int row);
 
-    byte[] encodeMouse(int action, int button, int mods, int column, int row);
+    abstract void clearScrollCounter();
+
+    abstract byte[] encodeMouse(int action, int button, int mods, int column, int row);
 }

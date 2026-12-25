@@ -14,11 +14,14 @@ import static org.junit.Assert.assertTrue;
 /** JVM tests for GhosttyViewport mouse routing over a fake native bridge. */
 public class GhosttyViewportMouseTest {
 
-    private static final class FakeSource implements GhosttyViewportSource {
+    private static final class FakeSource extends GhosttyViewportSource {
         final List<String> calls = new ArrayList<>();
         byte[] encoded = {0x1b, '['};
         RuntimeException failure;
         int encodedCalls;
+        int[] mouseState = {TerminalViewport.POINTER_SHAPE_DEFAULT,
+            GhosttyVt.MOUSE_SHIFT_CAPTURE_UNSET};
+        RuntimeException mouseStateFailure;
 
         @Override public int[] state() {
             int[] state = new int[GhosttyVt.STATE_WORD_COUNT];
@@ -29,6 +32,11 @@ public class GhosttyViewportMouseTest {
             state[GhosttyVt.STATE_BACKGROUND] = -1;
             state[GhosttyVt.STATE_CURSOR_COLOR] = -1;
             return state;
+        }
+
+        @Override public int[] mouseState() {
+            if (mouseStateFailure != null) throw mouseStateFailure;
+            return mouseState == null ? null : mouseState.clone();
         }
 
         @Override public int[] colors() {
@@ -144,6 +152,56 @@ public class GhosttyViewportMouseTest {
         GhosttyViewport silent = new GhosttyViewport(source, null);
         silent.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, true);
         assertEquals(2, source.encodedCalls);
+    }
+
+    @Test
+    public void exposesBoundedPointerShapeAndShiftCapture() {
+        FakeSource source = new FakeSource();
+        GhosttyViewport viewport = new GhosttyViewport(source, null);
+        assertEquals(TerminalViewport.POINTER_SHAPE_DEFAULT, viewport.getPointerShape());
+        assertTrue(!viewport.isMouseShiftCaptureEnabled());
+
+        source.mouseState = new int[]{TerminalViewport.POINTER_SHAPE_POINTER,
+            GhosttyVt.MOUSE_SHIFT_CAPTURE_TRUE};
+        viewport.invalidate();
+        assertEquals(TerminalViewport.POINTER_SHAPE_POINTER, viewport.getPointerShape());
+        assertTrue(viewport.isMouseShiftCaptureEnabled());
+
+        source.mouseState = new int[]{TerminalViewport.POINTER_SHAPE_TEXT,
+            GhosttyVt.MOUSE_SHIFT_CAPTURE_FALSE};
+        viewport.invalidate();
+        assertEquals(TerminalViewport.POINTER_SHAPE_TEXT, viewport.getPointerShape());
+        assertTrue(!viewport.isMouseShiftCaptureEnabled());
+
+        // Out-of-range native values and failed copies fall back to defaults.
+        source.mouseState = new int[]{99, 99};
+        viewport.invalidate();
+        assertEquals(TerminalViewport.POINTER_SHAPE_DEFAULT, viewport.getPointerShape());
+        assertTrue(!viewport.isMouseShiftCaptureEnabled());
+        source.mouseStateFailure = new IllegalStateException("VT is closed");
+        viewport.invalidate();
+        assertEquals(TerminalViewport.POINTER_SHAPE_DEFAULT, viewport.getPointerShape());
+        assertTrue(!viewport.isMouseShiftCaptureEnabled());
+    }
+
+    @Test
+    public void freezeRetainsPointerShapeAndShiftCapture() {
+        FakeSource source = new FakeSource();
+        source.mouseState = new int[]{TerminalViewport.POINTER_SHAPE_CROSSHAIR,
+            GhosttyVt.MOUSE_SHIFT_CAPTURE_TRUE};
+        GhosttyViewport viewport = new GhosttyViewport(source, null);
+        viewport.freeze();
+        source.mouseStateFailure = new IllegalStateException("VT is closed");
+        assertEquals(TerminalViewport.POINTER_SHAPE_CROSSHAIR, viewport.getPointerShape());
+        assertTrue(viewport.isMouseShiftCaptureEnabled());
+
+        // A later source change does not alter frozen state.
+        source.mouseStateFailure = null;
+        source.mouseState = new int[]{TerminalViewport.POINTER_SHAPE_WAIT,
+            GhosttyVt.MOUSE_SHIFT_CAPTURE_FALSE};
+        viewport.invalidate();
+        assertEquals(TerminalViewport.POINTER_SHAPE_CROSSHAIR, viewport.getPointerShape());
+        assertTrue(viewport.isMouseShiftCaptureEnabled());
     }
 
     @Test

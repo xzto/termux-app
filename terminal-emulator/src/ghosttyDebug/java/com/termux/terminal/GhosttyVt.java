@@ -13,7 +13,7 @@ import java.util.List;
  * Drain replies after construction and each mutation. A mutation reporting failure
  * may already have consumed input or changed state; never replay it.
  */
-final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
+final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
     static {
         System.loadLibrary("termux-ghostty");
     }
@@ -60,6 +60,11 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     static final int MODE_REPORT_COLOR_SCHEME = 2031;
     static final int MODE_IN_BAND_SIZE_REPORTS = 2048;
     static final int MODE_KITTY_PASTE_EVENTS = 5522;
+
+    static final int MOUSE_SHIFT_CAPTURE_UNSET = 0;
+    static final int MOUSE_SHIFT_CAPTURE_FALSE = 1;
+    static final int MOUSE_SHIFT_CAPTURE_TRUE = 2;
+    static final int MOUSE_STATE_WORD_COUNT = 2;
 
     static final int MOUSE_ACTION_PRESS = 0;
     static final int MOUSE_ACTION_RELEASE = 1;
@@ -344,6 +349,14 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     /** True once after an in-stream RIS cleared queued or partial OSC 52 state. */
     synchronized boolean consumeClipboardReset() {
         return nativeConsumeClipboardReset(requireOpen());
+    }
+
+    /** Current {pointer shape, shift capture} from OSC 22 and XTSHIFTESCAPE. */
+    synchronized int[] mouseState() {
+        int[] value = nativeMouseState(requireOpen());
+        if (value == null || value.length != MOUSE_STATE_WORD_COUNT)
+            throw new IllegalStateException("VT mouse state copy failed");
+        return value;
     }
 
     /** Latest OSC 9;4 progress as {state, percent, valid ? 1 : 0}; state uses PROGRESS_STATE_*. */
@@ -688,6 +701,7 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     private static native byte[] nativeDrain(long handle);
     private static native byte[] nativeDrainStream(long handle, int maxLength);
     private static native int[] nativeState(long handle);
+    private static native int[] nativeMouseState(long handle);
     private static native int[] nativeCopyRow(long handle, int externalRow);
     private static native int[] nativeCopyPalette(long handle);
     private static native boolean nativeSetPalette(long handle, int[] palette);

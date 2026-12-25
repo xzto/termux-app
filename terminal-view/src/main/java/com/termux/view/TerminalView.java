@@ -23,6 +23,7 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MotionEvent;
+import android.view.PointerIcon;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
@@ -112,6 +113,8 @@ public final class TerminalView extends View {
     private long mMouseStartDownTime = -1;
     /** Mouse button currently held while reporting mouse tracking to the terminal, or -1. */
     private int mMouseTrackingButton = -1;
+    /** Sentinel after a Shift bypass released a captured mouse tracking press. */
+    private static final int MOUSE_TRACKING_BUTTON_RELEASED = -2;
 
     final Scroller mScroller;
 
@@ -179,7 +182,7 @@ public final class TerminalView extends View {
             public boolean onUp(MotionEvent event) {
                 mScrollRemainder = 0.0f;
                 TerminalViewport viewport = mViewport;
-                if (viewport != null && viewport.isMouseTrackingActive() && !event.isFromSource(InputDevice.SOURCE_MOUSE) && !isSelectingText() && !scrolledWithFinger) {
+                if (isMouseTrackingCaptured(event) && !event.isFromSource(InputDevice.SOURCE_MOUSE) && !isSelectingText() && !scrolledWithFinger) {
                     // Quick event processing when mouse tracking is active - do not wait for check of double tapping
                     // for zooming.
                     sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON, true);
@@ -199,7 +202,7 @@ public final class TerminalView extends View {
                     return true;
                 }
                 requestFocus();
-                if (!mViewport.isMouseTrackingActive()) {
+                if (!isMouseTrackingCaptured(event)) {
                     int[] columnAndRow = getColumnAndRow(event, true);
                     String hyperlink = mViewport.getHyperlinkAt(columnAndRow[0], columnAndRow[1]);
                     if (hyperlink != null && mClient.onHyperlinkClick(hyperlink)) return true;
@@ -212,7 +215,7 @@ public final class TerminalView extends View {
             public boolean onScroll(MotionEvent e, float distanceX, float distanceY) {
                 TerminalViewport viewport = mViewport;
                 if (viewport == null) return true;
-                if (viewport.isMouseTrackingActive() && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                if (isMouseTrackingCaptured(viewport, e) && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
                     // If moving with mouse pointer while pressing button, report that instead of scroll.
                     // This means that we never report moving with button press-events for touch input,
                     // since we cannot just start sending these events without a starting press event,
@@ -245,7 +248,7 @@ public final class TerminalView extends View {
                 // Do not start scrolling until last fling has been taken care of:
                 if (!mScroller.isFinished()) return true;
 
-                final boolean mouseTrackingAtStartOfFling = viewport.isMouseTrackingActive();
+                final boolean mouseTrackingAtStartOfFling = isMouseTrackingCaptured(viewport, e2);
                 float SCALE = 0.25f;
                 if (mouseTrackingAtStartOfFling) {
                     mScroller.fling(0, 0, 0, -(int) (velocityY * SCALE), 0, 0, -viewport.getRows() / 2, viewport.getRows() / 2);
@@ -297,7 +300,7 @@ public final class TerminalView extends View {
             public void onLongPress(MotionEvent event) {
                 if (mGestureRecognizer.isInProgress()) return;
                 TerminalViewport viewport = mViewport;
-                if (viewport != null && !viewport.isMouseTrackingActive()) {
+                if (viewport != null && !isMouseTrackingCaptured(viewport, event)) {
                     int[] columnAndRow = getColumnAndRow(event, true);
                     String hyperlink = viewport.getHyperlinkAt(columnAndRow[0], columnAndRow[1]);
                     if (hyperlink != null && mClient.onHyperlinkLongPress(hyperlink)) return;
@@ -721,27 +724,39 @@ public final class TerminalView extends View {
                 break;
             }
             case MotionEvent.ACTION_UP: {
+                if (mMouseTrackingButton == MOUSE_TRACKING_BUTTON_RELEASED) {
+                    mMouseTrackingButton = -1;
+                    break;
+                }
                 int button = mouseButtonFromEvent(event);
-                if (button == -1)
-                    button = mMouseTrackingButton != -1 ? mMouseTrackingButton : TerminalEmulator.MOUSE_LEFT_BUTTON;
+                if (button == -1) button = mMouseTrackingButton;
+                if (button == -1) break;
                 mMouseTrackingButton = -1;
                 sendMouseEventCode(event, button, false);
                 break;
             }
             case MotionEvent.ACTION_MOVE: {
+                if (mMouseTrackingButton == MOUSE_TRACKING_BUTTON_RELEASED) break;
                 int button = mouseButtonFromEvent(event);
                 if (button == -1) button = mMouseTrackingButton;
                 sendMouseEventCode(event, movedMouseButton(button), true);
                 break;
             }
             case MotionEvent.ACTION_CANCEL: {
-                if (mMouseTrackingButton != -1) {
+                if (mMouseTrackingButton >= 0) {
                     sendMouseEventCode(event, mMouseTrackingButton, false);
-                    mMouseTrackingButton = -1;
                 }
+                mMouseTrackingButton = -1;
                 break;
             }
         }
+    }
+
+    private void releaseBypassedMouseTracking(MotionEvent event) {
+        if (mMouseTrackingButton < 0) return;
+        int button = mMouseTrackingButton;
+        mMouseTrackingButton = MOUSE_TRACKING_BUTTON_RELEASED;
+        sendMouseEventCode(event, button, false);
     }
 
     /** Send a single mouse event code to the terminal. */
@@ -768,6 +783,89 @@ public final class TerminalView extends View {
         viewport.sendMouseEvent(button, x, y, pressed, modifiers);
     }
 
+    private boolean isShiftPressed(MotionEvent event) {
+        return (event.getMetaState() & KeyEvent.META_SHIFT_ON) != 0
+            || (mClient != null && mClient.readShiftKey());
+    }
+
+    /**
+     * Mouse tracking captures this event unless Shift is held and the terminal did not request
+     * shift capture through XTSHIFTESCAPE. Bypassed events keep the existing gesture behavior.
+     */
+    private boolean isMouseTrackingCaptured(TerminalViewport viewport, MotionEvent event) {
+        if (viewport == null || !viewport.isMouseTrackingActive()) return false;
+        return !isShiftPressed(event) || viewport.isMouseShiftCaptureEnabled();
+    }
+
+    private boolean isMouseTrackingCaptured(MotionEvent event) {
+        return isMouseTrackingCaptured(mViewport, event);
+    }
+
+    private static boolean isMouseOrStylus(MotionEvent event) {
+        return event.isFromSource(InputDevice.SOURCE_MOUSE)
+            || event.isFromSource(InputDevice.SOURCE_STYLUS);
+    }
+
+    static int pointerIconType(int pointerShape) {
+        switch (pointerShape) {
+            case TerminalViewport.POINTER_SHAPE_CONTEXT_MENU: return PointerIcon.TYPE_CONTEXT_MENU;
+            case TerminalViewport.POINTER_SHAPE_HELP: return PointerIcon.TYPE_HELP;
+            case TerminalViewport.POINTER_SHAPE_POINTER: return PointerIcon.TYPE_HAND;
+            case TerminalViewport.POINTER_SHAPE_WAIT: return PointerIcon.TYPE_WAIT;
+            case TerminalViewport.POINTER_SHAPE_CELL: return PointerIcon.TYPE_CELL;
+            case TerminalViewport.POINTER_SHAPE_CROSSHAIR: return PointerIcon.TYPE_CROSSHAIR;
+            case TerminalViewport.POINTER_SHAPE_TEXT: return PointerIcon.TYPE_TEXT;
+            case TerminalViewport.POINTER_SHAPE_VERTICAL_TEXT: return PointerIcon.TYPE_VERTICAL_TEXT;
+            case TerminalViewport.POINTER_SHAPE_ALIAS: return PointerIcon.TYPE_ALIAS;
+            case TerminalViewport.POINTER_SHAPE_COPY: return PointerIcon.TYPE_COPY;
+            case TerminalViewport.POINTER_SHAPE_MOVE:
+            case TerminalViewport.POINTER_SHAPE_ALL_SCROLL: return PointerIcon.TYPE_ALL_SCROLL;
+            case TerminalViewport.POINTER_SHAPE_NO_DROP:
+            case TerminalViewport.POINTER_SHAPE_NOT_ALLOWED: return PointerIcon.TYPE_NO_DROP;
+            case TerminalViewport.POINTER_SHAPE_GRAB: return PointerIcon.TYPE_GRAB;
+            case TerminalViewport.POINTER_SHAPE_GRABBING: return PointerIcon.TYPE_GRABBING;
+            case TerminalViewport.POINTER_SHAPE_COL_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_E_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_W_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_EW_RESIZE: return PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW;
+            case TerminalViewport.POINTER_SHAPE_ROW_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_N_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_S_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_NS_RESIZE: return PointerIcon.TYPE_VERTICAL_DOUBLE_ARROW;
+            case TerminalViewport.POINTER_SHAPE_NE_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_SW_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_NESW_RESIZE:
+                return PointerIcon.TYPE_TOP_RIGHT_DIAGONAL_DOUBLE_ARROW;
+            case TerminalViewport.POINTER_SHAPE_NW_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_SE_RESIZE:
+            case TerminalViewport.POINTER_SHAPE_NWSE_RESIZE:
+                return PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW;
+            case TerminalViewport.POINTER_SHAPE_ZOOM_IN: return PointerIcon.TYPE_ZOOM_IN;
+            case TerminalViewport.POINTER_SHAPE_ZOOM_OUT: return PointerIcon.TYPE_ZOOM_OUT;
+            case TerminalViewport.POINTER_SHAPE_DEFAULT:
+            case TerminalViewport.POINTER_SHAPE_PROGRESS:
+            default: return PointerIcon.TYPE_DEFAULT;
+        }
+    }
+
+    @RequiresApi(api = Build.VERSION_CODES.N)
+    private static final class PointerIconCompat {
+        static void apply(View view, Context context, int pointerShape) {
+            view.setPointerIcon(PointerIcon.getSystemIcon(context, pointerIconType(pointerShape)));
+        }
+    }
+
+    private void updatePointerIcon(TerminalViewport viewport, MotionEvent event) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isMouseOrStylus(event)) return;
+        int shape;
+        try {
+            shape = viewport.getPointerShape();
+        } catch (RuntimeException failure) {
+            shape = TerminalViewport.POINTER_SHAPE_DEFAULT;
+        }
+        PointerIconCompat.apply(this, getContext(), shape);
+    }
+
     /** Perform a scroll, either from dragging the screen or by scrolling a mouse wheel. */
     void doScroll(MotionEvent event, int rowsDown) {
         TerminalViewport viewport = mViewport;
@@ -775,7 +873,7 @@ public final class TerminalView extends View {
         boolean up = rowsDown < 0;
         int amount = Math.abs(rowsDown);
         for (int i = 0; i < amount; i++) {
-            if (viewport.isMouseTrackingActive()) {
+            if (isMouseTrackingCaptured(viewport, event)) {
                 sendMouseEventCode(event, up ? TerminalEmulator.MOUSE_WHEELUP_BUTTON : TerminalEmulator.MOUSE_WHEELDOWN_BUTTON, true);
             } else if (viewport.isAlternateBufferActive()) {
                 // Send up and down key events for scrolling, which is what some terminals do to make scroll work in
@@ -793,10 +891,12 @@ public final class TerminalView extends View {
     public boolean onHoverEvent(MotionEvent event) {
         TerminalViewport viewport = mViewport;
         int action = event.getAction();
-        if (viewport != null && hasWindowFocus()
-            && (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE)
-            && viewport.isMouseTrackingActive()) {
-            sendMouseEventCode(event, TerminalEmulator.MOUSE_NO_BUTTON_MOVED, true);
+        if (viewport != null && (action == MotionEvent.ACTION_HOVER_ENTER
+            || action == MotionEvent.ACTION_HOVER_MOVE)) {
+            updatePointerIcon(viewport, event);
+            if (hasWindowFocus() && isMouseTrackingCaptured(viewport, event)) {
+                sendMouseEventCode(event, TerminalEmulator.MOUSE_NO_BUTTON_MOVED, true);
+            }
         }
         return super.onHoverEvent(event);
     }
@@ -826,20 +926,23 @@ public final class TerminalView extends View {
             mGestureRecognizer.onTouchEvent(event);
             return true;
         } else if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            if (viewport.isMouseTrackingActive()) {
+            if (isMouseTrackingCaptured(viewport, event)) {
                 sendMouseTrackingEvent(event);
-            } else if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
-                if (action == MotionEvent.ACTION_DOWN) showContextMenu();
-                return true;
-            } else if (event.isButtonPressed(MotionEvent.BUTTON_TERTIARY)) {
-                ClipboardManager clipboardManager = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                ClipData clipData = clipboardManager.getPrimaryClip();
-                if (clipData != null) {
-                    ClipData.Item clipItem = clipData.getItemAt(0);
-                    if (clipItem != null) {
-                        CharSequence text = clipItem.coerceToText(getContext());
-                        if (!TextUtils.isEmpty(text) && mTermSession != null)
-                            mTermSession.pasteText(text.toString());
+            } else {
+                releaseBypassedMouseTracking(event);
+                if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
+                    if (action == MotionEvent.ACTION_DOWN) showContextMenu();
+                    return true;
+                } else if (event.isButtonPressed(MotionEvent.BUTTON_TERTIARY)) {
+                    ClipboardManager clipboardManager = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                    ClipData clipData = clipboardManager.getPrimaryClip();
+                    if (clipData != null) {
+                        ClipData.Item clipItem = clipData.getItemAt(0);
+                        if (clipItem != null) {
+                            CharSequence text = clipItem.coerceToText(getContext());
+                            if (!TextUtils.isEmpty(text) && mTermSession != null)
+                                mTermSession.pasteText(text.toString());
+                        }
                     }
                 }
             }
