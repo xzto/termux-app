@@ -91,6 +91,7 @@ typedef enum {
 #define VT_PROGRAM_STATUS_TITLE_LIMIT 192u
 #define VT_PROGRAM_STATUS_MESSAGE_LIMIT 2048u
 #define VT_TERMINFO_NAME_LIMIT 128u
+#define VT_XTVERSION_LIMIT 128u
 // Bounded raw OSC 99 capture from the parser input boundary. Each queued
 // sequence includes the leading "99;" and fits the Java parser's 256-byte
 // metadata plus 4096-byte encoded payload limits.
@@ -292,6 +293,11 @@ uint8_t *vt_copy_program_status_snapshot(const GhosttyVt *vt, size_t *length);
 // Configures the XTGETTCAP TN reply name; NULL or zero length clears it.
 // Names longer than VT_TERMINFO_NAME_LIMIT are rejected.
 bool vt_set_terminfo_name(GhosttyVt *vt, const uint8_t *name, size_t len);
+// Configures the XTVERSION identity reply (printable ASCII, bounded). Empty or
+// NULL keeps the fixed "Termux" identity.
+bool vt_set_xtversion(GhosttyVt *vt, const uint8_t *identity, size_t len);
+// Configures DECSCUSR default cursor style (VT_CURSOR_STYLE_*) and blink.
+bool vt_set_cursor_defaults(GhosttyVt *vt, int32_t style, bool blink);
 bool vt_render_held(const GhosttyVt *vt);
 // Query a DEC private mode value (focus 1004, sync 2026, color scheme 2031, size 2048).
 bool vt_mode(const GhosttyVt *vt, uint16_t mode, bool *out);

@@ -4052,6 +4052,97 @@ static void test_xtgettcap_terminfo_name(void) {
     vt_destroy(vt);
 }
 
+static void expect_xtversion_reply(GhosttyVt *vt, const char *identity) {
+    char expected[VT_XTVERSION_LIMIT + 32];
+    int pos = snprintf(expected, sizeof(expected), "\033P>|%s\033\\", identity);
+    assert(pos > 0 && (size_t)pos < sizeof(expected));
+    feed(vt, "\033[>q");
+    expect_reply(vt, expected);
+}
+
+static void test_identity_queries_and_cursor_defaults(void) {
+    GhosttyVt *vt = vt_create(20, 5);
+    assert(vt);
+
+    // DA defaults stay honest VT220/ANSI color without branded identity.
+    feed(vt, "\033[c");
+    expect_reply(vt, "\033[?62;22c");
+    feed(vt, "\033[>c");
+    expect_reply(vt, "\033[>1;0;0c");
+    feed(vt, "\033[=c");
+    expect_reply(vt, "\033P!|00000000\033\\");
+
+    expect_xtversion_reply(vt, "Termux");
+    feed(vt, "\033[>");
+    expect_reply(vt, "");
+    feed(vt, "q");
+    expect_reply(vt, "\033P>|Termux\033\\");
+
+    feed(vt, "\005");
+    expect_reply(vt, "Termux");
+
+    const char *identity = "Termux 0.118.0";
+    assert(vt_set_xtversion(vt, (const uint8_t *)identity, strlen(identity)));
+    expect_xtversion_reply(vt, identity);
+
+    char max_identity[VT_XTVERSION_LIMIT + 1];
+    memset(max_identity, 'a', VT_XTVERSION_LIMIT);
+    max_identity[VT_XTVERSION_LIMIT] = 0;
+    assert(vt_set_xtversion(vt, (const uint8_t *)max_identity, VT_XTVERSION_LIMIT));
+    expect_xtversion_reply(vt, max_identity);
+    char too_long[VT_XTVERSION_LIMIT + 1];
+    memset(too_long, 'b', sizeof(too_long));
+    assert(!vt_set_xtversion(vt, (const uint8_t *)too_long, sizeof(too_long)));
+    expect_xtversion_reply(vt, max_identity);
+    assert(!vt_set_xtversion(vt, (const uint8_t *)"bad\033", 4));
+    expect_xtversion_reply(vt, max_identity);
+    assert(!vt_set_xtversion(vt, NULL, 1));
+    assert(!vt_set_xtversion(NULL, (const uint8_t *)identity, strlen(identity)));
+    assert(vt_set_xtversion(vt, (const uint8_t *)"", 0));
+    expect_xtversion_reply(vt, "Termux");
+
+    assert(vt_set_xtversion(vt, (const uint8_t *)identity, strlen(identity)));
+    feed(vt, "\033c");
+    expect_xtversion_reply(vt, identity);
+    assert(vt_reset(vt));
+    expect_xtversion_reply(vt, identity);
+    feed(vt, "\005");
+    expect_reply(vt, "Termux");
+
+    VtState state;
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_style == VT_CURSOR_STYLE_BLOCK);
+    assert((state.flags & VT_STATE_CURSOR_BLINKING) == 0);
+    assert(!vt_set_cursor_defaults(NULL, VT_CURSOR_STYLE_BAR, true));
+    assert(!vt_set_cursor_defaults(vt, 99, true));
+    assert(vt_set_cursor_defaults(vt, VT_CURSOR_STYLE_UNDERLINE, true));
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_style == VT_CURSOR_STYLE_UNDERLINE);
+    assert((state.flags & VT_STATE_CURSOR_BLINKING) != 0);
+
+    feed(vt, "\033[2 q");
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_style == VT_CURSOR_STYLE_BLOCK);
+    assert((state.flags & VT_STATE_CURSOR_BLINKING) == 0);
+    assert(vt_set_cursor_defaults(vt, VT_CURSOR_STYLE_BAR, false));
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_style == VT_CURSOR_STYLE_BLOCK);
+    feed(vt, "\033[0 q");
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_style == VT_CURSOR_STYLE_BAR);
+    assert((state.flags & VT_STATE_CURSOR_BLINKING) == 0);
+
+    feed(vt, "\033c");
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_style == VT_CURSOR_STYLE_BAR);
+    assert((state.flags & VT_STATE_CURSOR_BLINKING) == 0);
+    assert(vt_reset(vt));
+    assert(vt_get_state(vt, &state));
+    assert(state.cursor_style == VT_CURSOR_STYLE_BAR);
+    assert((state.flags & VT_STATE_CURSOR_BLINKING) == 0);
+    vt_destroy(vt);
+}
+
 int main(void) {
     test_viewport_state_modes_and_events();
     test_scrollback_and_viewport_scroll();
@@ -4098,6 +4189,7 @@ int main(void) {
     test_semantic_prompt_events();
     test_program_status_records();
     test_xtgettcap_terminfo_name();
+    test_identity_queries_and_cursor_defaults();
     test_kitty_direct_and_fetch();
     test_kitty_storage_formats_and_caps();
     test_kitty_png_header_validation();

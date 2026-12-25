@@ -655,13 +655,17 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             return null;
         }
 
-        if (ghosttyTerm != null)
+        if (ghosttyTerm != null) {
             newTermuxSession.getTerminalSession().setTerminfoName(ghosttyTerm);
+            newTermuxSession.getTerminalSession().setXtversion(
+                GhosttySessionEnvironment.getXtversion(BuildConfig.VERSION_NAME));
+        }
         mShellManager.mTermuxSessions.add(newTermuxSession);
         applyTerminalNotificationPolicy(newTermuxSession.getTerminalSession());
         applyTerminalClipboardPolicy(newTermuxSession.getTerminalSession());
         applyTerminalResizeWindowPolicy(newTermuxSession.getTerminalSession());
         applyTerminalColorScheme(newTermuxSession.getTerminalSession());
+        applyTerminalCursorDefaults(newTermuxSession.getTerminalSession());
 
         // Remove the execution command from the pending plugin execution commands list since it has
         // now been processed
@@ -857,6 +861,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         refreshTerminalClipboardPolicy();
         refreshTerminalResizeWindowPolicy();
         refreshTerminalColorScheme();
+        refreshTerminalCursorDefaults();
     }
 
     /** Apply the current opt-in terminal notification setting to every live session. */
@@ -883,10 +888,24 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             applyTerminalColorScheme(mShellManager.mTermuxSessions.get(i).getTerminalSession());
     }
 
+    /** Push the configured default cursor style and blink state to every live session. */
+    public synchronized void refreshTerminalCursorDefaults() {
+        for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
+            applyTerminalCursorDefaults(mShellManager.mTermuxSessions.get(i).getTerminalSession());
+    }
+
     private void applyTerminalColorScheme(TerminalSession session) {
         if (session == null) return;
         session.setTerminalColors(TerminalColors.COLOR_SCHEME.mDefaultColors);
         session.setColorScheme(ThemeUtils.shouldEnableDarkTheme(this, NightMode.getAppNightMode().getName()));
+    }
+
+    private void applyTerminalCursorDefaults(TerminalSession session) {
+        if (session == null) return;
+        TermuxAppSharedProperties properties = mProperties != null ? mProperties
+            : TermuxAppSharedProperties.init(this);
+        session.setCursorDefaults(properties.getTerminalCursorStyle(),
+            properties.getTerminalCursorBlinkRate() > 0);
     }
 
     private void applyTerminalNotificationPolicy(TerminalSession session) {

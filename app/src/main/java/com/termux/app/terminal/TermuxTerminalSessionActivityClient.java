@@ -93,6 +93,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             mActivity.getTermuxService().refreshTerminalClipboardPolicy();
             mActivity.getTermuxService().refreshTerminalResizeWindowPolicy();
             mActivity.getTermuxService().refreshTerminalColorScheme();
+            mActivity.getTermuxService().refreshTerminalCursorDefaults();
             setCurrentSession(getCurrentStoredSessionOrLast());
             termuxSessionListNotifyUpdated();
         }

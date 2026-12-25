@@ -18,6 +18,8 @@ final class GhosttySessionEnvironment {
     static final String COLORTERM = "truecolor";
     static final String TERM_PROGRAM = "termux-ghostty";
     static final String ENV_TERM_PROGRAM_VERSION = "TERM_PROGRAM_VERSION";
+    static final String XTVERSION_PRODUCT = "Termux";
+    static final int XTVERSION_LIMIT = 128;
 
     private static final String TERMINFO_ENTRY = "x/xterm-termux-ghostty";
 
@@ -38,6 +40,21 @@ final class GhosttySessionEnvironment {
     @NonNull
     static String getTerm(boolean terminfoAvailable) {
         return terminfoAvailable ? TERM : FALLBACK_TERM;
+    }
+
+    /** Bounded printable-ASCII XTVERSION reply; avoids claiming a Ghostty identity. */
+    @NonNull
+    static String getXtversion(@NonNull String version) {
+        StringBuilder suffix = new StringBuilder();
+        String trimmed = version.trim();
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c >= 0x20 && c <= 0x7e) suffix.append(c);
+        }
+        StringBuilder reply = new StringBuilder(XTVERSION_PRODUCT);
+        if (suffix.length() > 0) reply.append(' ').append(suffix);
+        if (reply.length() > XTVERSION_LIMIT) reply.setLength(XTVERSION_LIMIT);
+        return reply.toString().trim();
     }
 
     @NonNull

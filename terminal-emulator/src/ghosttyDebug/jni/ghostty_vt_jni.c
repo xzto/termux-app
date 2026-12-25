@@ -884,6 +884,36 @@ Java_com_termux_terminal_GhosttyVt_nativeSetTerminfoName(JNIEnv *env, jclass cls
 }
 
 JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeSetXtversion(JNIEnv *env, jclass cls, jlong handle,
+                                                      jbyteArray identity) {
+    (void)cls;
+    uint8_t copy[VT_XTVERSION_LIMIT];
+    size_t length = 0;
+    if (identity) {
+        jsize array_length = (*env)->GetArrayLength(env, identity);
+        if (array_length < 0 || (size_t)array_length > sizeof(copy)) return JNI_FALSE;
+        length = (size_t)array_length;
+        if (length)
+            (*env)->GetByteArrayRegion(env, identity, 0, (jsize)length, (jbyte *)copy);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            return JNI_FALSE;
+        }
+    }
+    return vt_set_xtversion(owner(handle), identity ? copy : NULL, length)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeSetCursorDefaults(JNIEnv *env, jclass cls, jlong handle,
+                                                           jint style, jboolean blink) {
+    (void)env;
+    (void)cls;
+    return vt_set_cursor_defaults(owner(handle), style, blink == JNI_TRUE)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeRenderHeld(JNIEnv *env, jclass cls, jlong handle) {
     (void)env;
     (void)cls;

@@ -118,6 +118,12 @@ interface SessionBackend extends AutoCloseable {
     /** Sets the XTGETTCAP TN terminfo name; the default Java backend ignores it. */
     default void setTerminfoName(String name) { }
 
+    /** Sets the XTVERSION identity reply; the default Java backend ignores it. */
+    default void setXtversion(String identity) { }
+
+    /** Sets the DECSCUSR default cursor style and blink; the default Java backend ignores it. */
+    default void setCursorDefaults(int style, boolean blink) { }
+
     /** OSC 133 shell integration events since the last call; the default Java backend emits none. */
     default List<TerminalSemanticPrompt> takeSemanticPrompts() { return Collections.emptyList(); }
 

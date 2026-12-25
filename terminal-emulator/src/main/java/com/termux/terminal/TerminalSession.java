@@ -73,6 +73,10 @@ public final class TerminalSession extends TerminalOutput {
     private TerminalSemanticPrompt mLastSemanticPrompt;
     private List<TerminalProgramStatus> mProgramStatus = Collections.emptyList();
     private String mTerminfoName;
+    private String mXtversionIdentity;
+    private int mDefaultCursorStyle = TerminalEmulator.DEFAULT_TERMINAL_CURSOR_STYLE;
+    private boolean mDefaultCursorBlink;
+    private boolean mCursorDefaultsKnown;
     private final TerminalProtocolPolicy mProtocolPolicy = new TerminalProtocolPolicy();
     private final Thread mMainThread = Thread.currentThread();
     private boolean mNotificationPosted;
@@ -293,6 +297,8 @@ public final class TerminalSession extends TerminalOutput {
                 applyInitialColorConfig(backend);
                 applyResizeWindowPolicy(backend);
                 applyTerminfoName(backend);
+                applyXtversion(backend);
+                applyCursorDefaults(backend);
             } catch (RuntimeException | Error failure) {
                 closeBackendOnStartupFailure(failure);
                 throw failure;
@@ -581,6 +587,49 @@ public final class TerminalSession extends TerminalOutput {
         }
     }
 
+    /** Sets the XTVERSION identity reply for the native backend; null clears the override. */
+    public void setXtversion(String identity) {
+        if (!onMainThread("XTVERSION identity update")) return;
+        if (identity != null) {
+            if (identity.getBytes(StandardCharsets.US_ASCII).length > 128)
+                throw new IllegalArgumentException("XTVERSION identity exceeds 128 bytes");
+            for (int i = 0; i < identity.length(); i++) {
+                char c = identity.charAt(i);
+                if (c < 0x20 || c > 0x7e)
+                    throw new IllegalArgumentException("XTVERSION identity must be printable ASCII");
+            }
+        }
+        String value = identity == null || identity.isEmpty() ? null : identity;
+        if (mBackend == null || mBackendClosed || mLegacyJava) {
+            mXtversionIdentity = value;
+            return;
+        }
+        try {
+            mutateBackend(() -> mBackend.setXtversion(value));
+            mXtversionIdentity = value;
+        } catch (RuntimeException failure) {
+            Logger.logWarn(mClient, LOG_TAG, "Failed to update XTVERSION identity: " + failure.getMessage());
+        }
+    }
+
+    /** Sets the DECSCUSR default cursor style and blink for the native backend. */
+    public void setCursorDefaults(int style, boolean blink) {
+        if (style != TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK
+            && style != TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE
+            && style != TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR)
+            throw new IllegalArgumentException("Invalid cursor style");
+        if (!onMainThread("cursor defaults update")) return;
+        mDefaultCursorStyle = style;
+        mDefaultCursorBlink = blink;
+        mCursorDefaultsKnown = true;
+        if (mBackend == null || mBackendClosed || mLegacyJava) return;
+        try {
+            mutateBackend(() -> mBackend.setCursorDefaults(style, blink));
+        } catch (RuntimeException failure) {
+            Logger.logWarn(mClient, LOG_TAG, "Failed to update cursor defaults: " + failure.getMessage());
+        }
+    }
+
     /** Opt in this session to CSI 8 t resize-window requests; off by default. */
     public void setResizeWindowEnabled(boolean enabled) {
         if (!onMainThread("resize-window policy update")) return;
@@ -822,6 +871,15 @@ public final class TerminalSession extends TerminalOutput {
 
     private void applyTerminfoName(SessionBackend backend) {
         if (mTerminfoName != null) backend.setTerminfoName(mTerminfoName);
+    }
+
+    private void applyXtversion(SessionBackend backend) {
+        if (mXtversionIdentity != null) backend.setXtversion(mXtversionIdentity);
+    }
+
+    private void applyCursorDefaults(SessionBackend backend) {
+        if (mCursorDefaultsKnown)
+            backend.setCursorDefaults(mDefaultCursorStyle, mDefaultCursorBlink);
     }
 
     private void reapplyColorConfig() {

@@ -28,10 +28,7 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 - **OSC 133 semantic prompt marks**: bounded prompt/input/output/command-end events with sanitized, capped command and error text; current state exposed through the session and default client callback. RIS, reset, close and removal clear state; Java/default sessions emit none.
 - **OSC 7501 program status**: bounded record table (max 256, specification field limits) with id subtrees, ancestor app inheritance and sanitized text; `OSC 7501;?` support queries answered through the bounded write-PTY reply path. Prompt start drops working/blocked records; RIS, reset and close clear all; no Android notifications, intents or URL side effects.
 - **`XTGETTCAP TN`**: the native terminal reports its configured terminfo name hex-encoded; the app sets `xterm-termux-ghostty` when its terminfo entry resolves, otherwise `xterm-256color`, using the same helper as the Ghostty session environment. An unset or empty name leaves `TN` unanswered while other capabilities keep the static map.
-
-## Planned / queued
-
-- **Identity/query callbacks (`XTVERSION`, DA, ENQ)**: planned optional query responses.
+- **Identity/query callbacks (`XTVERSION`, DA, ENQ)**: the Ghostty backend answers `XTVERSION` with a bounded printable-ASCII `Termux <version>` string (default `Termux`, never Ghostty or xterm branding), ENQ with a fixed bounded `Termux`, and keeps libghostty's honest DA defaults (VT220 + ANSI color). Java/default sessions keep their existing behavior.
 
 ## Not supported / excluded
 

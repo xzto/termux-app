@@ -59,6 +59,18 @@ public class GhosttySessionEnvironmentTest {
     }
 
     @Test
+    public void xtversionUsesBoundedTermuxIdentity() {
+        Assert.assertEquals("Termux 0.118.0", GhosttySessionEnvironment.getXtversion("0.118.0"));
+        Assert.assertEquals("Termux", GhosttySessionEnvironment.getXtversion("  "));
+        Assert.assertEquals("Termux 0.118.0", GhosttySessionEnvironment.getXtversion("\n0.118.0\u0007"));
+        String identity = GhosttySessionEnvironment.getXtversion(
+            "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789");
+        Assert.assertTrue(identity.length() <= GhosttySessionEnvironment.XTVERSION_LIMIT);
+        Assert.assertTrue(identity.startsWith("Termux 0123"));
+        Assert.assertFalse(identity.contains("ghostty"));
+    }
+
+    @Test
     public void findsTerminfoInPrefixOrHome() throws IOException {
         File prefix = temporaryFolder.newFolder("prefix");
         File home = temporaryFolder.newFolder("home");

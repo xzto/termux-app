@@ -97,6 +97,14 @@ public class JavaSessionBackendTest extends TerminalTestCase {
         assertEquals("", backend.getEmulator().getScreen().getTranscriptText());
     }
 
+    public void testIdentityAndCursorDefaultsAreNoOpsForJava() {
+        SessionBackend backend = createBackend();
+        backend.setXtversion("Termux 0.118.0");
+        backend.setCursorDefaults(TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR, true);
+        assertEquals(0, backend.drainReplies().length);
+        backend.close();
+    }
+
     public void testSuccessfulCompletion() {
         SessionBackend backend = createBackend();
         backend.complete(0);

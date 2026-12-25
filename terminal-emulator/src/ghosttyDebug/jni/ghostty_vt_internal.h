@@ -123,6 +123,10 @@ struct GhosttyVt {
     uint16_t resize_columns;
     uint8_t terminfo_name[VT_TERMINFO_NAME_LIMIT];
     size_t terminfo_name_length;
+    uint8_t xtversion[VT_XTVERSION_LIMIT];
+    size_t xtversion_length;
+    int32_t cursor_style;
+    bool cursor_blink;
     size_t semantic_prompt_count;
     VtSemanticPromptEvent semantic_prompts[VT_SEMANTIC_PROMPT_MAX];
     bool semantic_prompt_reset;

@@ -344,6 +344,16 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         vt.setTerminfoName(name);
     }
 
+    @Override public synchronized void setXtversion(String identity) {
+        if (completed || closed) return;
+        vt.setXtversion(identity);
+    }
+
+    @Override public synchronized void setCursorDefaults(int style, boolean blink) {
+        if (completed || closed) return;
+        vt.setCursorDefaults(style, blink);
+    }
+
     @Override public synchronized List<TerminalSemanticPrompt> takeSemanticPrompts() {
         if (pendingSemanticPrompts.isEmpty()) return Collections.emptyList();
         List<TerminalSemanticPrompt> copy = new ArrayList<>(pendingSemanticPrompts);

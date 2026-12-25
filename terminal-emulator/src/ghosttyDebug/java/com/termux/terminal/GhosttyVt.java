@@ -93,6 +93,11 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
     static final int PROGRESS_STATE_INDETERMINATE = 3;
     static final int PROGRESS_STATE_PAUSE = 4;
 
+    static final int CURSOR_STYLE_BLOCK = 0;
+    static final int CURSOR_STYLE_UNDERLINE = 1;
+    static final int CURSOR_STYLE_BAR = 2;
+    static final int XTVERSION_LIMIT = 128;
+
     static final int PALETTE_SIZE = 256;
     static final int ROW_HEADER = 6;
     static final int ROW_CELL = 5;
@@ -414,6 +419,24 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
             throw new IllegalArgumentException("Terminfo name exceeds 128 bytes");
         if (!nativeSetTerminfoName(requireOpen(), bytes))
             throw new IllegalStateException("VT terminfo name update failed");
+    }
+
+    /** Configures the XTVERSION identity reply; null or empty keeps the fixed Termux identity. */
+    synchronized void setXtversion(String identity) {
+        byte[] bytes = identity == null || identity.isEmpty()
+            ? null : identity.getBytes(StandardCharsets.US_ASCII);
+        if (bytes != null && bytes.length > XTVERSION_LIMIT)
+            throw new IllegalArgumentException("XTVERSION identity exceeds 128 bytes");
+        if (!nativeSetXtversion(requireOpen(), bytes))
+            throw new IllegalStateException("VT XTVERSION update failed");
+    }
+
+    /** Configures the DECSCUSR default cursor style and blink. */
+    synchronized void setCursorDefaults(int style, boolean blink) {
+        if (style < CURSOR_STYLE_BLOCK || style > CURSOR_STYLE_BAR)
+            throw new IllegalArgumentException("Invalid cursor style");
+        if (!nativeSetCursorDefaults(requireOpen(), style, blink))
+            throw new IllegalStateException("VT cursor defaults update failed");
     }
 
     synchronized int semanticPromptCount() {
@@ -740,6 +763,8 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
     private static native boolean nativeSetResizeWindowEnabled(long handle, boolean enabled);
     private static native int[] nativeTakeResizeRequest(long handle);
     private static native boolean nativeSetTerminfoName(long handle, byte[] name);
+    private static native boolean nativeSetXtversion(long handle, byte[] identity);
+    private static native boolean nativeSetCursorDefaults(long handle, int style, boolean blink);
     private static native int nativeSemanticPromptCount(long handle);
     private static native byte[] nativeSemanticPrompt(long handle, int index);
     private static native void nativeClearSemanticPrompts(long handle);

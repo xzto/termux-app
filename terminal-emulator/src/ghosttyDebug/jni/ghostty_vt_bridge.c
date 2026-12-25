@@ -833,6 +833,23 @@ static void bell_callback(GhosttyTerminal terminal, void *userdata) {
     vt->events |= VT_EVENT_BELL;
 }
 
+static GhosttyString xtversion_callback(GhosttyTerminal terminal, void *userdata) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    // A zero-length XTVERSION reply falls back to libghostty's branded string.
+    static const char fallback[] = "Termux";
+    if (!vt || !vt->xtversion_length)
+        return (GhosttyString){ .ptr = (const uint8_t *)fallback, .len = sizeof(fallback) - 1 };
+    return (GhosttyString){ .ptr = vt->xtversion, .len = vt->xtversion_length };
+}
+
+static GhosttyString enquiry_callback(GhosttyTerminal terminal, void *userdata) {
+    (void)terminal;
+    (void)userdata;
+    static const char answerback[] = "Termux";
+    return (GhosttyString){ .ptr = (const uint8_t *)answerback, .len = sizeof(answerback) - 1 };
+}
+
 static void desktop_notification_callback(
     GhosttyTerminal terminal, void *userdata,
     const GhosttyTerminalDesktopNotification *notification) {
@@ -1122,6 +1139,18 @@ static bool apply_terminfo_name(GhosttyTerminal terminal, const GhosttyVt *vt) {
     return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_TERMINFO_NAME, &name) == GHOSTTY_SUCCESS;
 }
 
+static bool apply_cursor_defaults(GhosttyTerminal terminal, const GhosttyVt *vt) {
+    GhosttyCursorStyle style = vt->cursor_style == VT_CURSOR_STYLE_UNDERLINE
+        ? GHOSTTY_CURSOR_STYLE_UNDERLINE
+        : vt->cursor_style == VT_CURSOR_STYLE_BAR
+            ? GHOSTTY_CURSOR_STYLE_BAR : GHOSTTY_CURSOR_STYLE_BLOCK;
+    bool blink = vt->cursor_blink;
+    return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE,
+                                &style) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK,
+                                &blink) == GHOSTTY_SUCCESS;
+}
+
 static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
     uint64_t image_limit = VT_KITTY_IMAGE_STORAGE_LIMIT;
     size_t apc_limit = VT_KITTY_APC_MAX_BYTES;
@@ -1129,6 +1158,9 @@ static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
     size_t scrollback_lines = VT_SCROLLBACK_MAX_LINES;
     return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, vt) == GHOSTTY_SUCCESS &&
            apply_terminfo_name(terminal, vt) &&
+           apply_cursor_defaults(terminal, vt) &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_XTVERSION, xtversion_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_ENQUIRY, enquiry_callback) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, capture) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SIZE, report_size) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_BELL, bell_callback) == GHOSTTY_SUCCESS &&
@@ -1988,6 +2020,31 @@ bool vt_set_terminfo_name(GhosttyVt *vt, const uint8_t *name, size_t len) {
     if (!apply_terminfo_name(vt->terminal, vt)) {
         if (previous_length) memcpy(vt->terminfo_name, previous, previous_length);
         vt->terminfo_name_length = previous_length;
+        return false;
+    }
+    return true;
+}
+
+bool vt_set_xtversion(GhosttyVt *vt, const uint8_t *identity, size_t len) {
+    if (!vt || (!identity && len) || len > VT_XTVERSION_LIMIT) return false;
+    for (size_t i = 0; i < len; i++) {
+        if (identity[i] < 0x20 || identity[i] > 0x7e) return false;
+    }
+    vt->xtversion_length = len;
+    if (len) memcpy(vt->xtversion, identity, len);
+    return true;
+}
+
+bool vt_set_cursor_defaults(GhosttyVt *vt, int32_t style, bool blink) {
+    if (!vt || style < VT_CURSOR_STYLE_BLOCK || style > VT_CURSOR_STYLE_BAR)
+        return false;
+    int32_t previous_style = vt->cursor_style;
+    bool previous_blink = vt->cursor_blink;
+    vt->cursor_style = style;
+    vt->cursor_blink = blink;
+    if (!apply_cursor_defaults(vt->terminal, vt)) {
+        vt->cursor_style = previous_style;
+        vt->cursor_blink = previous_blink;
         return false;
     }
     return true;

@@ -39,6 +39,8 @@ public class SessionResizeWindowLifecycleTest {
         boolean resizeWindowEnabled;
         int[] pendingResize;
         int closes;
+        final List<Integer> cursorStyles = new ArrayList<>();
+        final List<Boolean> cursorBlinks = new ArrayList<>();
 
         void enqueue(int rows, int columns) {
             pendingResize = new int[]{rows, columns};
@@ -53,6 +55,10 @@ public class SessionResizeWindowLifecycleTest {
         @Override public void setResizeWindowEnabled(boolean enabled) {
             resizeWindowEnabled = enabled;
             if (!enabled) pendingResize = null;
+        }
+        @Override public void setCursorDefaults(int style, boolean blink) {
+            cursorStyles.add(style);
+            cursorBlinks.add(blink);
         }
         @Override public int[] takeResizeRequest() {
             if (pendingResize == null) return null;
@@ -186,6 +192,33 @@ public class SessionResizeWindowLifecycleTest {
         TerminalTestProperties.setProperty(mProperties, KEY, "false");
         TerminalResizeWindow.onPreferenceChanged(activity);
         Assert.assertFalse(open.backend.resizeWindowEnabled);
+    }
+
+    @Test
+    public void cursorPreferencesRouteToNativeDefaults() throws Exception {
+        OpenSession open = new OpenSession();
+        TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
+        TermuxService service = attachService(activity, open.session);
+
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE, "bar");
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE, "500");
+        service.refreshTerminalCursorDefaults();
+        int last = open.backend.cursorStyles.size() - 1;
+        Assert.assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR,
+            (int) open.backend.cursorStyles.get(last));
+        Assert.assertTrue(open.backend.cursorBlinks.get(last));
+
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE, "underline");
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE, "0");
+        service.refreshTerminalCursorDefaults();
+        last = open.backend.cursorStyles.size() - 1;
+        Assert.assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE,
+            (int) open.backend.cursorStyles.get(last));
+        Assert.assertFalse(open.backend.cursorBlinks.get(last));
     }
 
     @Test
