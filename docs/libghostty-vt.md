@@ -10,7 +10,7 @@ Minimum supported API is 29; `minSdkVersion` is 29 and `targetSdkVersion` is 28 
 
 Use an integrated checkout on Linux x86-64, including the session routing prerequisite and any untracked sources. Do not use the Java prototype archive. Verify `git status -sb` before starting.
 
-The host test needs Bash, Git, curl, GNU coreutils, tar/xz, a C compiler and network access. Android additionally needs JDK 17, the Android SDK (`ANDROID_HOME`, platform 36, build tools, accepted licenses), NDK `29.0.14206865`, unzip and awk. Use an absolute SDK path. The wrapper downloads Gradle. The script uses the SDK's side-by-side NDK unless `ANDROID_NDK_HOME` is set; keep both pointing to the same installation.
+The host test needs Bash, Git, curl, GNU coreutils, tar/xz, a C compiler and network access. Android additionally needs JDK 17+ (JDK 21 works), the Android SDK (`ANDROID_HOME`, platform 36, build tools, accepted licenses), NDK `29.0.14206865`, unzip and awk. Use an absolute SDK path. The wrapper downloads Gradle. The script uses the SDK's side-by-side NDK unless `ANDROID_NDK_HOME` is set; keep both pointing to the same installation.
 
 ```sh
 # From termux-app/. No adb or installation in these commands.
