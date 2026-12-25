@@ -4,8 +4,10 @@ import android.content.Context;
 
 import androidx.annotation.NonNull;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * An interface that must be defined by the caller of the {@link SharedProperties} class.
@@ -33,5 +35,14 @@ public interface SharedPropertiesParser {
      * @return Returns the {@link Object} object to store in the {@link HashMap <>} in-memory cache.
      */
     Object getInternalPropertyValueFromValue(@NonNull Context context, String key, String value);
+
+    /**
+     * Keys whose repeated occurrences in a properties file should be preserved in file order as a
+     * single newline-separated value instead of Java {@link Properties}' last-wins behavior.
+     */
+    @NonNull
+    default Set<String> getMultiValuePropertyKeys() {
+        return Collections.emptySet();
+    }
 
 }

@@ -95,7 +95,22 @@ public final class TermuxPropertiesFile {
     public synchronized boolean setProperty(@NonNull String key, @Nullable String value) {
         if (key.isEmpty()) return false;
         if (value == null) return removeProperty(key);
-        return updateProperties(key, value, Collections.<String>emptyList());
+        return updateProperties(key, Collections.singletonList(value), false,
+            Collections.<String>emptyList());
+    }
+
+    /**
+     * Set an ordered array value for a key, writing one {@code key=value} line per entry and
+     * replacing all existing occurrences of the key with that block. An empty list removes the key.
+     *
+     * @param key The property key.
+     * @param values The ordered literal property values.
+     * @return Returns {@code true} if the file was written successfully.
+     */
+    public synchronized boolean setPropertyArray(@NonNull String key, @NonNull List<String> values) {
+        if (key.isEmpty()) return false;
+        if (values.isEmpty()) return removeProperty(key);
+        return updateProperties(key, values, true, Collections.<String>emptyList());
     }
 
     /**
@@ -117,11 +132,11 @@ public final class TermuxPropertiesFile {
      */
     public synchronized boolean removeProperties(@NonNull Collection<String> keys) {
         if (keys.isEmpty()) return true;
-        return updateProperties(null, null, keys);
+        return updateProperties(null, null, false, keys);
     }
 
-    private boolean updateProperties(@Nullable String updateKey, @Nullable String updateValue,
-                                     @NonNull Collection<String> removeKeys) {
+    private boolean updateProperties(@Nullable String updateKey, @Nullable List<String> updateValues,
+                                     boolean arrayMode, @NonNull Collection<String> removeKeys) {
         synchronized (TermuxPropertiesFile.class) {
             try {
                 String oldContent = readFile();
@@ -132,9 +147,9 @@ public final class TermuxPropertiesFile {
                 // In-order include directives can override an earlier line, so an updated key
                 // that precedes any include must be appended after them to keep the write effective.
                 boolean moveUpdateToEnd = false;
+                int lastUpdateIndex = -1;
                 if (updateKey != null) {
                     int lastIncludeIndex = -1;
-                    int lastUpdateIndex = -1;
                     boolean inContinuation = false;
                     for (int i = 0; i < lines.size(); i++) {
                         String line = lines.get(i);
@@ -157,12 +172,20 @@ public final class TermuxPropertiesFile {
                     moveUpdateToEnd = lastUpdateIndex >= 0 && lastIncludeIndex > lastUpdateIndex;
                 }
 
+                List<String> updateLines = new ArrayList<>();
+                if (updateKey != null) {
+                    for (String value : updateValues) {
+                        updateLines.add(updateKey + "=" + escapeValue(value));
+                    }
+                }
+
                 List<String> newLines = new ArrayList<>();
                 boolean updated = false;
                 boolean inContinuation = false;
                 boolean skippingContinuation = false;
 
-                for (String line : lines) {
+                for (int i = 0; i < lines.size(); i++) {
+                    String line = lines.get(i);
                     if (inContinuation) {
                         if (!skippingContinuation) newLines.add(line);
                         inContinuation = isContinuationLine(line);
@@ -171,16 +194,22 @@ public final class TermuxPropertiesFile {
                     }
 
                     String lineKey = parseKey(line);
+                    boolean updateLine = updateKey != null && lineKey != null
+                        && lineKey.equals(updateKey);
                     if (lineKey != null && (removeKeys.contains(lineKey)
-                        || (moveUpdateToEnd && lineKey.equals(updateKey)))) {
+                        || (updateLine && (moveUpdateToEnd || arrayMode)))) {
+                        if (arrayMode && updateLine && !moveUpdateToEnd
+                            && i == lastUpdateIndex) {
+                            newLines.addAll(updateLines);
+                            updated = true;
+                        }
                         inContinuation = isContinuationLine(line);
                         skippingContinuation = inContinuation;
                         continue;
                     }
 
-                    if (updateKey != null && !moveUpdateToEnd && lineKey != null
-                        && lineKey.equals(updateKey)) {
-                        newLines.add(updateKey + "=" + escapeValue(updateValue));
+                    if (updateLine && !moveUpdateToEnd && !arrayMode) {
+                        newLines.addAll(updateLines);
                         updated = true;
                         inContinuation = isContinuationLine(line);
                         skippingContinuation = inContinuation;
@@ -192,7 +221,7 @@ public final class TermuxPropertiesFile {
                 }
 
                 if (updateKey != null && (moveUpdateToEnd || !updated)) {
-                    newLines.add(updateKey + "=" + escapeValue(updateValue));
+                    newLines.addAll(updateLines);
                 }
 
                 String newContent = joinLines(newLines, newline, hadTrailingNewline);

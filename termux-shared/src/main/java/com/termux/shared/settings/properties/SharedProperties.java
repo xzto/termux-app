@@ -14,6 +14,7 @@ import com.termux.shared.file.filesystem.FileType;
 import com.termux.shared.logger.Logger;
 
 import java.io.File;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -237,7 +238,10 @@ public class SharedProperties {
 
         try {
             Logger.logVerbose(LOG_TAG, "Loading properties from \"" + propertiesFile.getAbsolutePath() + "\" file");
-            properties = PropertiesFileLoader.load(propertiesFile);
+            Set<String> multiValueKeys = sharedPropertiesParser != null
+                ? sharedPropertiesParser.getMultiValuePropertyKeys()
+                : Collections.emptySet();
+            properties = PropertiesFileLoader.load(propertiesFile, multiValueKeys);
         } catch (Exception e) {
             if (context != null)
                 Toast.makeText(context, "Could not open properties file \"" + propertiesFile.getAbsolutePath() + "\": " + e.getMessage(), Toast.LENGTH_LONG).show();

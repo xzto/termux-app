@@ -226,6 +226,12 @@ public abstract class TermuxSharedProperties {
         public Object getInternalPropertyValueFromValue(@NonNull Context context, String key, String value) {
             return getInternalTermuxPropertyValueFromValue(context, key, value);
         }
+
+        @NonNull
+        @Override
+        public Set<String> getMultiValuePropertyKeys() {
+            return TermuxPropertyConstants.TERMUX_MULTI_VALUE_PROPERTIES_LIST;
+        }
     }
 
     @NonNull

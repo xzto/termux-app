@@ -49,13 +49,25 @@ included file is ignored as a whole. Warnings are written to logcat with the
 
 ## Keyboard key remapping
 
-`key-remap` maps keyboard chords to another key or a built-in terminal action. The
-value is a comma-separated list of `source=target` entries; an absent, empty or
-`disabled` value keeps the default behavior with no remapping.
+`key-remap` maps keyboard chords to another key or a built-in terminal action. Each
+`key-remap` line adds one `source=target` entry in order, so repeated lines form an
+ordered array. An absent, empty or `disabled` value keeps the default behavior with
+no remapping.
 
 ```properties
-key-remap=ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste
+key-remap = ctrl+backspace = alt+backspace
+key-remap = ctrl+shift+c = copy
+key-remap = ctrl+shift+v = paste
 ```
+
+- Repeated `key-remap` lines in the same file segment are collected in file order.
+  An included file's `key-remap` entry list overrides earlier values as a whole key,
+  and a later `key-remap` line after the include (including a single
+  `key-remap=disabled` line) overrides the included list.
+- Comma-separated values are still accepted for compatibility with older
+  configurations; each entry is trimmed. Whitespace around `=` is allowed (for
+  example `key-remap = ctrl+backspace = alt+backspace`), while whitespace around
+  `+` is rejected (`ctrl + backspace` is invalid).
 
 - Expressions join modifiers and a key with `+`. Supported modifiers are `ctrl`,
   `alt` and `shift`; matching is case-insensitive and requires the exact modifier
@@ -81,10 +93,11 @@ key-remap=ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste
   Ctrl+Shift+T/N/P/R/S/Q and Ctrl+Shift+digit continue to work unless explicitly
   remapped. Session shortcuts are unbound unless set with `shortcut.*` properties;
   the original Ctrl+Alt hardware shortcuts remain available.
-- Input is validated when saved or reloaded: malformed entries, unknown
-  modifiers/keys/actions, duplicate sources and lists longer than 64 entries are
-  rejected. The setting is available under **Settings -> Termux -> Terminal I/O
-  -> Input Keys -> Keyboard Key Remapping** and applies on properties reload.
+- Input is validated when saved or reloaded: malformed entries, empty entries,
+  unknown modifiers/keys/actions, duplicate sources and lists longer than 64
+  entries are rejected. The setting is edited one mapping per line under
+  **Settings -> Termux -> Terminal I/O -> Input Keys -> Keyboard Key Remapping**
+  and applies on properties reload.
 
 ## Extra keys toolbar
 

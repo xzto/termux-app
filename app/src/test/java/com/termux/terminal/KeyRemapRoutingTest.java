@@ -39,6 +39,8 @@ import org.robolectric.RuntimeEnvironment;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -166,6 +168,13 @@ public class KeyRemapRoutingTest {
 
         void setProperty(String key, String value) {
             TerminalTestProperties.setProperty(properties, key, value);
+            viewClient.onReloadProperties();
+        }
+
+        void writeRawProperties(String content) throws Exception {
+            Files.write(properties.getPropertiesFile().toPath(),
+                content.getBytes(StandardCharsets.UTF_8));
+            properties.loadTermuxPropertiesFromDisk();
             viewClient.onReloadProperties();
         }
 
@@ -367,6 +376,33 @@ public class KeyRemapRoutingTest {
                 assertBytes(harness.writes, new byte[]{8});
             }
         }
+    }
+
+    @Test
+    public void repeatedKeyRemapLinesRouteAllEntries() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.writeRawProperties(
+            "  key-remap   = ctrl+backspace=alt+backspace\n"
+                + "key-remap : ctrl+shift+c=copy\n"
+                + "key-remap=ctrl+shift+v=paste\n");
+
+        harness.tap(KeyEvent.KEYCODE_DEL, CTRL);
+        assertPressAndRelease(harness, TerminalKeyEvent.Key.BACKSPACE,
+            TerminalKeyEvent.MOD_ALT);
+
+        harness.clearOutput();
+        clipboard(harness.activity).setPrimaryClip(ClipData.newPlainText("before", "before"));
+        selectText(harness.view, "selected");
+        harness.tap(KeyEvent.KEYCODE_C, CTRL_SHIFT);
+        Assert.assertEquals("selected", clipboardText(harness));
+
+        harness.clearOutput();
+        clipboard(harness.activity).setPrimaryClip(ClipData.newPlainText("paste", "pasted"));
+        harness.tap(KeyEvent.KEYCODE_V, CTRL_SHIFT);
+        Assert.assertEquals(1, harness.backend.pasteCalls);
+        Assert.assertEquals("pasted", harness.backend.pastedText);
+        Assert.assertTrue(harness.backend.events.isEmpty());
+        Assert.assertTrue(harness.writes.isEmpty());
     }
 
     @Test

@@ -13,6 +13,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Properties;
 import java.util.Set;
@@ -31,14 +32,22 @@ final class PropertiesFileLoader {
     private static final String LOG_TAG = "PropertiesFileLoader";
 
     private final Properties mProperties = new Properties();
+    private final Set<String> mMultiValueKeys;
     private final Set<String> mActiveCanonicalPaths = new HashSet<>();
     private long mTotalBytesRead;
 
-    private PropertiesFileLoader() {}
+    private PropertiesFileLoader(@NonNull Set<String> multiValueKeys) {
+        mMultiValueKeys = multiValueKeys;
+    }
 
     @NonNull
     static Properties load(@NonNull File propertiesFile) throws IOException {
-        PropertiesFileLoader loader = new PropertiesFileLoader();
+        return load(propertiesFile, Collections.emptySet());
+    }
+
+    @NonNull
+    static Properties load(@NonNull File propertiesFile, @NonNull Set<String> multiValueKeys) throws IOException {
+        PropertiesFileLoader loader = new PropertiesFileLoader(multiValueKeys);
         loader.loadFileContents(propertiesFile, propertiesFile.getCanonicalPath(), 0, loader.mProperties);
         return loader.mProperties;
     }
@@ -314,9 +323,30 @@ final class PropertiesFileLoader {
         return lineEnd + 1;
     }
 
-    private static void loadProperties(@NonNull Properties target, @NonNull String raw) throws IOException {
+    private void loadProperties(@NonNull Properties target, @NonNull String raw) throws IOException {
         if (raw.isEmpty()) return;
-        target.load(new StringReader(raw));
+        // Parse each segment separately so repeated multi-value keys accumulate within the
+        // segment while an include still replaces the key as a whole via putAll.
+        Properties segment = new MultiValueProperties(mMultiValueKeys);
+        segment.load(new StringReader(raw));
+        target.putAll(segment);
+    }
+
+    private static final class MultiValueProperties extends Properties {
+        private final Set<String> mMultiValueKeys;
+
+        MultiValueProperties(@NonNull Set<String> multiValueKeys) {
+            mMultiValueKeys = multiValueKeys;
+        }
+
+        @Override
+        public synchronized Object put(Object key, Object value) {
+            if (mMultiValueKeys.contains(key) && value instanceof String) {
+                Object existing = get(key);
+                if (existing instanceof String) value = existing + "\n" + value;
+            }
+            return super.put(key, value);
+        }
     }
 
 }

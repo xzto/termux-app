@@ -15,6 +15,7 @@ import com.termux.view.TerminalView;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -457,6 +458,10 @@ public final class TermuxPropertyConstants {
     public static final String KEY_KEY_REMAP =  "key-remap"; // Default: "key-remap"
     public static final String DEFAULT_IVALUE_KEY_REMAP = "";
     public static final String IVALUE_KEY_REMAP_DISABLED = TerminalKeyRemap.DISABLED_VALUE;
+
+    /** Defines keys whose repeated lines are loaded in order as a newline-separated value. */
+    public static final Set<String> TERMUX_MULTI_VALUE_PROPERTIES_LIST =
+        Collections.singleton(KEY_KEY_REMAP);
 
 
 

@@ -295,7 +295,7 @@
 
             <!-- Key Remapping -->
             <string name="termux_key_remap_title">Keyboard Key Remapping</string>
-            <string name="termux_key_remap_summary">Comma-separated source=target remaps using ctrl/alt/shift and named keys, or copy/paste actions (for example ctrl+backspace=alt+backspace, ctrl+shift+c=copy). Default: disabled.</string>
+            <string name="termux_key_remap_summary">One source=target remap per line using ctrl/alt/shift and named keys, or copy/paste actions (for example ctrl+backspace=alt+backspace then ctrl+shift+c=copy). Default: disabled.</string>
 
 
         <!-- Extended Terminal View Properties -->

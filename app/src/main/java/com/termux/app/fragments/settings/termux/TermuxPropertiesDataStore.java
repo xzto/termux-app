@@ -15,7 +15,9 @@ import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
 import com.termux.terminal.TerminalKeyRemap;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Properties;
 
 /**
@@ -88,6 +90,14 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
             String choice = TermuxPropertySpec.normalizeChoice(spec, normalized);
             if (choice == null) return;
             normalized = choice;
+        }
+
+        if (spec.type == TermuxPropertySpec.ValueType.KEY_REMAP) {
+            String[] entries = normalized.split("\n", -1);
+            List<String> values = new ArrayList<>(entries.length);
+            for (String entry : entries) values.add(entry.trim());
+            writePropertyArray(key, values);
+            return;
         }
 
         writeProperty(key, normalized);
@@ -165,6 +175,21 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
         }
         TermuxPropertiesFile propertiesFile = new TermuxPropertiesFile(file);
         if (!propertiesFile.setProperty(key, value)) {
+            Logger.logError(LOG_TAG, "Failed to write \"" + key + "\" to \"" + file.getAbsolutePath() + "\"");
+            return;
+        }
+        mProperties.loadTermuxPropertiesFromDisk();
+        TermuxActivity.updateTermuxActivityStyling(mContext, true);
+    }
+
+    private void writePropertyArray(@NonNull String key, @NonNull List<String> values) {
+        File file = getWritablePropertiesFile();
+        if (file == null) {
+            Logger.logError(LOG_TAG, "Failed to write \"" + key + "\": no writable properties file");
+            return;
+        }
+        TermuxPropertiesFile propertiesFile = new TermuxPropertiesFile(file);
+        if (!propertiesFile.setPropertyArray(key, values)) {
             Logger.logError(LOG_TAG, "Failed to write \"" + key + "\" to \"" + file.getAbsolutePath() + "\"");
             return;
         }

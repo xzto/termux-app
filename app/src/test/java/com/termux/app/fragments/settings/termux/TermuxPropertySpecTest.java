@@ -1,6 +1,7 @@
 package com.termux.app.fragments.settings.termux;
 
 import android.content.res.XmlResourceParser;
+import android.text.InputType;
 import android.widget.EditText;
 
 import androidx.preference.PreferenceFragmentCompat;
@@ -243,12 +244,20 @@ public class TermuxPropertySpecTest {
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP,
             "ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP,
+            "ctrl+backspace=alt+backspace\n ctrl+shift+c=copy\nctrl+shift+v=paste"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP,
+            "CTRL+SHIFT+DELETE = HOME"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP,
             "CTRL + SHIFT + DELETE = HOME"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP, "ctrl+"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP, "ctrl+backspace"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP, "ctrl+unknown=alt+backspace"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP, "ctrl+shift+c=select-all"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP, "ctrl+copy=alt+backspace"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP,
+            "ctrl+backspace=alt+backspace\n\nctrl+shift+c=copy"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_KEY_REMAP,
+            "ctrl+backspace=alt+backspace\nctrl+backspace=alt+delete"));
     }
 
     @Test
@@ -256,8 +265,10 @@ public class TermuxPropertySpecTest {
         EditText editText = new EditText(RuntimeEnvironment.getApplication());
         TermuxPropertyPreferenceUtils.configureEditText(editText,
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_KEY_REMAP));
-        Assert.assertEquals("ctrl+backspace=alt+backspace, ctrl+shift+c=copy or disabled",
+        Assert.assertEquals("ctrl+backspace=alt+backspace\nctrl+shift+c=copy\ndisabled",
             editText.getHint().toString());
+        Assert.assertNotEquals(0,
+            editText.getInputType() & InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         Assert.assertEquals("", TermuxPropertySpec.get(TermuxPropertyConstants.KEY_KEY_REMAP).defaultValue);
     }
 

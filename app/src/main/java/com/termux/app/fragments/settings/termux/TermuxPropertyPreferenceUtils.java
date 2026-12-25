@@ -105,7 +105,8 @@ final class TermuxPropertyPreferenceUtils {
     }
 
     static void configureEditText(@NonNull EditText editText, @NonNull TermuxPropertySpec spec) {
-        editText.setSingleLine(spec.type != TermuxPropertySpec.ValueType.EXTRA_KEYS);
+        editText.setSingleLine(spec.type != TermuxPropertySpec.ValueType.EXTRA_KEYS
+            && spec.type != TermuxPropertySpec.ValueType.KEY_REMAP);
         switch (spec.type) {
             case INTEGER:
                 editText.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
@@ -130,8 +131,13 @@ final class TermuxPropertyPreferenceUtils {
                     : spec.defaultValue + " / " + TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED);
                 break;
             case KEY_REMAP:
-                editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-                editText.setHint("ctrl+backspace=alt+backspace, ctrl+shift+c=copy or disabled");
+                editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                editText.setMinLines(3);
+                editText.setHorizontallyScrolling(false);
+                editText.setGravity(Gravity.TOP | Gravity.START);
+                editText.setTypeface(Typeface.MONOSPACE);
+                editText.setHint("ctrl+backspace=alt+backspace\nctrl+shift+c=copy\ndisabled");
                 break;
             case DIRECTORY:
                 editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

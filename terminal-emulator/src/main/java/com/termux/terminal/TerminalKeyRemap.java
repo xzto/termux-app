@@ -11,7 +11,7 @@ import java.util.Set;
 
 /**
  * Parses and matches `key-remap` entries of the form
- * {@code ctrl+backspace=alt+backspace, ctrl+shift+c=copy}.
+ * {@code ctrl+backspace=alt+backspace} one per line or comma-separated.
  * Modifiers are {@code ctrl}, {@code alt} and {@code shift}; targets are named
  * keys or terminal actions.
  */
@@ -94,7 +94,7 @@ public final class TerminalKeyRemap {
     }
 
     /**
-     * Parses a comma-separated list of {@code source=target} mappings.
+     * Parses newline-separated or comma-separated {@code source=target} mappings.
      *
      * @param value literal property value, or null
      * @return immutable mappings, empty when absent or disabled
@@ -102,7 +102,7 @@ public final class TerminalKeyRemap {
      */
     public static List<Mapping> parse(String value) {
         if (isDisabled(value)) return Collections.emptyList();
-        String[] entries = value.split(",", -1);
+        String[] entries = value.split("(?:\\r?\\n|,)", -1);
         if (entries.length > MAX_MAPPINGS) {
             throw new IllegalArgumentException("at most " + MAX_MAPPINGS + " mappings are allowed");
         }
@@ -200,9 +200,12 @@ public final class TerminalKeyRemap {
         String[] raw = text.split("\\+", -1);
         String[] parts = new String[raw.length];
         for (int i = 0; i < raw.length; i++) {
-            String part = raw[i].trim().toLowerCase(Locale.ROOT);
+            String part = raw[i].toLowerCase(Locale.ROOT);
             if (part.isEmpty()) {
                 throw new IllegalArgumentException("empty token in \"" + text + "\"");
+            }
+            if (!part.equals(part.trim())) {
+                throw new IllegalArgumentException("whitespace around '+' is not allowed in \"" + text + "\"");
             }
             parts[i] = part;
         }

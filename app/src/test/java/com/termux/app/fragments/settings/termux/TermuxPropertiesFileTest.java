@@ -11,6 +11,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Properties;
 
 public class TermuxPropertiesFileTest {
@@ -198,6 +199,53 @@ public class TermuxPropertiesFileTest {
         Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
 
         Assert.assertEquals("include = extra.properties\r\nfoo=new\r\n", read(file));
+    }
+
+    @Test
+    public void setPropertyArrayMovesAfterIncludeAndRemovesStaleLines() throws Exception {
+        File file = tempPropertiesFile();
+        write(file,
+            "key-remap=old1\nkey-remap: old2\ninclude = extra.properties\nfoo=keep\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setPropertyArray("key-remap",
+            Arrays.asList("ctrl+backspace=alt+backspace", "ctrl+shift+c=copy")));
+
+        Assert.assertEquals(
+            "include = extra.properties\nfoo=keep\n"
+                + "key-remap=ctrl+backspace=alt+backspace\n"
+                + "key-remap=ctrl+shift+c=copy\n",
+            read(file));
+    }
+
+    @Test
+    public void setPropertyArrayReplacesAllOccurrencesAfterIncludeInPlace() throws Exception {
+        File file = tempPropertiesFile();
+        write(file,
+            "include = extra.properties\nkey-remap=old1\nbar=keep\nkey-remap=old2\nbaz=keep\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setPropertyArray("key-remap",
+            Arrays.asList("ctrl+backspace=alt+backspace", "ctrl+shift+v=paste")));
+
+        Assert.assertEquals(
+            "include = extra.properties\nbar=keep\n"
+                + "key-remap=ctrl+backspace=alt+backspace\n"
+                + "key-remap=ctrl+shift+v=paste\n"
+                + "baz=keep\n",
+            read(file));
+    }
+
+    @Test
+    public void setPropertyArrayWritesSingleLineAndRemovesAllForEmptyList() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "key-remap=old1\nfoo=keep\nkey-remap=old2\n");
+        TermuxPropertiesFile writer = new TermuxPropertiesFile(file);
+
+        Assert.assertTrue(writer.setPropertyArray("key-remap",
+            Collections.singletonList("disabled")));
+        Assert.assertEquals("foo=keep\nkey-remap=disabled\n", read(file));
+
+        Assert.assertTrue(writer.setPropertyArray("key-remap", Collections.<String>emptyList()));
+        Assert.assertEquals("foo=keep\n", read(file));
     }
 
 }

@@ -8,7 +8,7 @@ public class TerminalKeyRemapTest extends TestCase {
 
     public void testParsesKeyAndActionMappings() {
         List<TerminalKeyRemap.Mapping> mappings = TerminalKeyRemap.parse(
-            "ctrl+backspace=alt+backspace, ctrl+shift+c=copy, CTRL + SHIFT + V = PASTE");
+            "ctrl+backspace=alt+backspace, ctrl+shift+c=copy, CTRL+SHIFT+V = PASTE");
         assertEquals(3, mappings.size());
 
         TerminalKeyRemap.Mapping backspace = mappings.get(0);
@@ -46,6 +46,19 @@ public class TerminalKeyRemapTest extends TestCase {
         assertEquals(TerminalKeyEvent.Key.F12, mappings.get(3).targetKey);
     }
 
+    public void testParsesNewlineSeparatedMappingsAndKeepsCommaCompatibility() {
+        List<TerminalKeyRemap.Mapping> mappings = TerminalKeyRemap.parse(
+            "ctrl+backspace=alt+backspace\n  ctrl+shift+c=copy  \r\nctrl+shift+v=paste");
+        assertEquals(3, mappings.size());
+        assertEquals(TerminalKeyEvent.Key.BACKSPACE, mappings.get(0).sourceKey);
+        assertEquals(TerminalKeyEvent.MOD_ALT, mappings.get(0).targetMods);
+        assertEquals(TerminalKeyRemap.Action.COPY, mappings.get(1).action);
+        assertEquals(TerminalKeyRemap.Action.PASTE, mappings.get(2).action);
+
+        assertEquals(mappings, TerminalKeyRemap.parse(
+            "ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste"));
+    }
+
     public void testAbsentEmptyAndDisabledMeanNoRemaps() {
         assertTrue(TerminalKeyRemap.parse(null).isEmpty());
         assertTrue(TerminalKeyRemap.parse("").isEmpty());
@@ -63,9 +76,24 @@ public class TerminalKeyRemapTest extends TestCase {
             "ctrl+backspace", "ctrl+unknown=alt+backspace", "ctrl+ctrl+backspace=alt+backspace",
             "ctrl+meta+a=alt+b", "ctrl+backspace=ctrl+ctrl+alt+space", "backspace=alt+unknown",
             "ctrl+shift+copy=alt+backspace", "ctrl+shift+c=ctrl+copy", "ctrl+backspace=alt+backspace,",
-            "ctrl+a=alt+b,ctrl+a=alt+c"
+            "ctrl+a=alt+b,ctrl+a=alt+c", "ctrl + backspace=alt+backspace",
+            "ctrl+backspace=alt + backspace", "ctrl + shift + c=copy"
         };
         for (String value : invalid) {
+            try {
+                TerminalKeyRemap.parse(value);
+                fail("Expected rejection for " + value);
+            } catch (IllegalArgumentException expected) {
+                // Expected.
+            }
+        }
+        for (String value : new String[]{
+            "\nctrl+backspace=alt+backspace",
+            "ctrl+backspace=alt+backspace\n",
+            "ctrl+backspace=alt+backspace\n\nctrl+shift+c=copy",
+            "ctrl+backspace=alt+backspace\nctrl+backspace=alt+delete",
+            "ctrl+backspace=alt+backspace\r\n\r\nctrl+shift+c=copy"
+        }) {
             try {
                 TerminalKeyRemap.parse(value);
                 fail("Expected rejection for " + value);
@@ -92,17 +120,28 @@ public class TerminalKeyRemapTest extends TestCase {
     }
 
     public void testRejectsTooManyMappings() {
-        StringBuilder value = new StringBuilder();
-        for (int i = 0; i < TerminalKeyRemap.MAX_MAPPINGS + 1; i++) {
-            if (i > 0) value.append(',');
-            value.append("ctrl+").append("f").append((i % 12) + 1).append("=alt+backspace");
+        for (String separator : new String[]{",", "\n"}) {
+            StringBuilder value = new StringBuilder();
+            for (int i = 0; i < TerminalKeyRemap.MAX_MAPPINGS + 1; i++) {
+                if (i > 0) value.append(separator);
+                value.append("ctrl+").append("f").append((i % 12) + 1).append("=alt+backspace");
+            }
+            try {
+                TerminalKeyRemap.parse(value.toString());
+                fail("Expected mapping limit rejection for separator " + separator);
+            } catch (IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("at most"));
+            }
         }
-        try {
-            TerminalKeyRemap.parse(value.toString());
-            fail("Expected mapping limit rejection");
-        } catch (IllegalArgumentException expected) {
-            assertTrue(expected.getMessage().contains("at most"));
-        }
+    }
+
+    public void testAllowsWhitespaceAroundEqualsOnly() {
+        List<TerminalKeyRemap.Mapping> mappings = TerminalKeyRemap.parse(
+            "  ctrl+backspace = alt+backspace  \n ctrl+shift+c = copy ");
+        assertEquals(2, mappings.size());
+        assertEquals(TerminalKeyEvent.Key.BACKSPACE, mappings.get(0).sourceKey);
+        assertEquals(TerminalKeyEvent.MOD_ALT, mappings.get(0).targetMods);
+        assertEquals(TerminalKeyRemap.Action.COPY, mappings.get(1).action);
     }
 
     public void testFindsExactSourceKeyAndModifiers() {

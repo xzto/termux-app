@@ -1,5 +1,8 @@
 package com.termux.shared.settings.properties;
 
+import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
+import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
+
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Assume;
@@ -41,6 +44,11 @@ public class SharedPropertiesIncludeTest {
 
     private static Properties load(File file) {
         return SharedProperties.getPropertiesFromFile(null, file, null);
+    }
+
+    private static Properties loadKeyRemap(File file) {
+        return SharedProperties.getPropertiesFromFile(null, file,
+            new TermuxSharedProperties.SharedPropertiesParserClient());
     }
 
     private static void deleteRecursively(File file) {
@@ -351,6 +359,62 @@ public class SharedPropertiesIncludeTest {
         File root = write(dir, "termux.properties", "bad=" + '\\' + "uZZZZ\nok=yes\n");
 
         Assert.assertNull(load(root));
+    }
+
+    @Test
+    public void repeatedKeyRemapLinesArePreservedWithPropertiesSyntax() throws Exception {
+        File dir = newDir();
+        File root = write(dir, "termux.properties",
+            "foo=one\n"
+                + "foo=two\n"
+                + "  key-remap   = ctrl+backspace=alt+backspace\n"
+                + "key-remap : ctrl+shift+c=copy\n"
+                + "key-remap = ctrl+shift+v=\\\n"
+                + "paste\n");
+
+        Properties properties = loadKeyRemap(root);
+
+        Assert.assertEquals("two", properties.getProperty("foo"));
+        Assert.assertEquals(
+            "ctrl+backspace=alt+backspace\nctrl+shift+c=copy\nctrl+shift+v=paste",
+            properties.getProperty(TermuxPropertyConstants.KEY_KEY_REMAP));
+
+        Properties defaultProperties = load(root);
+        Assert.assertEquals("ctrl+shift+v=paste", defaultProperties.getProperty("key-remap"));
+    }
+
+    @Test
+    public void includedKeyRemapArrayOverridesEarlierValuesAsWholeKey() throws Exception {
+        File dir = newDir();
+        write(dir, "extra.properties",
+            "key-remap=ctrl+shift+c=copy\nkey-remap=ctrl+shift+v=paste\n");
+        File root = write(dir, "termux.properties",
+            "key-remap=ctrl+backspace=alt+backspace\n"
+                + "key-remap=ctrl+a=alt+b\n"
+                + "include = extra.properties\n");
+
+        Properties properties = loadKeyRemap(root);
+
+        Assert.assertEquals("ctrl+shift+c=copy\nctrl+shift+v=paste",
+            properties.getProperty(TermuxPropertyConstants.KEY_KEY_REMAP));
+    }
+
+    @Test
+    public void laterKeyRemapLineOverridesIncludedArray() throws Exception {
+        File dir = newDir();
+        write(dir, "extra.properties",
+            "key-remap=ctrl+shift+c=copy\nkey-remap=ctrl+shift+v=paste\n");
+        File disabledRoot = write(dir, "disabled.properties",
+            "include = extra.properties\nkey-remap=disabled\n");
+        File repeatedRoot = write(dir, "repeated.properties",
+            "include = extra.properties\n"
+                + "key-remap=ctrl+x=alt+y\n"
+                + "key-remap=ctrl+z=alt+w\n");
+
+        Assert.assertEquals("disabled",
+            loadKeyRemap(disabledRoot).getProperty(TermuxPropertyConstants.KEY_KEY_REMAP));
+        Assert.assertEquals("ctrl+x=alt+y\nctrl+z=alt+w",
+            loadKeyRemap(repeatedRoot).getProperty(TermuxPropertyConstants.KEY_KEY_REMAP));
     }
 
 }

@@ -95,6 +95,55 @@ public class TermuxPropertiesIncludeSettingsTest {
     }
 
     @Test
+    public void keyRemapArraySettingsRoundTripAndReplaceStaleLines() throws Exception {
+        write("extra.properties",
+            "key-remap=ctrl+shift+c=copy\nkey-remap=ctrl+shift+v=paste\n");
+        write("termux.properties",
+            "key-remap=ctrl+backspace=alt+backspace\n"
+                + "key-remap=ctrl+a=alt+b\n"
+                + "include = extra.properties\nfoo=keep\n");
+        mProperties.loadTermuxPropertiesFromDisk();
+
+        TermuxPropertiesDataStore store =
+            new TermuxPropertiesDataStore(RuntimeEnvironment.getApplication());
+        Assert.assertEquals("ctrl+shift+c=copy\nctrl+shift+v=paste",
+            store.getString(TermuxPropertyConstants.KEY_KEY_REMAP, null));
+
+        store.putString(TermuxPropertyConstants.KEY_KEY_REMAP,
+            "ctrl+backspace=alt+backspace\n ctrl+shift+c=copy ");
+        Assert.assertEquals("ctrl+backspace=alt+backspace\nctrl+shift+c=copy",
+            store.getString(TermuxPropertyConstants.KEY_KEY_REMAP, null));
+        Assert.assertEquals(2, mProperties.getKeyRemaps().size());
+        Assert.assertTrue(read(mPrimary).endsWith(
+            "include = extra.properties\nfoo=keep\n"
+                + "key-remap=ctrl+backspace=alt+backspace\n"
+                + "key-remap=ctrl+shift+c=copy\n"));
+        Assert.assertTrue(read(mExtra).contains(
+            "key-remap=ctrl+shift+c=copy\nkey-remap=ctrl+shift+v=paste"));
+
+        store.putString(TermuxPropertyConstants.KEY_KEY_REMAP, "disabled");
+        Assert.assertEquals("disabled",
+            store.getString(TermuxPropertyConstants.KEY_KEY_REMAP, null));
+        Assert.assertTrue(mProperties.getKeyRemaps().isEmpty());
+        Assert.assertEquals(1, countOccurrences(read(mPrimary), "key-remap="));
+        Assert.assertTrue(read(mPrimary).endsWith("key-remap=disabled\n"));
+
+        store.putString(TermuxPropertyConstants.KEY_KEY_REMAP, "");
+        Assert.assertEquals(0, countOccurrences(read(mPrimary), "key-remap="));
+        Assert.assertEquals(2, mProperties.getKeyRemaps().size());
+    }
+
+    private static int countOccurrences(String text, String needle) {
+        int count = 0;
+        int index = 0;
+        while ((index = text.indexOf(needle, index)) >= 0) {
+            count++;
+            index += needle.length();
+        }
+        return count;
+    }
+
+    @Test
     public void settingsWritesPreserveIncludeDirectiveAndOnlyModifyPrimaryFile() throws Exception {
         write("termux.properties", KEY + "=true\n# primary\ninclude = extra.properties\n");
         mProperties.loadTermuxPropertiesFromDisk();
