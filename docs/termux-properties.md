@@ -85,6 +85,17 @@ key-remap=ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste
   rejected. The setting is available under **Settings -> Termux -> Terminal I/O
   -> Input Keys -> Keyboard Key Remapping** and applies on properties reload.
 
+## Extra keys toolbar
+
+The default two-row `extra-keys` layout includes `CTRL`, `ALT` and `SHIFT` modifiers.
+They are sticky toggles: tapping a modifier arms it for the next key, and long-pressing
+locks it until tapped again; a handled shortcut or session-manager key consumes the
+one-shot state. Toggling a modifier uses the active terminal palette's cursor color for
+its active state with a readable label. Idle keys use the terminal foreground and
+background, popups use the active text/background colors, and the bar border follows
+the terminal foreground. An active `SHIFT` with `TAB`, arrow or other key buttons uses the same
+Java and Ghostty key-encoding paths as a physical Shift chord.
+
 ## Editing and settings
 
 The settings UI and `TermuxPropertiesFile` only modify the currently loaded properties

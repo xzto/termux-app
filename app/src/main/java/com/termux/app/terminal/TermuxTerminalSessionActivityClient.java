@@ -22,6 +22,8 @@ import com.termux.app.TermuxActivity;
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
 import com.termux.shared.termux.TermuxConstants;
 import com.termux.app.TermuxService;
+import com.termux.app.terminal.io.ExtraKeysThemeColors;
+import com.termux.shared.termux.extrakeys.ExtraKeysView;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.io.BellHandler;
@@ -408,8 +410,10 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     @Override
     public void onColorsChanged(@NonNull TerminalSession changedSession) {
-        if (mActivity.getCurrentSession() == changedSession)
+        if (mActivity.getCurrentSession() == changedSession) {
             updateBackgroundColor();
+            updateExtraKeysColors();
+        }
     }
 
     @Override
@@ -504,6 +508,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         // be stale, like current session not selected or scrolled to.
         checkAndScrollToSession(session);
         updateBackgroundColor();
+        updateExtraKeysColors();
     }
 
     void notifyOfSessionChange() {
@@ -736,6 +741,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             TermuxService service = mActivity.getTermuxService();
             if (service != null) service.refreshTerminalColorScheme(theme);
             updateBackgroundColor();
+            updateExtraKeysColors();
 
             final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
             mActivity.getTerminalView().setTypeface(newTypeface);
@@ -752,6 +758,31 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (colors != null) {
             mActivity.getWindow().getDecorView().setBackgroundColor(colors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
         }
+    }
+
+    /** Apply the active session palette to the extra-keys bar, falling back to the app theme. */
+    public void updateExtraKeysColors() {
+        ExtraKeysView extraKeysView = mActivity.getExtraKeysView();
+        if (extraKeysView == null) return;
+
+        int[] palette = null;
+        TerminalSession session = mActivity.getCurrentSession();
+        TerminalViewport viewport = session != null ? session.getViewport() : null;
+        TerminalColors colors = viewport != null ? viewport.getColors() : null;
+        if (colors != null) {
+            palette = colors.mCurrentColors;
+        } else {
+            palette = TerminalColors.COLOR_SCHEME.mDefaultColors;
+        }
+
+        ExtraKeysThemeColors themeColors = ExtraKeysThemeColors.fromPalette(palette);
+        if (themeColors == null) {
+            extraKeysView.resetButtonColorsToTheme();
+            return;
+        }
+        extraKeysView.setButtonColors(themeColors.textColor, themeColors.activeTextColor,
+            themeColors.backgroundColor, themeColors.activeBackgroundColor);
+        extraKeysView.setBorderColor(themeColors.borderColor);
     }
 
 }

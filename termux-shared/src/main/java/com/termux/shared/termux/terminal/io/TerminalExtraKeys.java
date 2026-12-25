@@ -48,7 +48,11 @@ public class TerminalExtraKeys implements ExtraKeysView.IExtraKeysView {
                 }
             }
         } else {
-            onTerminalExtraKeyButtonClick(view, buttonInfo.getKey(), false, false, false, false);
+            boolean ctrlDown = mTerminalView.mClient != null && mTerminalView.mClient.readControlKey();
+            boolean altDown = mTerminalView.mClient != null && mTerminalView.mClient.readAltKey();
+            boolean shiftDown = mTerminalView.mClient != null && mTerminalView.mClient.readShiftKey();
+            boolean fnDown = mTerminalView.mClient != null && mTerminalView.mClient.readFnKey();
+            onTerminalExtraKeyButtonClick(view, buttonInfo.getKey(), ctrlDown, altDown, shiftDown, fnDown);
         }
     }
 

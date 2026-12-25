@@ -2,6 +2,8 @@ package com.termux.shared.termux.extrakeys;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -177,6 +179,23 @@ public final class ExtraKeysView extends GridLayout {
      * {@link #DEFAULT_BUTTON_ACTIVE_BACKGROUND_COLOR}. */
     protected int mButtonActiveBackgroundColor;
 
+    /** Border color around the extra keys bar. A zero value disables the border. */
+    protected int mButtonBorderColor;
+
+    /** Original view background and padding restored when the border is disabled. */
+    private final Drawable mOriginalBackground;
+    private final int mOriginalPaddingLeft;
+    private final int mOriginalPaddingTop;
+    private final int mOriginalPaddingRight;
+    private final int mOriginalPaddingBottom;
+
+    /** Theme-provided fallback colors used when terminal colors are unavailable. */
+    protected final int mThemeButtonTextColor;
+    protected final int mThemeButtonActiveTextColor;
+    protected final int mThemeButtonBackgroundColor;
+    protected final int mThemeButtonActiveBackgroundColor;
+    protected final int mThemeButtonBorderColor;
+
     /** Defines whether text for the extra keys button should be all capitalized automatically. */
     protected boolean mButtonTextAllCaps = true;
 
@@ -212,14 +231,25 @@ public final class ExtraKeysView extends GridLayout {
     public ExtraKeysView(Context context, AttributeSet attrs) {
         super(context, attrs);
 
+        mOriginalBackground = getBackground();
+        mOriginalPaddingLeft = getPaddingLeft();
+        mOriginalPaddingTop = getPaddingTop();
+        mOriginalPaddingRight = getPaddingRight();
+        mOriginalPaddingBottom = getPaddingBottom();
+
         setRepetitiveKeys(ExtraKeysConstants.PRIMARY_REPETITIVE_KEYS);
         setSpecialButtons(getDefaultSpecialButtons(this));
 
+        mThemeButtonTextColor = ThemeUtils.getSystemAttrColor(context, ATTR_BUTTON_TEXT_COLOR, DEFAULT_BUTTON_TEXT_COLOR);
+        mThemeButtonActiveTextColor = ThemeUtils.getSystemAttrColor(context, ATTR_BUTTON_ACTIVE_TEXT_COLOR, DEFAULT_BUTTON_ACTIVE_TEXT_COLOR);
+        mThemeButtonBackgroundColor = ThemeUtils.getSystemAttrColor(context, ATTR_BUTTON_BACKGROUND_COLOR, DEFAULT_BUTTON_BACKGROUND_COLOR);
+        mThemeButtonActiveBackgroundColor = ThemeUtils.getSystemAttrColor(context, ATTR_BUTTON_ACTIVE_BACKGROUND_COLOR, DEFAULT_BUTTON_ACTIVE_BACKGROUND_COLOR);
+        mThemeButtonBorderColor = (mThemeButtonTextColor & 0x00FFFFFF) | 0x80000000;
+
+        mButtonBorderColor = mThemeButtonBorderColor;
         setButtonColors(
-            ThemeUtils.getSystemAttrColor(context, ATTR_BUTTON_TEXT_COLOR, DEFAULT_BUTTON_TEXT_COLOR),
-            ThemeUtils.getSystemAttrColor(context, ATTR_BUTTON_ACTIVE_TEXT_COLOR, DEFAULT_BUTTON_ACTIVE_TEXT_COLOR),
-            ThemeUtils.getSystemAttrColor(context, ATTR_BUTTON_BACKGROUND_COLOR, DEFAULT_BUTTON_BACKGROUND_COLOR),
-            ThemeUtils.getSystemAttrColor(context, ATTR_BUTTON_ACTIVE_BACKGROUND_COLOR, DEFAULT_BUTTON_ACTIVE_BACKGROUND_COLOR));
+            mThemeButtonTextColor, mThemeButtonActiveTextColor,
+            mThemeButtonBackgroundColor, mThemeButtonActiveBackgroundColor);
 
         setLongPressTimeout(ViewConfiguration.getLongPressTimeout());
         setLongPressRepeatDelay(DEFAULT_LONG_PRESS_REPEAT_DELAY);
@@ -281,6 +311,68 @@ public final class ExtraKeysView extends GridLayout {
         mButtonActiveTextColor = buttonActiveTextColor;
         mButtonBackgroundColor = buttonBackgroundColor;
         mButtonActiveBackgroundColor = buttonActiveBackgroundColor;
+        applyButtonColors();
+    }
+
+    /** Restore the app-theme button and border colors when terminal colors are unavailable. */
+    public void resetButtonColorsToTheme() {
+        setBorderColor(mThemeButtonBorderColor);
+        setButtonColors(mThemeButtonTextColor, mThemeButtonActiveTextColor,
+            mThemeButtonBackgroundColor, mThemeButtonActiveBackgroundColor);
+    }
+
+    /** Set the border color around the extra keys bar. A zero value disables the border. */
+    public void setBorderColor(int borderColor) {
+        mButtonBorderColor = borderColor;
+        updateBorder();
+    }
+
+    /** Get {@link #mButtonBorderColor}. */
+    public int getButtonBorderColor() {
+        return mButtonBorderColor;
+    }
+
+    private void updateBorder() {
+        if (mButtonBorderColor == 0) {
+            setBackground(mOriginalBackground);
+            setPadding(mOriginalPaddingLeft, mOriginalPaddingTop,
+                mOriginalPaddingRight, mOriginalPaddingBottom);
+            return;
+        }
+        int strokeWidth = Math.max(1, Math.round(getResources().getDisplayMetrics().density));
+        GradientDrawable border = new GradientDrawable();
+        border.setShape(GradientDrawable.RECTANGLE);
+        border.setColor(mButtonBackgroundColor);
+        border.setStroke(strokeWidth, mButtonBorderColor);
+        setBackground(border);
+        setPadding(strokeWidth, strokeWidth, strokeWidth, strokeWidth);
+    }
+
+    private void applyButtonColors() {
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child instanceof MaterialButton)
+                setButtonActiveState((MaterialButton) child, false);
+        }
+        if (mSpecialButtons != null) {
+            for (SpecialButtonState state : mSpecialButtons.values()) {
+                if (!state.isCreated) continue;
+                for (MaterialButton button : state.buttons)
+                    setButtonActiveState(button, state.isActive);
+            }
+        }
+        updateBorder();
+    }
+
+    void setButtonActiveState(MaterialButton button, boolean active) {
+        button.setTextColor(active ? mButtonActiveTextColor : mButtonTextColor);
+        button.setBackgroundColor(active ? mButtonActiveBackgroundColor : mButtonBackgroundColor);
+    }
+
+    private boolean isButtonActive(ExtraKeyButton buttonInfo) {
+        if (!isSpecialButton(buttonInfo)) return false;
+        SpecialButtonState state = mSpecialButtons.get(SpecialButton.valueOf(buttonInfo.getKey()));
+        return state != null && state.isActive;
     }
 
 
@@ -410,7 +502,7 @@ public final class ExtraKeysView extends GridLayout {
                 }
 
                 button.setText(buttonInfo.getDisplay());
-                button.setTextColor(mButtonTextColor);
+                setButtonActiveState(button, isButtonActive(buttonInfo));
                 button.setAllCaps(mButtonTextAllCaps);
                 button.setPadding(0, 0, 0, 0);
 
@@ -422,7 +514,7 @@ public final class ExtraKeysView extends GridLayout {
                 button.setOnTouchListener((view, event) -> {
                     switch (event.getAction()) {
                         case MotionEvent.ACTION_DOWN:
-                            view.setBackgroundColor(mButtonActiveBackgroundColor);
+                            setButtonActiveState(button, true);
                             // Start long press scheduled executors which will be stopped in next MotionEvent
                             startScheduledExecutors(view, buttonInfo, button);
                             return true;
@@ -432,23 +524,23 @@ public final class ExtraKeysView extends GridLayout {
                                 // Show popup on swipe up
                                 if (mPopupWindow == null && event.getY() < 0) {
                                     stopScheduledExecutors();
-                                    view.setBackgroundColor(mButtonBackgroundColor);
+                                    setButtonActiveState(button, isButtonActive(buttonInfo));
                                     showPopup(view, buttonInfo.getPopup());
                                 }
                                 if (mPopupWindow != null && event.getY() > 0) {
-                                    view.setBackgroundColor(mButtonActiveBackgroundColor);
+                                    setButtonActiveState(button, true);
                                     dismissPopup();
                                 }
                             }
                             return true;
 
                         case MotionEvent.ACTION_CANCEL:
-                            view.setBackgroundColor(mButtonBackgroundColor);
+                            setButtonActiveState(button, isButtonActive(buttonInfo));
                             stopScheduledExecutors();
                             return true;
 
                         case MotionEvent.ACTION_UP:
-                            view.setBackgroundColor(mButtonBackgroundColor);
+                            setButtonActiveState(button, isButtonActive(buttonInfo));
                             stopScheduledExecutors();
                             // If ACTION_UP up was not from a repetitive key or was with a key with a popup button
                             if (mLongPressCount == 0 || mPopupWindow != null) {
@@ -595,8 +687,8 @@ public final class ExtraKeysView extends GridLayout {
             if (button == null) return;
         } else {
             button = new MaterialButton(getContext(), null, android.R.attr.buttonBarButtonStyle);
-            button.setTextColor(mButtonTextColor);
         }
+        button.setTextColor(mButtonActiveTextColor);
         button.setText(extraButton.getDisplay());
         button.setAllCaps(mButtonTextAllCaps);
         button.setPadding(0, 0, 0, 0);
@@ -659,7 +751,7 @@ public final class ExtraKeysView extends GridLayout {
         if (state == null) return null;
         state.setIsCreated(true);
         MaterialButton button = new MaterialButton(getContext(), null, android.R.attr.buttonBarButtonStyle);
-        button.setTextColor(state.isActive ? mButtonActiveTextColor : mButtonTextColor);
+        setButtonActiveState(button, state.isActive);
         if (needUpdate) {
             state.buttons.add(button);
         }

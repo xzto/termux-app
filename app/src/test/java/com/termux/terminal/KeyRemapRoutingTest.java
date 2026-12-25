@@ -19,6 +19,10 @@ import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.TermuxTerminalViewClient;
 import com.termux.shared.termux.extrakeys.ExtraKeyButton;
 import com.termux.shared.termux.extrakeys.ExtraKeysConstants;
+import com.termux.shared.termux.extrakeys.ExtraKeysInfo;
+import com.termux.shared.termux.extrakeys.ExtraKeysView;
+import com.termux.shared.termux.extrakeys.SpecialButton;
+import com.termux.shared.termux.extrakeys.SpecialButtonState;
 import com.termux.shared.termux.terminal.io.TerminalExtraKeys;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
@@ -44,8 +48,8 @@ import java.util.List;
 public class KeyRemapRoutingTest {
 
     private static final int CTRL = KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
-    private static final int CTRL_SHIFT = CTRL
-        | KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+    private static final int SHIFT = KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+    private static final int CTRL_SHIFT = CTRL | SHIFT;
     private static final int ALT = KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
     private static final byte[] ESC_DEL = new byte[]{27, 127};
 
@@ -201,6 +205,34 @@ public class KeyRemapRoutingTest {
             backend.events.clear();
             writes.clear();
         }
+
+        void enableShiftExtraKey() throws Exception {
+            enableExtraKeyModifiers(SpecialButton.SHIFT);
+        }
+
+        void enableExtraKeyModifiers(SpecialButton... activeButtons) throws Exception {
+            StringBuilder matrix = new StringBuilder("[[");
+            for (int i = 0; i < activeButtons.length; i++) {
+                if (i > 0) matrix.append(',');
+                matrix.append('"').append(activeButtons[i].getKey()).append('"');
+            }
+            matrix.append("]]");
+            ExtraKeysView extraKeysView = new ExtraKeysView(activity, null);
+            extraKeysView.reload(new ExtraKeysInfo(matrix.toString(),
+                ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+                ExtraKeysConstants.CONTROL_CHARS_ALIASES), 100f);
+            for (SpecialButton button : activeButtons) {
+                SpecialButtonState state = extraKeysView.getSpecialButtons().get(button);
+                Assert.assertNotNull(state);
+                state.setIsActive(true);
+            }
+            activity.setExtraKeysView(extraKeysView);
+        }
+
+        boolean isExtraKeyActive(SpecialButton button) {
+            Boolean active = activity.getExtraKeysView().readSpecialButton(button, false);
+            return active != null && active;
+        }
     }
 
     private static DrawerLayout attachDrawer(TermuxActivity activity) {
@@ -291,6 +323,15 @@ public class KeyRemapRoutingTest {
     private static void assertBytes(List<byte[]> writes, byte[] expected) {
         Assert.assertEquals(1, writes.size());
         Assert.assertArrayEquals(expected, writes.get(0));
+    }
+
+    private static void clickExtraKey(TerminalView view, String key) throws Exception {
+        TerminalExtraKeys extraKeys = new TerminalExtraKeys(view);
+        ExtraKeyButton button = new ExtraKeyButton(
+            new JSONObject().put("key", key),
+            ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+            ExtraKeysConstants.CONTROL_CHARS_ALIASES);
+        extraKeys.onExtraKeyButtonClick(null, button, null);
     }
 
     private static void clickMacro(TerminalView view, String macro) throws Exception {
@@ -456,6 +497,44 @@ public class KeyRemapRoutingTest {
     }
 
     @Test
+    public void extraKeyShiftTabSendsBackTabForJavaAndGhostty() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = new Harness(keyEncoding, null);
+            harness.enableShiftExtraKey();
+            clickExtraKey(harness.view, "TAB");
+            if (keyEncoding) {
+                assertPressAndRelease(harness, TerminalKeyEvent.Key.TAB, TerminalKeyEvent.MOD_SHIFT);
+                Assert.assertTrue(harness.writes.isEmpty());
+            } else {
+                assertBytes(harness.writes, new byte[]{27, '[', 'Z'});
+                Assert.assertTrue(harness.backend.events.isEmpty());
+            }
+        }
+    }
+
+    @Test
+    public void extraKeyShiftArrowAndHardwarePathKeepShiftForJavaAndGhostty() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = new Harness(keyEncoding, null);
+            harness.enableShiftExtraKey();
+            clickExtraKey(harness.view, "UP");
+            if (keyEncoding) {
+                assertPressAndRelease(harness, TerminalKeyEvent.Key.ARROW_UP, TerminalKeyEvent.MOD_SHIFT);
+            } else {
+                assertBytes(harness.writes, new byte[]{27, '[', '1', ';', '2', 'A'});
+            }
+
+            harness.clearOutput();
+            harness.tap(KeyEvent.KEYCODE_TAB, SHIFT);
+            if (keyEncoding) {
+                assertPressAndRelease(harness, TerminalKeyEvent.Key.TAB, TerminalKeyEvent.MOD_SHIFT);
+            } else {
+                assertBytes(harness.writes, new byte[]{27, '[', 'Z'});
+            }
+        }
+    }
+
+    @Test
     public void extraKeyPrintableChordWithoutRemapPassesThroughForJavaAndGhostty() throws Exception {
         for (boolean keyEncoding : new boolean[]{false, true}) {
             Harness harness = new Harness(keyEncoding, null);
@@ -612,6 +691,148 @@ public class KeyRemapRoutingTest {
             Assert.assertTrue(harness.view.onKeyUp(KeyEvent.KEYCODE_C, up));
             Assert.assertTrue(harness.backend.events.isEmpty());
             Assert.assertTrue(harness.writes.isEmpty());
+        }
+    }
+
+    @Test
+    public void handledSessionShortcutConsumesStickyExtraKeyModifiers() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = new Harness(keyEncoding, null);
+            harness.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
+            harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
+            harness.tap(KeyEvent.KEYCODE_T, 0);
+
+            Assert.assertEquals(Collections.singletonList(null), harness.sessionClient.added);
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+            Assert.assertTrue(harness.writes.isEmpty());
+            Assert.assertTrue(harness.backend.events.isEmpty());
+
+            harness.tap(KeyEvent.KEYCODE_T, 0);
+            Assert.assertEquals(1, harness.sessionClient.added.size());
+            if (keyEncoding) {
+                Assert.assertFalse(harness.backend.events.isEmpty());
+            } else {
+                Assert.assertFalse(harness.writes.isEmpty());
+            }
+        }
+    }
+
+    @Test
+    public void handledSessionManagerKeyConsumesStickyShiftExtraKey() throws Exception {
+        Harness harness = new Harness(false, null);
+        harness.drawer.openDrawer(Gravity.LEFT);
+        Assert.assertTrue(harness.drawer.isDrawerOpen(Gravity.LEFT));
+        harness.enableExtraKeyModifiers(SpecialButton.SHIFT);
+        harness.tap(KeyEvent.KEYCODE_DPAD_DOWN, 0);
+
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+    }
+
+    @Test
+    public void handledCtrlAltShortcutConsumesAllStickyExtraKeyModifiers() throws Exception {
+        Harness harness = new Harness(false, null);
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT);
+        harness.tap(KeyEvent.KEYCODE_DPAD_DOWN, CTRL | ALT);
+
+        Assert.assertEquals(Collections.singletonList(true), harness.sessionClient.switchedDirections);
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.ALT));
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+    }
+
+    @Test
+    public void handledCtrlAltShortcutSwallowsKeyUpForGhostty() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT);
+        harness.tap(KeyEvent.KEYCODE_DPAD_DOWN, CTRL | ALT);
+
+        Assert.assertEquals(Collections.singletonList(true), harness.sessionClient.switchedDirections);
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.ALT));
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+    }
+
+    @Test
+    public void escapeInSessionManagerDrawerConsumesStickyExtraKeyModifiers() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = new Harness(keyEncoding, null);
+            harness.drawer.openDrawer(Gravity.LEFT);
+            Assert.assertTrue(harness.drawer.isDrawerOpen(Gravity.LEFT));
+            harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT);
+            harness.tap(KeyEvent.KEYCODE_ESCAPE, 0);
+
+            Assert.assertFalse(harness.drawer.isDrawerOpen(Gravity.LEFT));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.ALT));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+            Assert.assertTrue(harness.writes.isEmpty());
+            Assert.assertTrue(harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void finishedSessionEnterConsumesStickyExtraKeyModifiers() throws Exception {
+        for (boolean keyEncoding : new boolean[]{false, true}) {
+            Harness harness = new Harness(keyEncoding, null);
+            harness.session.mShellPid = -1;
+            harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT,
+                SpecialButton.SHIFT, SpecialButton.FN);
+            harness.tap(KeyEvent.KEYCODE_ENTER, 0);
+
+            Assert.assertTrue(harness.sessionClient.closed.contains(harness.session));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.ALT));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.FN));
+            Assert.assertTrue(harness.writes.isEmpty());
+            Assert.assertTrue(harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void handledShortcutsAndSessionManagerKeysConsumeStickyFnExtraKey() throws Exception {
+        Harness shortcut = new Harness(false, null);
+        shortcut.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
+        shortcut.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT, SpecialButton.FN);
+        shortcut.tap(KeyEvent.KEYCODE_T, 0);
+
+        Assert.assertEquals(Collections.singletonList(null), shortcut.sessionClient.added);
+        Assert.assertFalse(shortcut.isExtraKeyActive(SpecialButton.CTRL));
+        Assert.assertFalse(shortcut.isExtraKeyActive(SpecialButton.SHIFT));
+        Assert.assertFalse(shortcut.isExtraKeyActive(SpecialButton.FN));
+        Assert.assertTrue(shortcut.writes.isEmpty());
+        Assert.assertTrue(shortcut.backend.events.isEmpty());
+
+        Harness manager = new Harness(false, null);
+        manager.drawer.openDrawer(Gravity.LEFT);
+        manager.enableExtraKeyModifiers(SpecialButton.FN);
+        manager.tap(KeyEvent.KEYCODE_DPAD_DOWN, 0);
+
+        Assert.assertFalse(manager.isExtraKeyActive(SpecialButton.FN));
+        Assert.assertTrue(manager.writes.isEmpty());
+        Assert.assertTrue(manager.backend.events.isEmpty());
+    }
+
+    @Test
+    public void unhandledDrawerCodePointPreservesStickyExtraKeyModifiers() throws Exception {
+        for (SpecialButton modifier : new SpecialButton[]{
+                SpecialButton.ALT, SpecialButton.SHIFT, SpecialButton.FN}) {
+            Harness harness = new Harness(false, null);
+            harness.drawer.openDrawer(Gravity.LEFT);
+            harness.enableExtraKeyModifiers(modifier);
+
+            Assert.assertFalse(harness.viewClient.onCodePoint('x', false, false, harness.session));
+            Assert.assertTrue(harness.isExtraKeyActive(modifier));
+            Assert.assertTrue(harness.drawer.isDrawerOpen(Gravity.LEFT));
+            Assert.assertTrue(harness.writes.isEmpty());
+            Assert.assertTrue(harness.backend.events.isEmpty());
         }
     }
 

@@ -360,6 +360,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         mConsumedKeyCodes.remove(keyCode);
 
         if (keyCode == KeyEvent.KEYCODE_ESCAPE && closeDrawerOnEscape()) {
+            consumeExtraKeyModifiers();
             return consumeKeyDown(keyCode, e);
         }
 
@@ -368,19 +369,21 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         if (handleSessionManagerKey(keyCode, e)) return true;
 
         if (keyCode == KeyEvent.KEYCODE_ENTER && currentSession != null && !currentSession.isRunning()) {
+            consumeExtraKeyModifiers();
             mTermuxTerminalSessionActivityClient.removeFinishedSession(currentSession);
-            return true;
+            return consumeKeyDown(keyCode, e);
         }
 
         if (e.getAction() != KeyEvent.ACTION_MULTIPLE) {
             int codePoint = getSessionShortcutCodePoint(keyCode, e);
-            boolean ctrlDown = e.isCtrlPressed() || readControlKey();
-            boolean shiftDown = e.isShiftPressed() || readShiftKey();
-            boolean altDown = e.isAltPressed() || readAltKey();
+            boolean ctrlDown = e.isCtrlPressed() || peekExtraKeysSpecialButton(SpecialButton.CTRL) || readControlKey();
+            boolean shiftDown = e.isShiftPressed() || peekExtraKeysSpecialButton(SpecialButton.SHIFT) || readShiftKey();
+            boolean altDown = e.isAltPressed() || peekExtraKeysSpecialButton(SpecialButton.ALT) || readAltKey();
 
             KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts, codePoint,
                 ctrlDown, shiftDown, altDown);
             if (shortcut != null) {
+                consumeExtraKeyModifiers();
                 consumeKeyDown(keyCode, e);
                 if (e.getRepeatCount() == 0) handleSessionShortcut(shortcut);
                 return true;
@@ -391,7 +394,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             e.isCtrlPressed() && e.isAltPressed()) {
             // Get the unmodified code point:
             int unicodeChar = e.getUnicodeChar(0);
-            boolean shiftDown = e.isShiftPressed() || readShiftKey();
+            boolean shiftDown = e.isShiftPressed() || peekExtraKeysSpecialButton(SpecialButton.SHIFT) || readShiftKey();
 
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || unicodeChar == 'n'/* next */) {
                 mTermuxTerminalSessionActivityClient.switchToSession(true);
@@ -427,7 +430,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 int index = unicodeChar - '1';
                 mTermuxTerminalSessionActivityClient.switchToSession(index);
             }
-            return true;
+            consumeExtraKeyModifiers();
+            return consumeKeyDown(keyCode, e);
         }
 
         return false;
@@ -532,6 +536,21 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         return state;
     }
 
+    /** Read a sticky extra-keys modifier without consuming it for the current key event. */
+    private boolean peekExtraKeysSpecialButton(SpecialButton specialButton) {
+        if (mActivity.getExtraKeysView() == null) return false;
+        Boolean state = mActivity.getExtraKeysView().readSpecialButton(specialButton, false);
+        return state != null && state;
+    }
+
+    /** Consume one-shot extra-keys modifiers after a handled shortcut or session-manager key. */
+    private void consumeExtraKeyModifiers() {
+        readExtraKeysSpecialButton(SpecialButton.CTRL);
+        readExtraKeysSpecialButton(SpecialButton.ALT);
+        readExtraKeysSpecialButton(SpecialButton.SHIFT);
+        readExtraKeysSpecialButton(SpecialButton.FN);
+    }
+
     @Override
     public boolean onLongPress(MotionEvent event) {
         return false;
@@ -546,9 +565,15 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     @Override
     public boolean onCodePoint(final int codePoint, boolean ctrlDown, boolean altDown, TerminalSession session) {
-        if (codePoint == 27 && closeDrawerOnEscape()) return true;
+        if (codePoint == 27 && closeDrawerOnEscape()) {
+            consumeExtraKeyModifiers();
+            return true;
+        }
 
-        if (handleSessionManagerCodePoint(codePoint, ctrlDown, altDown)) return true;
+        if (handleSessionManagerCodePoint(codePoint, ctrlDown, altDown)) {
+            consumeExtraKeyModifiers();
+            return true;
+        }
 
         if (mVirtualFnKeyDown) {
             int resultingKeyCode = -1;
@@ -656,6 +681,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             if (altDown || readAltKey()) return false;
 
             if (codePoint == 106 /* Ctrl+j or \n */ && session != null && !session.isRunning()) {
+                consumeExtraKeyModifiers();
                 mTermuxTerminalSessionActivityClient.removeFinishedSession(session);
                 return true;
             }
@@ -665,7 +691,10 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             // match Ctrl+Shift+<key>.
             boolean shiftDown = codePoint != Character.toLowerCase(codePoint) || readShiftKey();
             KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts, codePoint, true, shiftDown, altDown);
-            if (shortcut != null && handleSessionShortcut(shortcut)) return true;
+            if (shortcut != null && handleSessionShortcut(shortcut)) {
+                consumeExtraKeyModifiers();
+                return true;
+            }
 
             int sessionNumber = getSessionNumberForCodePoint(codePoint);
             if (sessionNumber >= 1 && sessionNumber <= 10 && (shiftDown || isShiftedDigitCodePoint(codePoint))) {
@@ -673,7 +702,10 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 if (digitCodePoint >= 0) {
                     KeyboardShortcut digitShortcut = KeyboardShortcut.find(mSessionShortcuts,
                         digitCodePoint, true, true, altDown);
-                    if (digitShortcut != null && handleSessionShortcut(digitShortcut)) return true;
+                    if (digitShortcut != null && handleSessionShortcut(digitShortcut)) {
+                        consumeExtraKeyModifiers();
+                        return true;
+                    }
                 }
             }
         }
@@ -764,17 +796,19 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     private boolean handleSessionManagerKey(int keyCode, KeyEvent e) {
         if (!isDrawerOpen()) return false;
 
-        boolean ctrlDown = e.isCtrlPressed() || readControlKey();
-        boolean shiftDown = e.isShiftPressed() || readShiftKey();
-        boolean altDown = e.isAltPressed() || readAltKey();
+        boolean ctrlDown = e.isCtrlPressed() || peekExtraKeysSpecialButton(SpecialButton.CTRL) || readControlKey();
+        boolean shiftDown = e.isShiftPressed() || peekExtraKeysSpecialButton(SpecialButton.SHIFT) || readShiftKey();
+        boolean altDown = e.isAltPressed() || peekExtraKeysSpecialButton(SpecialButton.ALT) || readAltKey();
 
         if (!ctrlDown && !shiftDown && !altDown) {
             int sessionNumber = getSessionNumberForKeyCode(keyCode);
             if (sessionNumber >= 0) {
+                consumeExtraKeyModifiers();
                 if (e.getRepeatCount() == 0) activateSessionFromSessionManager(sessionNumber - 1);
                 return consumeKeyDown(keyCode, e);
             }
             if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                consumeExtraKeyModifiers();
                 if (e.getRepeatCount() == 0) activateHighlightedSessionFromSessionManager();
                 return consumeKeyDown(keyCode, e);
             }
@@ -815,6 +849,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                         }
                         setHighlightedSessionIndex(listView, target);
                     }
+                    consumeExtraKeyModifiers();
                     return consumeKeyDown(keyCode, e);
             }
         }
@@ -824,7 +859,9 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
     private boolean handleSessionManagerCodePoint(int codePoint, boolean ctrlDown, boolean altDown) {
         if (!isDrawerOpen()) return false;
-        if (altDown || readAltKey() || readShiftKey() || readFnKey()) return false;
+        if (altDown || peekExtraKeysSpecialButton(SpecialButton.ALT)
+            || peekExtraKeysSpecialButton(SpecialButton.SHIFT)
+            || peekExtraKeysSpecialButton(SpecialButton.FN)) return false;
 
         // IMEs commit Enter as '\n', which TerminalView maps to Ctrl+M ('m'); Ctrl+J ('j')/106
         // is the other common Enter encoding.

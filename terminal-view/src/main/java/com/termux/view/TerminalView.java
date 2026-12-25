@@ -998,9 +998,15 @@ public final class TerminalView extends View {
     }
 
     private AndroidKeyEventAdapter.Result mapKeyEvent(KeyEvent event) {
-        return mKeyEventAdapter.map(event,
-            mClient.readControlKey(), mClient.readAltKey(), mClient.readShiftKey(),
-            mClient.readFnKey(), mClient.shouldBackButtonBeMappedToEscape());
+        return mapKeyEvent(event, mClient.readControlKey(), mClient.readAltKey(),
+            mClient.readShiftKey(), mClient.readFnKey());
+    }
+
+    private AndroidKeyEventAdapter.Result mapKeyEvent(KeyEvent event, boolean stickyCtrl,
+                                                      boolean stickyAlt, boolean stickyShift,
+                                                      boolean stickyFn) {
+        return mKeyEventAdapter.map(event, stickyCtrl, stickyAlt, stickyShift,
+            stickyFn, mClient.shouldBackButtonBeMappedToEscape());
     }
 
     /**
@@ -1128,6 +1134,7 @@ public final class TerminalView extends View {
         final boolean controlDown = event.isCtrlPressed() || mClient.readControlKey();
         final boolean leftAltDown = (metaState & KeyEvent.META_ALT_LEFT_ON) != 0 || mClient.readAltKey();
         final boolean shiftDown = event.isShiftPressed() || mClient.readShiftKey();
+        final boolean fnDown = event.isFunctionPressed() || mClient.readFnKey();
         final boolean rightAltDownFromEvent = (metaState & KeyEvent.META_ALT_RIGHT_ON) != 0;
 
         int keyMod = 0;
@@ -1141,7 +1148,7 @@ public final class TerminalView extends View {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCodeAction() took key event");
                 return true;
             }
-            AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event);
+            AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event, controlDown, leftAltDown, shiftDown, fnDown);
             if (mapped == null) return false;
             if (mapped.isKeyEvent()) {
                 mTermSession.sendKey(mapped.keyEvent);
@@ -1170,7 +1177,7 @@ public final class TerminalView extends View {
         int effectiveMetaState = event.getMetaState() & ~bitsToClear;
 
         if (shiftDown) effectiveMetaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
-        if (mClient.readFnKey()) effectiveMetaState |= KeyEvent.META_FUNCTION_ON;
+        if (fnDown) effectiveMetaState |= KeyEvent.META_FUNCTION_ON;
 
         int result = event.getUnicodeChar(effectiveMetaState);
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
