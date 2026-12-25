@@ -8,6 +8,8 @@ page_ref: /docs/apps/termux/index.html
 
 Welcome to documentation for the [Termux App].
 
+- [Including files in termux.properties](../termux-properties.md)
+
 ##
 
 [Termux App]: https://github.com/termux/termux-app

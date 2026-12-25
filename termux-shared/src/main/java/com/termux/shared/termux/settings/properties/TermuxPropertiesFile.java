@@ -27,6 +27,7 @@ import java.util.List;
 public final class TermuxPropertiesFile {
 
     private static final String LOG_TAG = "TermuxPropertiesFile";
+    private static final String INCLUDE_KEY = "include";
 
     private final File mPropertiesFile;
 
@@ -128,33 +129,69 @@ public final class TermuxPropertiesFile {
                 boolean hadTrailingNewline = oldContent.endsWith("\n");
                 List<String> lines = splitLines(oldContent);
 
+                // In-order include directives can override an earlier line, so an updated key
+                // that precedes any include must be appended after them to keep the write effective.
+                boolean moveUpdateToEnd = false;
+                if (updateKey != null) {
+                    int lastIncludeIndex = -1;
+                    int lastUpdateIndex = -1;
+                    boolean inContinuation = false;
+                    for (int i = 0; i < lines.size(); i++) {
+                        String line = lines.get(i);
+                        if (inContinuation) {
+                            inContinuation = isContinuationLine(line);
+                            continue;
+                        }
+                        String lineKey = parseKey(line);
+                        if (lineKey == null) {
+                            if (!isBlankOrComment(line)) inContinuation = isContinuationLine(line);
+                            continue;
+                        }
+                        if (INCLUDE_KEY.equals(lineKey)) {
+                            lastIncludeIndex = i;
+                        } else if (updateKey.equals(lineKey)) {
+                            lastUpdateIndex = i;
+                        }
+                        inContinuation = isContinuationLine(line);
+                    }
+                    moveUpdateToEnd = lastUpdateIndex >= 0 && lastIncludeIndex > lastUpdateIndex;
+                }
+
                 List<String> newLines = new ArrayList<>();
                 boolean updated = false;
+                boolean inContinuation = false;
                 boolean skippingContinuation = false;
 
                 for (String line : lines) {
-                    if (skippingContinuation) {
-                        skippingContinuation = isContinuationLine(line);
+                    if (inContinuation) {
+                        if (!skippingContinuation) newLines.add(line);
+                        inContinuation = isContinuationLine(line);
+                        if (!inContinuation) skippingContinuation = false;
                         continue;
                     }
 
                     String lineKey = parseKey(line);
-                    if (lineKey != null && removeKeys.contains(lineKey)) {
-                        skippingContinuation = isContinuationLine(line);
+                    if (lineKey != null && (removeKeys.contains(lineKey)
+                        || (moveUpdateToEnd && lineKey.equals(updateKey)))) {
+                        inContinuation = isContinuationLine(line);
+                        skippingContinuation = inContinuation;
                         continue;
                     }
 
-                    if (updateKey != null && lineKey != null && lineKey.equals(updateKey)) {
+                    if (updateKey != null && !moveUpdateToEnd && lineKey != null
+                        && lineKey.equals(updateKey)) {
                         newLines.add(updateKey + "=" + escapeValue(updateValue));
                         updated = true;
-                        skippingContinuation = isContinuationLine(line);
+                        inContinuation = isContinuationLine(line);
+                        skippingContinuation = inContinuation;
                         continue;
                     }
 
                     newLines.add(line);
+                    inContinuation = !isBlankOrComment(line) && isContinuationLine(line);
                 }
 
-                if (updateKey != null && !updated) {
+                if (updateKey != null && (moveUpdateToEnd || !updated)) {
                     newLines.add(updateKey + "=" + escapeValue(updateValue));
                 }
 
@@ -272,6 +309,12 @@ public final class TermuxPropertiesFile {
             backslashes++;
         }
         return backslashes % 2 == 1;
+    }
+
+    private static boolean isBlankOrComment(@NonNull String line) {
+        int i = 0;
+        while (i < line.length() && Character.isWhitespace(line.charAt(i))) i++;
+        return i == line.length() || line.charAt(i) == '#' || line.charAt(i) == '!';
     }
 
     @NonNull

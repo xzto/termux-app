@@ -111,6 +111,76 @@ public class TermuxPropertiesFileTest {
     }
 
     @Test
+    public void setPropertyPreservesIncludeDirectiveAndIncludedValuesAreNotCopied() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "# comment\ninclude = extra.properties\nfoo=old\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
+
+        Assert.assertEquals("# comment\ninclude = extra.properties\nfoo=new\n", read(file));
+    }
+
+    @Test
+    public void setPropertyAppendsAfterTrailingIncludeDirective() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "include = extra.properties\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "bar"));
+
+        Assert.assertEquals("include = extra.properties\nfoo=bar\n", read(file));
+    }
+
+    @Test
+    public void setPropertyMovesValueBeforeIncludeAfterTheIncludeDirective() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "foo=old\ninclude = extra.properties\nbar=keep\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
+
+        Assert.assertEquals("include = extra.properties\nbar=keep\nfoo=new\n", read(file));
+    }
+
+    @Test
+    public void setPropertyAfterIncludeStaysInPlace() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "include = extra.properties\nfoo=old\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
+
+        Assert.assertEquals("include = extra.properties\nfoo=new\n", read(file));
+    }
+
+    @Test
+    public void setPropertySkipsContinuationLinesWhenCheckingIncludeOrder() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "foo=old\ninclude = extra.properties\nbar=value\\\nfoo=text\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
+
+        Assert.assertEquals("include = extra.properties\nbar=value\\\nfoo=text\nfoo=new\n", read(file));
+    }
+
+    @Test
+    public void setPropertySkipsContinuationLinesAfterInclude() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "include = extra.properties\nbar=value\\\nfoo=text\nfoo=old\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
+
+        Assert.assertEquals("include = extra.properties\nbar=value\\\nfoo=text\nfoo=new\n", read(file));
+    }
+
+    @Test
+    public void removePropertySkipsContinuationLinesAfterInclude() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "include = extra.properties\nbar=value\\\nfoo=text\nfoo=old\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).removeProperty("foo"));
+
+        Assert.assertEquals("include = extra.properties\nbar=value\\\nfoo=text\n", read(file));
+    }
+
+    @Test
     public void preservesCrLfLineEndings() throws Exception {
         File file = tempPropertiesFile();
         write(file, "a=1\r\nb=2\r\n");
@@ -118,6 +188,16 @@ public class TermuxPropertiesFileTest {
         Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("b", "3"));
 
         Assert.assertEquals("a=1\r\nb=3\r\n", read(file));
+    }
+
+    @Test
+    public void movingValueAfterIncludePreservesCrLf() throws Exception {
+        File file = tempPropertiesFile();
+        write(file, "foo=old\r\ninclude = extra.properties\r\n");
+
+        Assert.assertTrue(new TermuxPropertiesFile(file).setProperty("foo", "new"));
+
+        Assert.assertEquals("include = extra.properties\r\nfoo=new\r\n", read(file));
     }
 
 }
