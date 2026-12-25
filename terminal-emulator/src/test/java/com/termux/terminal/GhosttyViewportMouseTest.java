@@ -79,12 +79,12 @@ public class GhosttyViewportMouseTest {
         source.encoded = encoded;
         GhosttyViewport viewport = new GhosttyViewport(source, output);
 
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 3, 2, true);
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 3, 2, false,
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 3, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 3, 2, false,
             TerminalKeyEvent.MOD_SHIFT | TerminalKeyEvent.MOD_CTRL);
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, 4, 2, true);
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_WHEELUP_BUTTON, 5, 1, true);
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_WHEELDOWN_BUTTON, 6, 1, false);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON_MOVED, 4, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_WHEELUP_BUTTON, 5, 1, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_WHEELDOWN_BUTTON, 6, 1, false);
 
         assertEquals(Arrays.asList(
             "0:1:0:3:2",
@@ -106,11 +106,11 @@ public class GhosttyViewportMouseTest {
         FakeOutput output = new FakeOutput();
         GhosttyViewport viewport = new GhosttyViewport(source, output);
 
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_RIGHT_BUTTON, 2, 2, true);
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_MIDDLE_BUTTON, 2, 2, false);
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_RIGHT_BUTTON_MOVED, 3, 2, true);
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_MIDDLE_BUTTON_MOVED, 3, 2, true);
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_NO_BUTTON_MOVED, 4, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_RIGHT_BUTTON, 2, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_MIDDLE_BUTTON, 2, 2, false);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_RIGHT_BUTTON_MOVED, 3, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_MIDDLE_BUTTON_MOVED, 3, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_NO_BUTTON_MOVED, 4, 2, true);
 
         assertEquals(Arrays.asList(
             "0:2:0:2:2",
@@ -128,7 +128,7 @@ public class GhosttyViewportMouseTest {
         FakeOutput output = new FakeOutput();
         GhosttyViewport viewport = new GhosttyViewport(source, output);
 
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, true,
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 1, 1, true,
             TerminalKeyEvent.MOD_ALT | (1 << 20));
         viewport.sendMouseEvent(99, 1, 1, true);
 
@@ -143,14 +143,14 @@ public class GhosttyViewportMouseTest {
         GhosttyViewport viewport = new GhosttyViewport(source, output);
 
         source.encoded = new byte[0];
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 1, 1, true);
         source.encoded = null;
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 1, 1, true);
         assertEquals(2, source.encodedCalls);
         assertEquals(0, output.writes);
 
         GhosttyViewport silent = new GhosttyViewport(source, null);
-        silent.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, true);
+        silent.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 1, 1, true);
         assertEquals(2, source.encodedCalls);
     }
 
@@ -211,14 +211,14 @@ public class GhosttyViewportMouseTest {
         GhosttyViewport viewport = new GhosttyViewport(source, output);
 
         viewport.freeze();
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 1, 1, true);
         assertEquals(0, source.encodedCalls);
         assertEquals(0, output.writes);
 
         FakeSource closed = new FakeSource();
         closed.failure = new IllegalStateException("VT is closed");
         GhosttyViewport closedViewport = new GhosttyViewport(closed, output);
-        closedViewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 1, 1, true);
+        closedViewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 1, 1, true);
         assertEquals(1, closed.encodedCalls);
         assertEquals(0, output.writes);
         assertTrue(output.bytes.size() == 0);

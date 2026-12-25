@@ -147,7 +147,7 @@ public class GhosttyViewportTest extends TestCase {
             assertTrue(viewport.isBracketedPasteMode());
             assertEquals(3, viewport.getCursorCol());
             assertEquals(2, viewport.getCursorRow());
-            assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE, viewport.getCursorStyle());
+            assertEquals(TerminalConstants.CURSOR_STYLE_UNDERLINE, viewport.getCursorStyle());
 
             feed(backend, "\033]4;1;#010203\033\\\033]10;#112233\033\\\033]11;#445566\033\\");
             TerminalColors colors = viewport.getColors();
@@ -163,12 +163,7 @@ public class GhosttyViewportTest extends TestCase {
             feed(backend, "\033[?5l\033[?1049l");
             assertFalse(viewport.isAlternateBufferActive());
             assertFalse(viewport.isReverseVideo());
-            // Images are unsupported by this backend.
-            assertNull(viewport.getTerminalBitmap(0));
-            assertNull(viewport.getSixelRect(0));
-            assertNotNull(viewport.getSixelRect(0, null));
-            viewport.setSixelRect(0, null, new android.graphics.Rect());
-            viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+            viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 2, 2, true);
         }
     }
 
@@ -220,7 +215,7 @@ public class GhosttyViewportTest extends TestCase {
         assertTrue(viewport.getTranscriptTextWithoutJoinedLines().contains("Process completed"));
         assertTrue(viewport.getTranscriptTextWithFullLinesJoined().contains("LINE0"));
         assertTrue(viewport.getTranscriptTextWithFullLinesJoined().contains("LINE9"));
-        assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR, viewport.getCursorStyle());
+        assertEquals(TerminalConstants.CURSOR_STYLE_BAR, viewport.getCursorStyle());
         assertEquals(0xff010203, viewport.getColors().mCurrentColors[2]);
         assertEquals(0xff112233, viewport.getColors().mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND]);
         assertEquals(-1, viewport.getTopRow());
@@ -256,38 +251,38 @@ public class GhosttyViewportTest extends TestCase {
         String sgrBounds = "\033[<0;1;1M";
         String urxvtPress = "\033[32;2;2M";
         feed(backend, "\033[?1000h\033[?1002h\033[?1006h");
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true,
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 2, 2, true,
             TerminalKeyEvent.MOD_SHIFT | TerminalKeyEvent.MOD_CTRL);
         assertEquals(sgrPress, new String(writes.toByteArray(), StandardCharsets.UTF_8));
         writes.reset();
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, false);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 2, 2, false);
         assertEquals(sgrRelease, new String(writes.toByteArray(), StandardCharsets.UTF_8));
         writes.reset();
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, 3, 1, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON_MOVED, 3, 1, true);
         assertEquals(sgrMotion, new String(writes.toByteArray(), StandardCharsets.UTF_8));
         writes.reset();
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_WHEELUP_BUTTON, 2, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_WHEELUP_BUTTON, 2, 2, true);
         assertEquals(sgrWheel, new String(writes.toByteArray(), StandardCharsets.UTF_8));
         writes.reset();
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 0, 0, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 0, 0, true);
         assertEquals(sgrBounds, new String(writes.toByteArray(), StandardCharsets.UTF_8));
         writes.reset();
 
         feed(backend, "\033[?1006l\033[?1015h");
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 2, 2, true);
         assertEquals(urxvtPress, new String(writes.toByteArray(), StandardCharsets.UTF_8));
         writes.reset();
         feed(backend, "\033[?1000l\033[?1002l");
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 2, 2, true);
         assertEquals(0, writes.size());
 
         feed(backend, "\033[?1000h\033[?1006h");
         backend.complete(0);
         writes.reset();
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 2, 2, true);
         assertEquals(0, writes.size());
         backend.close();
-        viewport.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, 2, 2, true);
+        viewport.sendMouseEvent(TerminalConstants.MOUSE_LEFT_BUTTON, 2, 2, true);
         assertEquals(0, writes.size());
     }
 

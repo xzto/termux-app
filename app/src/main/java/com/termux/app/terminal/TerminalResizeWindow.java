@@ -11,7 +11,7 @@ import com.termux.terminal.TerminalSession;
 
 import java.util.ArrayList;
 
-/** Opt-in CSI 8 t resize-window policy; default Java sessions ignore requests. */
+/** Opt-in CSI 8 t resize-window policy. */
 public final class TerminalResizeWindow {
 
     private TerminalResizeWindow() {

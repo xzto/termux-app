@@ -31,7 +31,6 @@ public class TerminalSessionProgressTest extends TestCase {
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
         @Override public TerminalProgress getProgress() { return progress; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
@@ -161,20 +160,7 @@ public class TerminalSessionProgressTest extends TestCase {
         assertEquals("finish", open.order.get(open.order.size() - 1));
     }
 
-    public void testJavaBackendNeverReportsProgress() {
-        JavaSessionBackend backend = new JavaSessionBackend(new NullOutput(), 10, 4, 8, 16, 10, null);
-        try {
-            byte[] bytes = "\033]9;4;1;42\007\033]9;4;3\033\\".getBytes(StandardCharsets.UTF_8);
-            backend.feed(bytes, bytes.length);
-            assertSame(TerminalProgress.NONE, backend.getProgress());
-            backend.reset();
-            assertSame(TerminalProgress.NONE, backend.getProgress());
-            backend.complete(0);
-        } finally {
-            backend.close();
-        }
-        assertSame(TerminalProgress.NONE, backend.getProgress());
-
+    public void testProgressStartsEmpty() {
         TerminalSession session = new TerminalSession("/system/bin/sh", "/",
             new String[]{"/system/bin/sh"}, new String[0], 10, null);
         assertSame(TerminalProgress.NONE, session.getProgress());

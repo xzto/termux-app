@@ -71,7 +71,6 @@ public class TerminalSessionResizeWindowTest extends TestCase {
         }
 
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() {
             return (TerminalViewport) Proxy.newProxyInstance(
                 TerminalViewport.class.getClassLoader(),
@@ -451,19 +450,6 @@ public class TerminalSessionResizeWindowTest extends TestCase {
         disable.backend.enqueue(30, 100);
         disable.session.setResizeWindowEnabled(false);
         assertTrue(disable.backend.resizes.isEmpty());
-    }
-
-    public void testJavaBackendIgnoresResizeWindow() {
-        JavaSessionBackend backend = new JavaSessionBackend(
-            new NullOutput(), 80, 24, 8, 16, 10, null);
-        try {
-            backend.setResizeWindowEnabled(true);
-            assertNull(backend.takeResizeRequest());
-            backend.setResizeWindowEnabled(false);
-            assertNull(backend.takeResizeRequest());
-        } finally {
-            backend.close();
-        }
     }
 
     private static void setField(Object target, String name, Object value) throws Exception {

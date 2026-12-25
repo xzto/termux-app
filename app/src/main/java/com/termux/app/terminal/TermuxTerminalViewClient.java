@@ -44,11 +44,11 @@ import com.termux.shared.termux.TermuxUtils;
 import com.termux.shared.termux.data.TermuxUrlUtils;
 import com.termux.shared.view.KeyboardUtils;
 import com.termux.shared.view.ViewUtils;
-import com.termux.terminal.KeyHandler;
 import com.termux.terminal.TerminalKeyRemap;
 import com.termux.terminal.TerminalLinkPolicy;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalViewport;
+import com.termux.view.AndroidKeyEventAdapter;
 import com.termux.view.TerminalView;
 
 import java.io.File;
@@ -182,7 +182,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     }
 
     /**
-     * Should be called when {@link com.termux.view.TerminalView#mEmulator} is set
+     * Should be called when {@link com.termux.view.TerminalView#getViewport()} is set
      */
     @Override
     public void onEmulatorSet() {
@@ -190,7 +190,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             // Start terminal cursor blinking if enabled
             // We need to wait for the first session to be attached that's set in
             // TermuxActivity.onServiceConnected() and then the multiple calls to TerminalView.updateSize()
-            // where the final one eventually sets the mEmulator when width/height is not 0. Otherwise
+            // where the final one eventually sets the viewport when width/height is not 0. Otherwise
             // blinker will not start again if TermuxActivity is started again after exiting it with
             // double back press. Check TerminalView.setTerminalCursorBlinkerState().
             setTerminalCursorBlinkerState(true);
@@ -657,9 +657,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             }
 
             if (resultingKeyCode != -1) {
-                TerminalViewport viewport = session.getViewport();
-                if (viewport != null) {
-                    session.write(KeyHandler.getCode(resultingKeyCode, 0, viewport.isCursorKeysApplicationMode(), viewport.isKeypadApplicationMode()));
+                if (session != null) {
+                    KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, resultingKeyCode, 0, 0);
+                    AndroidKeyEventAdapter.Result mapped = new AndroidKeyEventAdapter()
+                        .map(event, false, false, false, false, false);
+                    if (mapped != null && mapped.isKeyEvent()) session.sendKeyTap(mapped.keyEvent);
                 }
             } else if (resultingCodePoint != -1) {
                 session.writeCodePoint(fnAltDown, resultingCodePoint);

@@ -40,7 +40,6 @@ public class TerminalSessionKeyRoutingTest extends TestCase {
         @Override public void reset() { }
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { titles++; return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { frames++; return null; }
         @Override public byte[] drainReplies() { drains++; return new byte[0]; }
@@ -92,15 +91,7 @@ public class TerminalSessionKeyRoutingTest extends TestCase {
         return result;
     }
 
-    public void testJavaBackendCapabilityFalseAndNoEncoder() {
-        SessionBackend backend = new JavaSessionBackend(new NullOutput(), 10, 4, 8, 16, 10, null);
-        try {
-            assertFalse(backend.supportsKeyEncoding());
-            assertNull(backend.encodeKey(PRESS_A));
-        } finally {
-            backend.close();
-        }
-
+    public void testUninitializedSessionHasNoKeyEncoding() {
         TerminalSession session = new TerminalSession("/system/bin/sh", "/",
             new String[]{"/system/bin/sh"}, new String[0], 10, null);
         assertFalse(session.supportsKeyEncoding());

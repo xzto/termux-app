@@ -31,7 +31,6 @@ public class TerminalSessionShellStatusTest extends TestCase {
 
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
@@ -72,7 +71,6 @@ public class TerminalSessionShellStatusTest extends TestCase {
         @Override public void reset() { }
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }

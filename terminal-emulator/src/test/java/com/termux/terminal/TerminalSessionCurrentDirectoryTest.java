@@ -36,7 +36,6 @@ public class TerminalSessionCurrentDirectoryTest extends TestCase {
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
         @Override public String getCurrentWorkingDirectory() { return directory; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
@@ -175,34 +174,21 @@ public class TerminalSessionCurrentDirectoryTest extends TestCase {
         assertEquals(Arrays.asList("/tmp", null), open.directories);
     }
 
-    public void testLegacyJavaFallsBackToCwdWhileNonLegacyStaysNull() {
-        JavaSessionBackend backend = new JavaSessionBackend(new NullOutput(), 10, 4, 8, 16, 10, null);
-        try {
-            byte[] bytes = "\033]7;file:///tmp\007".getBytes(StandardCharsets.UTF_8);
-            backend.feed(bytes, bytes.length);
-            assertNull(backend.getCurrentWorkingDirectory());
-        } finally {
-            backend.close();
-        }
-        TerminalSession legacy = new TerminalSession("/system/bin/sh", "/",
-            new String[]{"/system/bin/sh"}, new String[0], 10, null, SessionBackendFactory.JAVA);
-        assertNull(legacy.getCurrentWorkingDirectory());
-        legacy.clearCurrentWorkingDirectory();
-
+    public void testGetCwdUsesShellPidProcDirectory() {
         OpenSession open = new OpenSession();
-        assertNull(open.session.getCurrentWorkingDirectory());
+        assertNull(open.session.getCwd());
+
         Integer pid = currentProcessPid();
-        if (pid != null) {
-            legacy.mShellPid = pid;
-            open.session.mShellPid = pid;
-            String expected = legacy.getCwd();
-            if (expected != null) {
-                assertEquals(expected, legacy.getCurrentWorkingDirectory());
-                assertNull(open.session.getCurrentWorkingDirectory());
-                open.report("/tmp");
-                open.session.clearCurrentWorkingDirectory();
-                assertNull(open.session.getCurrentWorkingDirectory());
-            }
+        if (pid == null) return;
+        open.session.mShellPid = pid;
+        try {
+            assertEquals(new File("/proc/self/cwd").getCanonicalPath(), open.session.getCwd());
+        } catch (IOException failure) {
+            fail(failure.toString());
         }
+
+        open.session.mShellPid = 0;
+        assertNull(open.session.getCwd());
     }
+
 }

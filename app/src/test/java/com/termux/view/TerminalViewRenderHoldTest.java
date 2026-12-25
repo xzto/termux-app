@@ -1,11 +1,12 @@
 package com.termux.view;
 
+import com.termux.terminal.TerminalConstants;
+
 import android.app.Activity;
 import android.graphics.Canvas;
 import android.os.Looper;
 
 import com.termux.terminal.TerminalColors;
-import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalViewport;
 
 import org.junit.Assert;
@@ -65,7 +66,7 @@ public class TerminalViewRenderHoldTest {
                             rowsRead.incrementAndGet();
                             return null;
                         case "getColors": return colors;
-                        case "getCursorStyle": return TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                        case "getCursorStyle": return TerminalConstants.CURSOR_STYLE_BLOCK;
                         default:
                             Class<?> returnType = method.getReturnType();
                             if (returnType == boolean.class) return false;

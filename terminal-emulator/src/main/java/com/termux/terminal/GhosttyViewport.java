@@ -1,10 +1,5 @@
 package com.termux.terminal;
 
-import android.graphics.Rect;
-
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-
 /**
  * Viewport backed by the Ghostty native terminal. Native rows are copied on demand and the
  * display is frozen into ordinary Java rows before the native handle is released on close.
@@ -314,9 +309,9 @@ final class GhosttyViewport implements TerminalViewport {
 
     @Override public synchronized int getCursorStyle() {
         int style = state()[STATE_CURSOR_STYLE];
-        if (style == TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE
-            || style == TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR) return style;
-        return TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+        if (style == TerminalConstants.CURSOR_STYLE_UNDERLINE
+            || style == TerminalConstants.CURSOR_STYLE_BAR) return style;
+        return TerminalConstants.CURSOR_STYLE_BLOCK;
     }
 
     @Override public synchronized boolean isCursorEnabled() {
@@ -415,39 +410,39 @@ final class GhosttyViewport implements TerminalViewport {
             int action;
             int mouseButton;
             switch (button) {
-                case TerminalEmulator.MOUSE_LEFT_BUTTON:
+                case TerminalConstants.MOUSE_LEFT_BUTTON:
                     action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_LEFT;
                     break;
-                case TerminalEmulator.MOUSE_MIDDLE_BUTTON:
+                case TerminalConstants.MOUSE_MIDDLE_BUTTON:
                     action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_MIDDLE;
                     break;
-                case TerminalEmulator.MOUSE_RIGHT_BUTTON:
+                case TerminalConstants.MOUSE_RIGHT_BUTTON:
                     action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_RIGHT;
                     break;
-                case TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED:
+                case TerminalConstants.MOUSE_LEFT_BUTTON_MOVED:
                     action = GhosttyVt.MOUSE_ACTION_MOTION;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_LEFT;
                     break;
-                case TerminalEmulator.MOUSE_MIDDLE_BUTTON_MOVED:
+                case TerminalConstants.MOUSE_MIDDLE_BUTTON_MOVED:
                     action = GhosttyVt.MOUSE_ACTION_MOTION;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_MIDDLE;
                     break;
-                case TerminalEmulator.MOUSE_RIGHT_BUTTON_MOVED:
+                case TerminalConstants.MOUSE_RIGHT_BUTTON_MOVED:
                     action = GhosttyVt.MOUSE_ACTION_MOTION;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_RIGHT;
                     break;
-                case TerminalEmulator.MOUSE_NO_BUTTON_MOVED:
+                case TerminalConstants.MOUSE_NO_BUTTON_MOVED:
                     action = GhosttyVt.MOUSE_ACTION_MOTION;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_UNKNOWN;
                     break;
-                case TerminalEmulator.MOUSE_WHEELUP_BUTTON:
+                case TerminalConstants.MOUSE_WHEELUP_BUTTON:
                     action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_FOUR;
                     break;
-                case TerminalEmulator.MOUSE_WHEELDOWN_BUTTON:
+                case TerminalConstants.MOUSE_WHEELDOWN_BUTTON:
                     action = pressed ? GhosttyVt.MOUSE_ACTION_PRESS : GhosttyVt.MOUSE_ACTION_RELEASE;
                     mouseButton = GhosttyVt.MOUSE_BUTTON_FIVE;
                     break;
@@ -465,18 +460,7 @@ final class GhosttyViewport implements TerminalViewport {
             output.write(encoded, 0, encoded.length);
     }
 
-    @Override public synchronized TerminalBitmap getTerminalBitmap(long style) { return null; }
-    @Override public synchronized Rect getSixelRect(long style) { return null; }
-
-    @Override
-    public synchronized Rect getSixelRect(long style, @NonNull TerminalBitmap terminalBitmap) {
-        return new Rect();
-    }
-
-    @Override
-    public synchronized void setSixelRect(long style, @NonNull TerminalBitmap terminalBitmap, @NonNull Rect rect) { }
-
-    /** Packed row decoded into the same text/style shape the renderer expects from TerminalRow. */
+    /** Packed row decoded into the renderer's text/style cell layout. */
     static final class GhosttyCellRow implements TerminalCellRow {
         private final char[] text;
         private final long[] styles;

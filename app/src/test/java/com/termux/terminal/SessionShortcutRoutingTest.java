@@ -49,36 +49,18 @@ public class SessionShortcutRoutingTest {
     private static final KeyboardShortcut CTRL_T = new KeyboardShortcut('t', false,
         TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION);
 
-    private static final class NullOutput extends TerminalOutput {
-        @Override public void write(byte[] data, int offset, int count) { }
-        @Override public void titleChanged(String oldTitle, String newTitle) { }
-        @Override public void onCopyTextToClipboard(String text) { }
-        @Override public void onPasteTextFromClipboard() { }
-        @Override public void onBell() { }
-        @Override public void onColorsChanged() { }
-    }
-
     private static final class RecordingClient extends TermuxTerminalSessionClientBase {
         @Override public Integer getTerminalCursorStyle() {
-            return TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+            return TerminalConstants.CURSOR_STYLE_BLOCK;
         }
     }
 
     private static final class FakeBackend implements SessionBackend {
         final List<TerminalKeyEvent> events = new ArrayList<>();
-        final boolean supportsKeys;
-        final int columns;
-        final int rows;
-        final TerminalEmulator emulator;
 
-        FakeBackend(boolean supportsKeys, int columns, int rows, int cellWidth, int cellHeight,
-                    Integer transcriptRows, TerminalSessionClient client) {
-            this.supportsKeys = supportsKeys;
-            this.columns = columns;
-            this.rows = rows;
-            this.emulator = supportsKeys ? null
-                : new TerminalEmulator(new NullOutput(), columns, rows, cellWidth, cellHeight,
-                    transcriptRows, client);
+        FakeBackend(boolean keyEncoding, TerminalOutput output, int columns, int rows,
+                    int cellWidth, int cellHeight, Integer transcriptRows,
+                    TerminalSessionClient client) {
         }
 
         @Override public void feed(byte[] bytes, int length) { }
@@ -86,13 +68,12 @@ public class SessionShortcutRoutingTest {
         @Override public void reset() { }
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return emulator; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
         @Override public void complete(int exitStatus) { }
         @Override public void close() { }
-        @Override public boolean supportsKeyEncoding() { return supportsKeys; }
+        @Override public boolean supportsKeyEncoding() { return true; }
         @Override public byte[] encodeKey(TerminalKeyEvent event) {
             events.add(event);
             return new byte[0];
@@ -141,7 +122,7 @@ public class SessionShortcutRoutingTest {
             session = new TerminalSession("/system/bin/sh", "/",
                 new String[]{"/system/bin/sh"}, new String[0], 10,
                 new RecordingClient(), (output, columns, rows, cellWidth, cellHeight, transcriptRows, client) -> {
-                    FakeBackend backend = new FakeBackend(supportsKeyEncoding, columns, rows,
+                    FakeBackend backend = new FakeBackend(supportsKeyEncoding, output, columns, rows,
                         cellWidth, cellHeight, transcriptRows, client);
                     holder[0] = backend;
                     return backend;
@@ -166,8 +147,7 @@ public class SessionShortcutRoutingTest {
             view = new TerminalView(RuntimeEnvironment.getApplication(), null);
             view.setTerminalViewClient(client);
             setField(view, "mTermSession", session);
-            setField(view, "mEmulator", supportsKeyEncoding ? null : backend.getEmulator());
-        }
+                    }
 
         void keyDown(int keyCode, int metaState) {
             KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
@@ -294,29 +274,29 @@ public class SessionShortcutRoutingTest {
 
     @Test
     public void matchedChordIsConsumedBeforeJavaAndGhosttyKeyEncoding() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.singletonList(CTRL_SHIFT_T));
             harness.keyDown(KeyEvent.KEYCODE_T,
                 KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON
                     | KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON);
 
-            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+            Assert.assertEquals("Ghostty",
                 Collections.singletonList(TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION),
                 harness.client.actions);
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
     }
 
     @Test
     public void unmatchedCtrlShiftChordPassesThroughForJavaAndGhostty() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.singletonList(CTRL_SHIFT_T));
             harness.keyDown(KeyEvent.KEYCODE_U,
                 KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON
                     | KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON);
 
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.client.actions.isEmpty());
+            Assert.assertTrue("Ghostty", harness.client.actions.isEmpty());
             if (keyEncoding) {
                 Assert.assertEquals(1, harness.backend.events.size());
                 Assert.assertEquals(TerminalKeyEvent.Key.U, harness.backend.events.get(0).key);
@@ -328,13 +308,13 @@ public class SessionShortcutRoutingTest {
 
     @Test
     public void shiftedChordDoesNotMatchLegacyCtrlShortcut() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.singletonList(CTRL_T));
             harness.keyDown(KeyEvent.KEYCODE_T,
                 KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON
                     | KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON);
 
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.client.actions.isEmpty());
+            Assert.assertTrue("Ghostty", harness.client.actions.isEmpty());
             if (keyEncoding) {
                 Assert.assertEquals(1, harness.backend.events.size());
             } else {
@@ -345,7 +325,7 @@ public class SessionShortcutRoutingTest {
 
     @Test
     public void legacyCtrlChordStillMatchesWithoutShift() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Arrays.asList(CTRL_T));
             harness.keyDown(KeyEvent.KEYCODE_T,
                 KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON);
@@ -361,22 +341,22 @@ public class SessionShortcutRoutingTest {
 
     @Test
     public void builtinCtrlShiftDigitIsConsumedBeforeJavaAndGhosttyKeyEncoding() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
             harness.keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT);
             harness.keyUp(KeyEvent.KEYCODE_1, CTRL_SHIFT);
 
-            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+            Assert.assertEquals("Ghostty",
                 Collections.singletonList(0), actual.sessionClient.switched);
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
     }
 
     @Test
     public void defaultCtrlShiftDigitsNineAndZeroSelectSessions() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
             harness.keyDown(KeyEvent.KEYCODE_9, CTRL_SHIFT);
@@ -384,10 +364,10 @@ public class SessionShortcutRoutingTest {
             harness.keyDown(KeyEvent.KEYCODE_0, CTRL_SHIFT);
             harness.keyUp(KeyEvent.KEYCODE_0, CTRL_SHIFT);
 
-            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+            Assert.assertEquals("Ghostty",
                 Arrays.asList(8, 9), actual.sessionClient.switched);
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
     }
 
@@ -396,13 +376,13 @@ public class SessionShortcutRoutingTest {
         List<KeyboardShortcut> noDigits = Arrays.asList(
             new KeyboardShortcut('q', true, TermuxPropertyConstants.ACTION_SHORTCUT_KILL_SESSION),
             new KeyboardShortcut('t', true, TermuxPropertyConstants.ACTION_SHORTCUT_CREATE_SESSION));
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness, false, noDigits);
             harness.keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT);
             harness.keyUp(KeyEvent.KEYCODE_1, CTRL_SHIFT);
 
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.switched.isEmpty());
+            Assert.assertTrue("Ghostty", actual.sessionClient.switched.isEmpty());
             if (keyEncoding) {
                 Assert.assertFalse("Ghostty should receive the disabled number chord",
                     harness.backend.events.isEmpty() && harness.writes.isEmpty());
@@ -415,37 +395,37 @@ public class SessionShortcutRoutingTest {
 
     @Test
     public void extraKeyCtrlShiftDigitFallbackIsConsumedBeforeEncoding() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
             harness.view.sendExtraKey(KeyEvent.KEYCODE_2, CTRL_SHIFT);
 
-            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+            Assert.assertEquals("Ghostty",
                 Collections.singletonList(1), actual.sessionClient.switched);
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
     }
 
     @Test
     public void killSessionChordIsConsumedBeforeEncoding() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             harness.session.mSessionName = "work";
             ActualClient actual = useActualClient(harness);
             harness.keyDown(KeyEvent.KEYCODE_Q, CTRL_SHIFT);
             harness.keyUp(KeyEvent.KEYCODE_Q, CTRL_SHIFT);
 
-            Assert.assertNotNull(keyEncoding ? "Ghostty" : "Java", ShadowAlertDialog.getLatestAlertDialog());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.closed.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+            Assert.assertNotNull("Ghostty", ShadowAlertDialog.getLatestAlertDialog());
+            Assert.assertTrue("Ghostty", actual.sessionClient.closed.isEmpty());
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
     }
 
     @Test
     public void extraKeyShiftedDigitMacroIsConsumedBeforeEncoding() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
             TerminalExtraKeys extraKeys = new TerminalExtraKeys(harness.view);
@@ -456,16 +436,16 @@ public class SessionShortcutRoutingTest {
 
             extraKeys.onExtraKeyButtonClick(null, button, null);
 
-            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+            Assert.assertEquals("Ghostty",
                 Collections.singletonList(0), actual.sessionClient.switched);
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
     }
 
     @Test
     public void extraKeyCtrlShiftNineAndZeroMacrosAreConsumedBeforeEncoding() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
             TerminalExtraKeys extraKeys = new TerminalExtraKeys(harness.view);
@@ -477,21 +457,21 @@ public class SessionShortcutRoutingTest {
                 extraKeys.onExtraKeyButtonClick(null, button, null);
             }
 
-            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+            Assert.assertEquals("Ghostty",
                 Arrays.asList(8, 9), actual.sessionClient.switched);
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
     }
 
     @Test
     public void unmatchedCtrlShiftWStillPassesThrough() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
             harness.keyDown(KeyEvent.KEYCODE_W, CTRL_SHIFT);
 
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.switched.isEmpty());
+            Assert.assertTrue("Ghostty", actual.sessionClient.switched.isEmpty());
             if (keyEncoding) {
                 Assert.assertEquals(1, harness.backend.events.size());
                 Assert.assertEquals(TerminalKeyEvent.Key.W, harness.backend.events.get(0).key);
@@ -503,7 +483,7 @@ public class SessionShortcutRoutingTest {
 
     @Test
     public void imeNewlineInOpenDrawerActivatesHighlightedSessionWithoutPtyInput() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
             DrawerLayout drawer = attachOpenDrawer(actual.activity, 3);
@@ -511,26 +491,26 @@ public class SessionShortcutRoutingTest {
             listView.setItemChecked(1, true);
 
             InputConnection inputConnection = harness.view.onCreateInputConnection(new EditorInfo());
-            Assert.assertNotNull(keyEncoding ? "Ghostty" : "Java", inputConnection);
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", inputConnection.commitText("\n", 1));
+            Assert.assertNotNull("Ghostty", inputConnection);
+            Assert.assertTrue("Ghostty", inputConnection.commitText("\n", 1));
 
-            Assert.assertEquals(keyEncoding ? "Ghostty" : "Java",
+            Assert.assertEquals("Ghostty",
                 Collections.singletonList(1), actual.sessionClient.switched);
-            Assert.assertFalse(keyEncoding ? "Ghostty" : "Java", drawer.isDrawerOpen(Gravity.LEFT));
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.writes.isEmpty());
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", harness.backend.events.isEmpty());
+            Assert.assertFalse("Ghostty", drawer.isDrawerOpen(Gravity.LEFT));
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
     }
 
     @Test
     public void hardwareAltCtrlShiftDigitPassesThroughForJavaAndGhostty() throws Exception {
         int metaState = CTRL_SHIFT | KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
             harness.keyDown(KeyEvent.KEYCODE_1, metaState);
 
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.switched.isEmpty());
+            Assert.assertTrue("Ghostty", actual.sessionClient.switched.isEmpty());
             if (keyEncoding) {
                 Assert.assertFalse("Ghostty should receive the Alt chord",
                     harness.backend.events.isEmpty() && harness.writes.isEmpty());
@@ -542,7 +522,7 @@ public class SessionShortcutRoutingTest {
 
     @Test
     public void extraKeyAltCtrlShiftDigitPassesThroughForJavaAndGhostty() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness, true);
             TerminalExtraKeys extraKeys = new TerminalExtraKeys(harness.view);
@@ -553,7 +533,7 @@ public class SessionShortcutRoutingTest {
 
             extraKeys.onExtraKeyButtonClick(null, button, null);
 
-            Assert.assertTrue(keyEncoding ? "Ghostty" : "Java", actual.sessionClient.switched.isEmpty());
+            Assert.assertTrue("Ghostty", actual.sessionClient.switched.isEmpty());
             if (keyEncoding) {
                 Assert.assertFalse("Ghostty should receive the Alt chord",
                     harness.backend.events.isEmpty() && harness.writes.isEmpty());

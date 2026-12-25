@@ -32,7 +32,6 @@ public class TerminalSessionRenderHoldTest extends TestCase {
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
         @Override public boolean isRenderHeld() { return renderHeld; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
@@ -134,21 +133,7 @@ public class TerminalSessionRenderHoldTest extends TestCase {
         assertTrue(open.order.indexOf("wake") < open.order.indexOf("finish"));
     }
 
-    public void testJavaBackendNeverHolds() {
-        JavaSessionBackend backend = new JavaSessionBackend(new NullOutput(), 10, 4, 8, 16, 10, null);
-        try {
-            byte[] bytes = "\033[?2026h".getBytes(StandardCharsets.UTF_8);
-            backend.feed(bytes, bytes.length);
-            assertFalse(backend.isRenderHeld());
-            backend.reset();
-            assertFalse(backend.isRenderHeld());
-            backend.complete(0);
-            assertFalse(backend.isRenderHeld());
-        } finally {
-            backend.close();
-        }
-        assertFalse(backend.isRenderHeld());
-
+    public void testRenderHoldStartsCleared() {
         TerminalSession session = new TerminalSession("/system/bin/sh", "/",
             new String[]{"/system/bin/sh"}, new String[0], 10, null);
         assertFalse(session.isRenderHeld());

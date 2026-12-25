@@ -286,6 +286,19 @@ public final class AndroidKeyEventAdapter {
             return KeyEvent.KEYCODE_0 + (key.ordinal() - TerminalKeyEvent.Key.DIGIT_0.ordinal());
         }
         switch (key) {
+            case BACKQUOTE: return KeyEvent.KEYCODE_GRAVE;
+            case BACKSLASH: return KeyEvent.KEYCODE_BACKSLASH;
+            case BRACKET_LEFT: return KeyEvent.KEYCODE_LEFT_BRACKET;
+            case BRACKET_RIGHT: return KeyEvent.KEYCODE_RIGHT_BRACKET;
+            case COMMA: return KeyEvent.KEYCODE_COMMA;
+            case EQUAL: return KeyEvent.KEYCODE_EQUALS;
+            case INTL_RO: return KeyEvent.KEYCODE_RO;
+            case INTL_YEN: return KeyEvent.KEYCODE_YEN;
+            case MINUS: return KeyEvent.KEYCODE_MINUS;
+            case PERIOD: return KeyEvent.KEYCODE_PERIOD;
+            case QUOTE: return KeyEvent.KEYCODE_APOSTROPHE;
+            case SEMICOLON: return KeyEvent.KEYCODE_SEMICOLON;
+            case SLASH: return KeyEvent.KEYCODE_SLASH;
             case BACKSPACE: return KeyEvent.KEYCODE_DEL;
             case DELETE: return KeyEvent.KEYCODE_FORWARD_DEL;
             case INSERT: return KeyEvent.KEYCODE_INSERT;
@@ -313,6 +326,29 @@ public final class AndroidKeyEventAdapter {
             case F10: return KeyEvent.KEYCODE_F10;
             case F11: return KeyEvent.KEYCODE_F11;
             case F12: return KeyEvent.KEYCODE_F12;
+            case PAUSE: return KeyEvent.KEYCODE_BREAK;
+            case PRINT_SCREEN: return KeyEvent.KEYCODE_SYSRQ;
+            case NUM_LOCK: return KeyEvent.KEYCODE_NUM_LOCK;
+            case NUMPAD_0: return KeyEvent.KEYCODE_NUMPAD_0;
+            case NUMPAD_1: return KeyEvent.KEYCODE_NUMPAD_1;
+            case NUMPAD_2: return KeyEvent.KEYCODE_NUMPAD_2;
+            case NUMPAD_3: return KeyEvent.KEYCODE_NUMPAD_3;
+            case NUMPAD_4: return KeyEvent.KEYCODE_NUMPAD_4;
+            case NUMPAD_5: return KeyEvent.KEYCODE_NUMPAD_5;
+            case NUMPAD_6: return KeyEvent.KEYCODE_NUMPAD_6;
+            case NUMPAD_7: return KeyEvent.KEYCODE_NUMPAD_7;
+            case NUMPAD_8: return KeyEvent.KEYCODE_NUMPAD_8;
+            case NUMPAD_9: return KeyEvent.KEYCODE_NUMPAD_9;
+            case NUMPAD_ADD: return KeyEvent.KEYCODE_NUMPAD_ADD;
+            case NUMPAD_COMMA: return KeyEvent.KEYCODE_NUMPAD_COMMA;
+            case NUMPAD_DECIMAL: return KeyEvent.KEYCODE_NUMPAD_DOT;
+            case NUMPAD_DIVIDE: return KeyEvent.KEYCODE_NUMPAD_DIVIDE;
+            case NUMPAD_ENTER: return KeyEvent.KEYCODE_NUMPAD_ENTER;
+            case NUMPAD_EQUAL: return KeyEvent.KEYCODE_NUMPAD_EQUALS;
+            case NUMPAD_MULTIPLY: return KeyEvent.KEYCODE_NUMPAD_MULTIPLY;
+            case NUMPAD_PAREN_LEFT: return KeyEvent.KEYCODE_NUMPAD_LEFT_PAREN;
+            case NUMPAD_PAREN_RIGHT: return KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN;
+            case NUMPAD_SUBTRACT: return KeyEvent.KEYCODE_NUMPAD_SUBTRACT;
             default: return 0;
         }
     }

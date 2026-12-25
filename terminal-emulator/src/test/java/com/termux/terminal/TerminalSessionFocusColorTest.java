@@ -76,7 +76,6 @@ public class TerminalSessionFocusColorTest extends TestCase {
         }
 
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
 
@@ -471,21 +470,4 @@ public class TerminalSessionFocusColorTest extends TestCase {
         assertEquals(0, backend.colorSchemeReports);
     }
 
-    public void testJavaBackendFocusAndColorNoOp() {
-        JavaSessionBackend backend = new JavaSessionBackend(new NullOutput(), 10, 4, 8, 16, 10, null);
-        try {
-            assertNull(backend.encodeFocus(true));
-            assertNull(backend.encodeFocus(false));
-            assertNull(backend.encodeColorScheme());
-            backend.setColorScheme(true);
-            backend.setColors(palette(3));
-            byte[] bytes = "\033[?1004h\033[?2031h\033[?996n".getBytes(StandardCharsets.UTF_8);
-            backend.feed(bytes, bytes.length);
-            assertEquals(0, backend.drainReplies().length);
-            assertNull(backend.encodeFocus(true));
-            assertNull(backend.encodeColorScheme());
-        } finally {
-            backend.close();
-        }
-    }
 }

@@ -46,7 +46,7 @@
 #define VT_EVENT_COLORS (1u << 1)
 #define VT_EVENT_CURSOR (1u << 2)
 
-// Cursor styles match TerminalEmulator.TERMINAL_CURSOR_STYLE_*.
+// Cursor styles match TerminalConstants.CURSOR_STYLE_*.
 #define VT_CURSOR_STYLE_BLOCK 0
 #define VT_CURSOR_STYLE_UNDERLINE 1
 #define VT_CURSOR_STYLE_BAR 2

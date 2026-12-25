@@ -53,28 +53,14 @@ public class KeyRemapRoutingTest {
     private static final int ALT = KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
     private static final byte[] ESC_DEL = new byte[]{27, 127};
 
-    private static final class NullOutput extends TerminalOutput {
-        @Override public void write(byte[] data, int offset, int count) { }
-        @Override public void titleChanged(String oldTitle, String newTitle) { }
-        @Override public void onCopyTextToClipboard(String text) { }
-        @Override public void onPasteTextFromClipboard() { }
-        @Override public void onBell() { }
-        @Override public void onColorsChanged() { }
-    }
-
     private static final class FakeBackend implements SessionBackend {
         final List<TerminalKeyEvent> events = new ArrayList<>();
-        final boolean supportsKeys;
-        final TerminalEmulator emulator;
         String pastedText;
         int pasteCalls;
 
-        FakeBackend(boolean supportsKeys, int columns, int rows, int cellWidth, int cellHeight,
-                    Integer transcriptRows, TerminalSessionClient client) {
-            this.supportsKeys = supportsKeys;
-            this.emulator = supportsKeys ? null
-                : new TerminalEmulator(new NullOutput(), columns, rows, cellWidth, cellHeight,
-                    transcriptRows, client);
+        FakeBackend(boolean keyEncoding, TerminalOutput output, int columns, int rows,
+                    int cellWidth, int cellHeight, Integer transcriptRows,
+                    TerminalSessionClient client) {
         }
 
         @Override public void feed(byte[] bytes, int length) { }
@@ -82,13 +68,12 @@ public class KeyRemapRoutingTest {
         @Override public void reset() { }
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return emulator; }
-        @Override public TerminalViewport getViewport() { return emulator; }
+        @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
         @Override public void complete(int exitStatus) { }
         @Override public void close() { }
-        @Override public boolean supportsKeyEncoding() { return supportsKeys; }
+        @Override public boolean supportsKeyEncoding() { return true; }
         @Override public byte[] encodeKey(TerminalKeyEvent event) {
             events.add(event);
             return new byte[0];
@@ -146,7 +131,7 @@ public class KeyRemapRoutingTest {
             session = new TerminalSession("/system/bin/sh", "/",
                 new String[]{"/system/bin/sh"}, new String[0], 10,
                 sessionClient, (output, columns, rows, cellWidth, cellHeight, transcriptRows, client) -> {
-                    FakeBackend backend = new FakeBackend(keyEncoding, columns, rows,
+                    FakeBackend backend = new FakeBackend(keyEncoding, output, columns, rows,
                         cellWidth, cellHeight, transcriptRows, client);
                     holder[0] = backend;
                     return backend;
@@ -172,8 +157,6 @@ public class KeyRemapRoutingTest {
             view.setTerminalViewClient(viewClient);
             setField(activity, "mTerminalView", view);
             setField(view, "mTermSession", session);
-            setField(view, "mEmulator", keyEncoding ? null : backend.getEmulator());
-            setField(view, "mViewport", keyEncoding ? null : backend.getEmulator());
             if (keyRemap != null) {
                 TerminalTestProperties.setProperty(properties,
                     TermuxPropertyConstants.KEY_KEY_REMAP, keyRemap);
@@ -345,7 +328,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void ctrlBackspaceRemapsToAltBackspaceForJavaAndGhostty() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, "ctrl+backspace=alt+backspace");
             harness.tap(KeyEvent.KEYCODE_DEL, CTRL);
 
@@ -364,7 +347,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void plainBackspaceAndUnmatchedCombosPassThrough() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, "ctrl+backspace=alt+backspace");
 
             harness.tap(KeyEvent.KEYCODE_DEL, 0);
@@ -388,7 +371,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void disabledAndAbsentRemapsPassThroughAndReloadLive() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
             harness.tap(KeyEvent.KEYCODE_DEL, CTRL);
             if (keyEncoding) {
@@ -423,7 +406,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void extraKeyCtrlBackspaceUsesRemapForJavaAndGhostty() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, "ctrl+backspace=alt+backspace");
             harness.view.sendExtraKey(KeyEvent.KEYCODE_DEL, CTRL);
 
@@ -455,7 +438,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void extraKeyPrintableChordsUseRemapForJavaAndGhostty() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding,
                 "ctrl+a=alt+b, alt+b=ctrl+e");
 
@@ -498,7 +481,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void extraKeyShiftTabSendsBackTabForJavaAndGhostty() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
             harness.enableShiftExtraKey();
             clickExtraKey(harness.view, "TAB");
@@ -514,7 +497,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void extraKeyShiftArrowAndHardwarePathKeepShiftForJavaAndGhostty() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
             harness.enableShiftExtraKey();
             clickExtraKey(harness.view, "UP");
@@ -536,7 +519,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void extraKeyPrintableChordWithoutRemapPassesThroughForJavaAndGhostty() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
             clickMacro(harness.view, "CTRL A");
             if (keyEncoding) {
@@ -554,7 +537,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void remappedPasteAndKeyTargetsStopSelectionWhileCopyKeepsIt() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness paste = new Harness(keyEncoding, "ctrl+shift+v=paste");
             clipboard(paste.activity).setPrimaryClip(ClipData.newPlainText("paste", "pasted"));
             selectText(paste.view, "selected");
@@ -588,7 +571,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void copyActionCopiesSelectionAndNoOpsWithoutSelection() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, "ctrl+shift+c=copy");
             clipboard(harness.activity).setPrimaryClip(ClipData.newPlainText("before", "before"));
             selectText(harness.view, "selected\ntext");
@@ -611,7 +594,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void pasteActionUsesSessionPastePathAndEnforcesLimits() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, "ctrl+shift+v=paste");
             clipboard(harness.activity).setPrimaryClip(
                 ClipData.newPlainText("paste", "line\ncontrol\u001b"));
@@ -619,7 +602,12 @@ public class KeyRemapRoutingTest {
             Assert.assertEquals(1, harness.backend.pasteCalls);
             Assert.assertEquals("line\ncontrol\u001b", harness.backend.pastedText);
             Assert.assertTrue(harness.backend.events.isEmpty());
-            Assert.assertTrue(harness.writes.isEmpty());
+            if (keyEncoding) {
+                Assert.assertTrue(harness.writes.isEmpty());
+            } else {
+                Assert.assertFalse("Java paste must write through the legacy output path",
+                    harness.writes.isEmpty());
+            }
 
             Harness empty = new Harness(keyEncoding, "ctrl+shift+v=paste");
             clipboard(empty.activity).setPrimaryClip(ClipData.newPlainText("empty", ""));
@@ -640,7 +628,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void remapsDoNotConflictWithSessionShortcuts() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
             String[][] shortcuts = {
                 {TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T"},
@@ -680,7 +668,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void matchedActionConsumesKeyUp() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, "ctrl+shift+c=copy");
             clipboard(harness.activity).setPrimaryClip(ClipData.newPlainText("keep", "keep"));
             KeyEvent down = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN,
@@ -696,7 +684,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void handledSessionShortcutConsumesStickyExtraKeyModifiers() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
             harness.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
             harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
@@ -720,7 +708,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void handledSessionManagerKeyConsumesStickyShiftExtraKey() throws Exception {
-        Harness harness = new Harness(false, null);
+        Harness harness = new Harness(true, null);
         harness.drawer.openDrawer(Gravity.LEFT);
         Assert.assertTrue(harness.drawer.isDrawerOpen(Gravity.LEFT));
         harness.enableExtraKeyModifiers(SpecialButton.SHIFT);
@@ -733,7 +721,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void handledCtrlAltShortcutConsumesAllStickyExtraKeyModifiers() throws Exception {
-        Harness harness = new Harness(false, null);
+        Harness harness = new Harness(true, null);
         harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT);
         harness.tap(KeyEvent.KEYCODE_DPAD_DOWN, CTRL | ALT);
 
@@ -761,7 +749,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void escapeInSessionManagerDrawerConsumesStickyExtraKeyModifiers() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
             harness.drawer.openDrawer(Gravity.LEFT);
             Assert.assertTrue(harness.drawer.isDrawerOpen(Gravity.LEFT));
@@ -779,7 +767,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void finishedSessionEnterConsumesStickyExtraKeyModifiers() throws Exception {
-        for (boolean keyEncoding : new boolean[]{false, true}) {
+        for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
             harness.session.mShellPid = -1;
             harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT,
@@ -798,7 +786,7 @@ public class KeyRemapRoutingTest {
 
     @Test
     public void handledShortcutsAndSessionManagerKeysConsumeStickyFnExtraKey() throws Exception {
-        Harness shortcut = new Harness(false, null);
+        Harness shortcut = new Harness(true, null);
         shortcut.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
         shortcut.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT, SpecialButton.FN);
         shortcut.tap(KeyEvent.KEYCODE_T, 0);
@@ -810,7 +798,7 @@ public class KeyRemapRoutingTest {
         Assert.assertTrue(shortcut.writes.isEmpty());
         Assert.assertTrue(shortcut.backend.events.isEmpty());
 
-        Harness manager = new Harness(false, null);
+        Harness manager = new Harness(true, null);
         manager.drawer.openDrawer(Gravity.LEFT);
         manager.enableExtraKeyModifiers(SpecialButton.FN);
         manager.tap(KeyEvent.KEYCODE_DPAD_DOWN, 0);
@@ -824,7 +812,7 @@ public class KeyRemapRoutingTest {
     public void unhandledDrawerCodePointPreservesStickyExtraKeyModifiers() throws Exception {
         for (SpecialButton modifier : new SpecialButton[]{
                 SpecialButton.ALT, SpecialButton.SHIFT, SpecialButton.FN}) {
-            Harness harness = new Harness(false, null);
+            Harness harness = new Harness(true, null);
             harness.drawer.openDrawer(Gravity.LEFT);
             harness.enableExtraKeyModifiers(modifier);
 

@@ -44,7 +44,6 @@ public class TerminalSessionClipboardTest extends TestCase {
         @Override public void reset() { clipboardResetEvent = true; }
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
@@ -458,23 +457,6 @@ public class TerminalSessionClipboardTest extends TestCase {
         closed.session.mBackendClosed = true;
         assertFalse(closed.session.confirmClipboardWrite(closedId));
         assertTrue(closed.clipboardWrites.isEmpty());
-    }
-
-    public void testJavaBackendClipboardNoOp() {
-        JavaSessionBackend backend = new JavaSessionBackend(new NullOutput(), 10, 4, 8, 16, 10, null);
-        try {
-            byte[] bytes = "\033]52;c;SGVsbG8=\007".getBytes(StandardCharsets.UTF_8);
-            backend.feed(bytes, bytes.length);
-            assertTrue(backend.takeClipboardRequests().isEmpty());
-            assertFalse(backend.takeClipboardReset());
-            backend.reset();
-            assertTrue(backend.takeClipboardRequests().isEmpty());
-            assertFalse(backend.takeClipboardReset());
-            backend.complete(0);
-        } finally {
-            backend.close();
-        }
-        assertTrue(backend.takeClipboardRequests().isEmpty());
     }
 
 

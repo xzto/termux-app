@@ -1,17 +1,13 @@
 package com.termux.view;
 
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Build;
 
-import com.termux.terminal.TerminalBitmap;
 import com.termux.terminal.TerminalCellRow;
-import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalConstants;
 import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
 import com.termux.terminal.graphics.GraphicsFrame;
@@ -48,21 +44,6 @@ public final class TerminalRenderer {
      * increase performance and reduce garbage collection.
      */
 
-    /**
-     * Reusable bitmap {@link Rect} variables on which {@link Rect#set(int, int, int, int)} method
-     * can be called for reuse.
-     */
-    private final Rect mReusableBitmapSrcRect = new Rect();
-    private final RectF mReusableBitmapDestRect = new RectF();
-
-    /**
-     * Reusable bitmap {@link Paint} variable on which {@link Paint#setColor(int)} method
-     * can be called for reuse.
-     */
-    private final Paint mReusableBitmapOverlayPaint = new Paint();
-    private final float mBitmapCursorUnderlineHeight;
-    private final float mBitmapCursorBarWidth;
-
     private final float[] asciiMeasures = new float[127];
 
     private static final int PASS_ALL = 0;
@@ -85,9 +66,6 @@ public final class TerminalRenderer {
         mFontAscent = (int) Math.ceil(mTextPaint.ascent());
         mFontLineSpacingAndAscent = mFontLineSpacing + mFontAscent;
         mFontWidth = mTextPaint.measureText("X");
-
-        mBitmapCursorUnderlineHeight = Math.max(2.f, mFontLineSpacing / 12.f);
-        mBitmapCursorBarWidth = Math.max(2.f, mFontWidth / 12.f);
 
         StringBuilder sb = new StringBuilder(" ");
         for (int i = 0; i < asciiMeasures.length; i++) {
@@ -232,90 +210,6 @@ public final class TerminalRenderer {
                 final int codePoint = cellChars > 0 ? codePointAt(line, startIndex, endIndex) : 0;
                 final long style = lineObject.getStyle(column);
 
-                if (TextStyle.isTerminalBitmap(style)) {
-                    // If transitioning from text cells to bitmap, flush the pending text run
-                    // for text on the left of the bitmap.
-                    if (lastRunStartColumn >= 0 && column != lastRunStartColumn) {
-                        final int columnWidthSinceLastRun = column - lastRunStartColumn;
-                        final int charsSinceLastRun = Math.max(0, startIndex - lastRunStartIndex);
-                        int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
-                        boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
-                        drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
-                            lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
-                            cursorColor, cursorShape, lastRunStyle,
-                            reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
-                    }
-
-                    // Batch draw contiguous cells belonging to the same terminal bitmap row
-                    // (same bitmap num and Y, and X incremented by 1) by drawing one wider src/dst
-                    // rect and making a single call to `drawBitmap()` instead of one draw call
-                    // per cell.
-                    final int bitmapNum = TextStyle.getTerminalBitmapNum(style);
-                    final int bitmapY = TextStyle.getTerminalBitmapY(style);
-                    int expectedBitmapX = TextStyle.getTerminalBitmapX(style);
-
-                    final int bitmapRunStartColumn = column;
-                    int bitmapRunEndColumn = column;
-
-                    while (bitmapRunEndColumn < columns) {
-                        if (lineObject.getColumnWidth(bitmapRunEndColumn) <= 0) break;
-                        final long candidateStyle = lineObject.getStyle(bitmapRunEndColumn);
-                        if (!TextStyle.isTerminalBitmap(candidateStyle)) break;
-                        if (TextStyle.getTerminalBitmapNum(candidateStyle) != bitmapNum ||
-                            TextStyle.getTerminalBitmapY(candidateStyle) != bitmapY ||
-                            TextStyle.getTerminalBitmapX(candidateStyle) != expectedBitmapX) {
-                            break;
-                        }
-
-                        bitmapRunEndColumn++;
-                        expectedBitmapX++;
-                    }
-
-                    // Draw the batched bitmap slice spanning (bitmapRunStartColumn, bitmapRunEndColumn).
-                    final float bitmapTop = heightOffset - mFontLineSpacing;
-                    if (pass != PASS_BACKGROUND) {
-                        final TerminalBitmap terminalBitmap = viewport.getTerminalBitmap(style);
-                        final Bitmap bitmap = terminalBitmap != null ? terminalBitmap.getBitmap() : null;
-                        if (bitmap != null && !bitmap.isRecycled()) {
-                            viewport.setSixelRect(style, terminalBitmap, mReusableBitmapSrcRect);
-
-                            final int runColumns = bitmapRunEndColumn - bitmapRunStartColumn;
-                            final int srcCellWidth = mReusableBitmapSrcRect.width();
-                            mReusableBitmapSrcRect.right += (runColumns - 1) * srcCellWidth;
-
-                            mReusableBitmapDestRect.set(
-                                bitmapRunStartColumn * mFontWidth,
-                                bitmapTop,
-                                bitmapRunEndColumn * mFontWidth,
-                                bitmapTop + mFontLineSpacing
-                            );
-                            canvas.drawBitmap(bitmap, mReusableBitmapSrcRect, mReusableBitmapDestRect, null);
-                        }
-
-                        // Draw selection and cursor overlays across the bitmap cells even if bitmap is unavailable.
-                        drawBitmapOverlayRange(
-                            canvas, palette, cursorShape, cursorX, selx1, selx2,
-                            bitmapTop, bitmapRunStartColumn, bitmapRunEndColumn
-                        );
-                    }
-
-                    // Reset text run state to begin after the bitmap run.
-                    column = bitmapRunEndColumn;
-                    int nextStart = lineObject.findStartOfColumn(column);
-                    if (nextStart < 0) nextStart = 0;
-                    if (nextStart > charsUsedInLine) nextStart = charsUsedInLine;
-                    currentCharIndex = nextStart;
-
-                    measuredWidthForRun = 0.f;
-                    lastRunStyle = 0;
-                    lastRunInsideCursor = false;
-                    lastRunInsideSelection = false;
-                    lastRunStartColumn = column;
-                    lastRunStartIndex = currentCharIndex;
-                    lastRunFontWidthMismatch = false;
-                    continue;
-                }
-
                 final boolean insideCursor = (cursorX == column || (cellWidth == 2 && cursorX == column + 1));
                 final boolean insideSelection = column >= selx1 && column <= selx2;
 
@@ -324,14 +218,14 @@ public final class TerminalRenderer {
                         final int columnWidthSinceLastRun = column - lastRunStartColumn;
                         final int charsSinceLastRun = Math.max(0, startIndex - lastRunStartIndex);
                         int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
-                        boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                        boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalConstants.CURSOR_STYLE_BLOCK;
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
                             lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
                             cursorColor, cursorShape, lastRunStyle,
                             reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
                     }
                     int cursorColor = insideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
-                    boolean invertCursorTextColor = insideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                    boolean invertCursorTextColor = insideCursor && cursorShape == TerminalConstants.CURSOR_STYLE_BLOCK;
                     drawTextRun(canvas, line, palette, heightOffset, column, cellWidth,
                         startIndex, 0, cellWidth * mFontWidth,
                         cursorColor, cursorShape, style,
@@ -370,7 +264,7 @@ public final class TerminalRenderer {
                         final int columnWidthSinceLastRun = column - lastRunStartColumn;
                         final int charsSinceLastRun = Math.max(0, startIndex - lastRunStartIndex);
                         int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
-                        boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                        boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalConstants.CURSOR_STYLE_BLOCK;
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
                             lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
                             cursorColor, cursorShape, lastRunStyle,
@@ -389,14 +283,14 @@ public final class TerminalRenderer {
                 currentCharIndex = endIndex;
             }
 
-            // Skip trailing text run flush if the row ended on a bitmap run.
+            // Skip trailing text run flush if the row ended on a Kitty placeholder.
             final int endColumn = Math.min(column, columns);
             if (lastRunStartColumn < 0 || lastRunStartColumn >= endColumn) continue;
 
             final int columnWidthSinceLastRun = endColumn - lastRunStartColumn;
             final int charsSinceLastRun = Math.max(0, currentCharIndex - lastRunStartIndex);
             int cursorColor = lastRunInsideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
-            boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+            boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalConstants.CURSOR_STYLE_BLOCK;
             drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun, lastRunStartIndex, charsSinceLastRun,
                 measuredWidthForRun, cursorColor, cursorShape, lastRunStyle,
                 reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
@@ -455,8 +349,8 @@ public final class TerminalRenderer {
         if (pass != PASS_BACKGROUND && cursor != 0) {
             mTextPaint.setColor(cursor);
             float cursorHeight = mFontLineSpacingAndAscent - mFontAscent;
-            if (cursorStyle == TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE) cursorHeight /= 4.f;
-            else if (cursorStyle == TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR) right -= (((right - left) * 3) / 4.f);
+            if (cursorStyle == TerminalConstants.CURSOR_STYLE_UNDERLINE) cursorHeight /= 4.f;
+            else if (cursorStyle == TerminalConstants.CURSOR_STYLE_BAR) right -= (((right - left) * 3) / 4.f);
             canvas.drawRect(left, y - cursorHeight, right, y, mTextPaint);
         }
 
@@ -498,47 +392,6 @@ public final class TerminalRenderer {
             ? Character.toCodePoint(first, line[index + 1]) : first;
     }
 
-
-    /** Draw semi-transparent selection and cursor overlays over a contiguous range of bitmap cells. */
-    private void drawBitmapOverlayRange(Canvas canvas, int[] palette, int cursorShape, int cursorX,
-                                        int selx1, int selx2, float top, int startColumn, int endColumn) {
-        final boolean runContainsCursor = cursorX >= startColumn && cursorX < endColumn;
-        final boolean runContainsSelection = selx2 >= startColumn && selx1 < endColumn;
-        if (!runContainsCursor && !runContainsSelection) return;
-
-        final float bottom = top + mFontLineSpacing;
-
-        // Batch contiguous selected bitmap columns into a single rectangle.
-        if (runContainsSelection) {
-            final int clampedSelStart = Math.max(startColumn, selx1);
-            final int clampedSelEnd = Math.min(endColumn - 1, selx2);
-            if (clampedSelStart <= clampedSelEnd) {
-                mReusableBitmapOverlayPaint.setColor((palette[TextStyle.COLOR_INDEX_FOREGROUND] & 0x00FFFFFF) | 0x60000000);
-                canvas.drawRect(
-                    clampedSelStart * mFontWidth,
-                    top,
-                    (clampedSelEnd + 1) * mFontWidth,
-                    bottom,
-                    mReusableBitmapOverlayPaint
-                );
-            }
-        }
-
-        // Draw cursor overlay, use full-cell block if cursor overlaps an active selection.
-        if (runContainsCursor) {
-            final boolean cursorInsideSelection = cursorX >= selx1 && cursorX <= selx2;
-            mReusableBitmapOverlayPaint.setColor((palette[TextStyle.COLOR_INDEX_CURSOR] & 0x00FFFFFF) | 0x60000000);
-            final float left = cursorX * mFontWidth;
-            final float right = left + mFontWidth;
-            if (!cursorInsideSelection && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE) {
-                canvas.drawRect(left, bottom - mBitmapCursorUnderlineHeight, right, bottom, mReusableBitmapOverlayPaint);
-            } else if (!cursorInsideSelection && cursorShape == TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR) {
-                canvas.drawRect(left, top, left + mBitmapCursorBarWidth, bottom, mReusableBitmapOverlayPaint);
-            } else {
-                canvas.drawRect(left, top, right, bottom, mReusableBitmapOverlayPaint);
-            }
-        }
-    }
 
     public float getFontWidth() {
         return mFontWidth;

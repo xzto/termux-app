@@ -23,11 +23,11 @@ public class GhosttyPtySessionTest extends TestCase {
         // mksh read -t aborts a partial line when resize sends SIGWINCH; the resize wait blocks in read.
         "expect_resize() { IFS= read -r line && [ \"$line\" = \"$1\" ]; }; ";
 
-    private static String script(boolean nativeBackend) {
+    private static String script() {
         // A readiness title must follow its query: a PTY read can end anywhere. The
         // terminating user line makes extra, missing or reordered replies observable.
-        String enableReports = nativeBackend ? "\\033[?2048h" : "";
-        String reports = nativeBackend ? "${esc}[48;8;20;128;160t${esc}[48;12;40;216;360t" : "";
+        String enableReports = "\\033[?2048h";
+        String reports = "${esc}[48;8;20;128;160t${esc}[48;12;40;216;360t";
         return SETUP +
             "esc=$(printf '\\033') || exit 3; " +
             "printf '\\033[H\\033[6n\\033]0;QUERY\\007'; " +
@@ -60,19 +60,18 @@ public class GhosttyPtySessionTest extends TestCase {
         private final List<String> directories = new ArrayList<>();
         private final List<String> events = new ArrayList<>();
 
-        void start(String script, boolean nativeBackend) throws Exception {
+        void start(String script) throws Exception {
             File cwd = InstrumentationRegistry.getInstrumentation().getTargetContext().getCacheDir();
             String[] args = {"/system/bin/sh", "-c", script};
             String[] env = {"PATH=/system/bin", "TERM=xterm-256color", "HOME=" + cwd.getAbsolutePath()};
             main(() -> {
                 session = new TerminalSession(args[0], cwd.getAbsolutePath(), args, env, 100, this,
-                    nativeBackend ? GhosttySessionBackend.FACTORY : SessionBackendFactory.JAVA);
+                    GhosttySessionBackend.FACTORY);
                 assertNull(session.getFrame());
                 session.updateSize(20, 8, 8, 16);
                 pid = session.getPid();
                 assertTrue(pid > 0);
-                assertEquals(nativeBackend, session.getEmulator() == null);
-                assertEquals(nativeBackend, session.getFrame() != null);
+                assertNotNull(session.getFrame());
             });
         }
 
@@ -238,14 +237,13 @@ public class GhosttyPtySessionTest extends TestCase {
 
     public void testNativePtyAndIsolation() throws Exception {
         try (Client a = new Client(); Client b = new Client()) {
-            a.start(script(true), true);
-            b.start(SETUP + "printf '\\033]0;OTHER\\007'; expect EXIT || exit 9; printf 'ISOLATED'", true);
+            a.start(script());
+            b.start(SETUP + "printf '\\033]0;OTHER\\007'; expect EXIT || exit 9; printf 'ISOLATED'");
             b.awaitTitle("OTHER");
             exchange(a);
             b.send("EXIT");
             b.checkExit();
             main(() -> {
-                assertNull(a.session.getEmulator());
                 SessionFrame frame = a.session.getFrame();
                 assertNotNull(frame);
                 assertEquals(40, frame.getColumns());
@@ -265,23 +263,6 @@ public class GhosttyPtySessionTest extends TestCase {
         }
     }
 
-    public void testLegacyJavaSelection() throws Exception {
-        try (Client client = new Client()) {
-            client.start(script(false), false);
-            exchange(client);
-            main(() -> {
-                TerminalEmulator emulator = client.session.getEmulator();
-                assertNotNull(emulator);
-                assertNull(client.session.getFrame());
-                assertEquals(40, emulator.getColumns());
-                assertEquals(12, emulator.getRows());
-                assertEquals("FINAL", emulator.getSelectedText(3, 2, 7, 2));
-                assertEquals("DONE", client.session.getTitle());
-                checkOutput(emulator.getScreen().getTranscriptText());
-            });
-        }
-    }
-
     public void testNativeCurrentDirectoryCallbacksResetRisAndClose() throws Exception {
         String script = SETUP +
             "printf '\\033]7;file:///home/user/project\\007'; " +
@@ -296,7 +277,7 @@ public class GhosttyPtySessionTest extends TestCase {
             "expect EXIT || exit 8; " +
             "exit 0";
         try (Client client = new Client()) {
-            client.start(script, true);
+            client.start(script);
             client.awaitDirectory("/home/user/project");
             client.send("SEND");
             client.awaitDirectory("/home/user/my project");

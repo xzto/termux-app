@@ -1,7 +1,6 @@
 package com.termux.terminal;
 
 import android.graphics.Color;
-import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.util.AttributeSet;
 import android.widget.Button;
@@ -283,10 +282,6 @@ public class ExtraKeysTerminalColorsTest {
         @Override public void setCursorBlinkingEnabled(boolean enabled) { }
         @Override public void setCursorBlinkState(boolean state) { }
         @Override public void sendMouseEvent(int button, int column, int row, boolean pressed) { }
-        @Override public TerminalBitmap getTerminalBitmap(long style) { return null; }
-        @Override public Rect getSixelRect(long style) { return null; }
-        @Override public Rect getSixelRect(long style, TerminalBitmap terminalBitmap) { return new Rect(); }
-        @Override public void setSixelRect(long style, TerminalBitmap terminalBitmap, Rect rect) { }
     }
 
     private static final class RecordingBackend implements SessionBackend {
@@ -303,7 +298,6 @@ public class ExtraKeysTerminalColorsTest {
         @Override public void setColorScheme(boolean dark) { }
         @Override public void setColors(int[] colors) { }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return viewport; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }

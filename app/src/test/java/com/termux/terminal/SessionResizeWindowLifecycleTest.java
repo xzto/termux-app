@@ -76,7 +76,6 @@ public class SessionResizeWindowLifecycleTest {
             return programStatus;
         }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
@@ -206,7 +205,7 @@ public class SessionResizeWindowLifecycleTest {
             TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE, "500");
         service.refreshTerminalCursorDefaults();
         int last = open.backend.cursorStyles.size() - 1;
-        Assert.assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR,
+        Assert.assertEquals(TerminalConstants.CURSOR_STYLE_BAR,
             (int) open.backend.cursorStyles.get(last));
         Assert.assertTrue(open.backend.cursorBlinks.get(last));
 
@@ -216,7 +215,7 @@ public class SessionResizeWindowLifecycleTest {
             TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE, "0");
         service.refreshTerminalCursorDefaults();
         last = open.backend.cursorStyles.size() - 1;
-        Assert.assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE,
+        Assert.assertEquals(TerminalConstants.CURSOR_STYLE_UNDERLINE,
             (int) open.backend.cursorStyles.get(last));
         Assert.assertFalse(open.backend.cursorBlinks.get(last));
     }

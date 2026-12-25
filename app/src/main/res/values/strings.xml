@@ -223,7 +223,7 @@
             <!-- Terminal Resize Window Requests (CSI 8 t / DECCOLM) -->
             <string name="termux_terminal_resize_window_title">Terminal resize requests (CSI 8 t / DECCOLM)</string>
             <string name="termux_terminal_resize_window_enabled_title">Allow terminal resize requests (CSI 8 t / DECCOLM)</string>
-            <string name="termux_terminal_resize_window_enabled_off">Ignore terminal CSI 8 t / DECCOLM resize requests. Off by default; Java sessions ignore them. Mode 2048 in-band size reports are separate and not gated by this setting.</string>
+            <string name="termux_terminal_resize_window_enabled_off">Ignore terminal CSI 8 t / DECCOLM resize requests. Off by default. Mode 2048 in-band size reports are separate and not gated by this setting.</string>
             <string name="termux_terminal_resize_window_enabled_on">Allow terminal programs in Ghostty sessions to request rows and columns via CSI 8 t or DECCOLM. Requests are clamped to safe bounds. Mode 2048 in-band size reports are separate and not gated by this setting.</string>
 
             <!-- Keyboard Category -->

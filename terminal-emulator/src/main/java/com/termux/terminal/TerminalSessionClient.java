@@ -68,7 +68,7 @@ public interface TerminalSessionClient {
 
     default void onProgressChanged(@NonNull TerminalSession session) { }
 
-    /** OSC 133 shell integration event on the main thread; Java/default sessions emit none. */
+    /** OSC 133 shell integration event on the main thread. */
     default void onSemanticPrompt(@NonNull TerminalSession session,
                                   @NonNull TerminalSemanticPrompt event) { }
 
@@ -79,7 +79,7 @@ public interface TerminalSessionClient {
     default void onProgramStatusChanged(@NonNull TerminalSession session,
                                         @NonNull List<TerminalProgramStatus> records) { }
 
-    /** Latest sanitized OSC 7/1337 current directory changed on the main thread; Java sessions do not emit. */
+    /** Latest sanitized OSC 7/1337 current directory changed on the main thread. */
     default void onCurrentWorkingDirectoryChanged(@NonNull TerminalSession session) { }
 
     /** Synchronized output (mode 2026) hold started or ended on the main thread. */

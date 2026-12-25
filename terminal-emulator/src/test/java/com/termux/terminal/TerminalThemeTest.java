@@ -204,37 +204,6 @@ public class TerminalThemeTest {
         }
     }
 
-    @Test
-    public void javaBackendAppliesLivePaletteWithoutReset() {
-        final int[] notifications = {0};
-        TerminalOutput output = new TerminalOutput() {
-            @Override public void write(byte[] data, int offset, int count) { }
-            @Override public void titleChanged(String oldTitle, String newTitle) { }
-            @Override public void onCopyTextToClipboard(String text) { }
-            @Override public void onPasteTextFromClipboard() { }
-            @Override public void onBell() { }
-            @Override public void onColorsChanged() { notifications[0]++; }
-        };
-        JavaSessionBackend backend = new JavaSessionBackend(output, 10, 4, 8, 16, 10, null);
-        try {
-            int[] colors = TerminalColorScheme.defaultColors();
-            colors[0] = 0xff010203;
-            colors[TextStyle.COLOR_INDEX_FOREGROUND] = 0xff040506;
-            colors[TextStyle.COLOR_INDEX_BACKGROUND] = 0xff070809;
-            colors[TextStyle.COLOR_INDEX_CURSOR] = 0xff0a0b0c;
-            int before = notifications[0];
-            backend.setColors(colors);
-            int[] live = backend.getEmulator().getColors().mCurrentColors;
-            Assert.assertEquals(0xff010203, live[0]);
-            Assert.assertEquals(0xff040506, live[TextStyle.COLOR_INDEX_FOREGROUND]);
-            Assert.assertEquals(0xff070809, live[TextStyle.COLOR_INDEX_BACKGROUND]);
-            Assert.assertEquals(0xff0a0b0c, live[TextStyle.COLOR_INDEX_CURSOR]);
-            Assert.assertEquals(before + 1, notifications[0]);
-        } finally {
-            backend.close();
-        }
-    }
-
     private static String repeat(char c, int count) {
         char[] chars = new char[count];
         Arrays.fill(chars, c);

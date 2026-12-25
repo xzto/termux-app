@@ -24,7 +24,6 @@ public class TerminalSessionIdentityTest extends TestCase {
             cursorDefaults.add(new int[]{style, blink ? 1 : 0});
         }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() {
@@ -71,17 +70,17 @@ public class TerminalSessionIdentityTest extends TestCase {
     public void testIdentityAndCursorDefaultsRouteToNativeBackend() {
         OpenSession open = new OpenSession();
         open.session.setXtversion("Termux 0.118.0");
-        open.session.setCursorDefaults(TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR, true);
+        open.session.setCursorDefaults(TerminalConstants.CURSOR_STYLE_BAR, true);
         assertEquals(Arrays.asList("Termux 0.118.0"), open.backend.xtversions);
         assertEquals(1, open.backend.cursorDefaults.size());
-        assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR, open.backend.cursorDefaults.get(0)[0]);
+        assertEquals(TerminalConstants.CURSOR_STYLE_BAR, open.backend.cursorDefaults.get(0)[0]);
         assertEquals(1, open.backend.cursorDefaults.get(0)[1]);
 
         open.session.setXtversion(null);
-        open.session.setCursorDefaults(TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK, false);
+        open.session.setCursorDefaults(TerminalConstants.CURSOR_STYLE_BLOCK, false);
         assertEquals(Arrays.asList("Termux 0.118.0", null), open.backend.xtversions);
         assertEquals(2, open.backend.cursorDefaults.size());
-        assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK, open.backend.cursorDefaults.get(1)[0]);
+        assertEquals(TerminalConstants.CURSOR_STYLE_BLOCK, open.backend.cursorDefaults.get(1)[0]);
         assertEquals(0, open.backend.cursorDefaults.get(1)[1]);
     }
 
@@ -91,7 +90,7 @@ public class TerminalSessionIdentityTest extends TestCase {
             new String[]{"/system/bin/sh"}, new String[0], 10, client(),
             (output, columns, rows, cellWidth, cellHeight, transcriptRows, sessionClient) -> backend);
         session.setXtversion("Termux 1.0");
-        session.setCursorDefaults(TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE, true);
+        session.setCursorDefaults(TerminalConstants.CURSOR_STYLE_UNDERLINE, true);
         try {
             session.updateSize(80, 24, 8, 16);
             fail("Native spawn must fail in JVM unit tests");
@@ -100,7 +99,7 @@ public class TerminalSessionIdentityTest extends TestCase {
         }
         assertEquals(Arrays.asList("Termux 1.0"), backend.xtversions);
         assertEquals(1, backend.cursorDefaults.size());
-        assertEquals(TerminalEmulator.TERMINAL_CURSOR_STYLE_UNDERLINE, backend.cursorDefaults.get(0)[0]);
+        assertEquals(TerminalConstants.CURSOR_STYLE_UNDERLINE, backend.cursorDefaults.get(0)[0]);
         assertEquals(1, backend.cursorDefaults.get(0)[1]);
     }
 
@@ -154,14 +153,14 @@ public class TerminalSessionIdentityTest extends TestCase {
             open.session.setCursorDefaults(99, true);
             fail("Unknown cursor style must be rejected");
         } catch (IllegalArgumentException expected) {
-            // Only TerminalEmulator cursor style constants are accepted.
+            // Only TerminalConstants cursor style values are accepted.
         }
         assertTrue(open.backend.xtversions.isEmpty());
         assertTrue(open.backend.cursorDefaults.isEmpty());
 
         Thread offMain = new Thread(() -> {
             open.session.setXtversion("Termux ignored");
-            open.session.setCursorDefaults(TerminalEmulator.TERMINAL_CURSOR_STYLE_BAR, true);
+            open.session.setCursorDefaults(TerminalConstants.CURSOR_STYLE_BAR, true);
         });
         offMain.start();
         try {

@@ -1,14 +1,13 @@
 package com.termux.view;
 
+import com.termux.terminal.TerminalConstants;
+
 import android.graphics.Canvas;
 import android.graphics.Paint;
 
 import com.termux.terminal.TerminalCellRow;
 import com.termux.terminal.TerminalColors;
-import com.termux.terminal.TerminalEmulator;
-import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TerminalViewport;
-import com.termux.terminal.TextStyle;
 import com.termux.terminal.WcWidth;
 import com.termux.terminal.graphics.GraphicsFrame;
 import com.termux.terminal.graphics.ImageFormat;
@@ -48,7 +47,7 @@ public class TerminalRendererTest extends TestCase {
                         int row = (Integer) args[0];
                         return row >= 0 && row < cellRows.length ? cellRows[row] : null;
                     case "getColors": return colors;
-                    case "getCursorStyle": return TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK;
+                    case "getCursorStyle": return TerminalConstants.CURSOR_STYLE_BLOCK;
                     case "shouldCursorBeVisible": return cursorVisible;
                     default:
                         Class<?> returnType = method.getReturnType();
@@ -282,20 +281,6 @@ public class TerminalRendererTest extends TestCase {
         render(viewport(10, 1, row(10, line.toString())));
     }
 
-    public void testRenderBitmapRowWithTruncatedTextDoesNotOverrun() {
-        long bitmap = TextStyle.encodeTerminalBitmap(1, 0, 0);
-        render(viewport(4, 1, row(4, "a", bitmap, bitmap, bitmap, bitmap)));
-    }
-
-    public void testRenderJavaTerminalRowStillRenders() {
-        TerminalRow line = new TerminalRow(4, STYLE);
-        line.setChar(0, 'a', STYLE);
-        line.setChar(1, 'b', STYLE);
-        line.setChar(2, '\u4e2d', STYLE);
-        line.setChar(3, 'd', STYLE);
-        render(viewport(4, 1, line));
-    }
-
     public void testRenderRegionalIndicatorCellUsesColumnMap() {
         String flag = "\uD83C\uDDFA\uD83C\uDDF8";
         long secondStyle = 2L << 40;
@@ -373,33 +358,6 @@ public class TerminalRendererTest extends TestCase {
         assertEquals(9, row.getColumnWidthCalls);
         assertTrue("findStartOfColumn calls=" + row.findStartOfColumnCalls,
             row.findStartOfColumnCalls <= 10);
-    }
-
-    public void testRenderJavaTerminalRowColumnMapAndParity() {
-        TerminalRow line = new TerminalRow(6, STYLE);
-        line.setChar(0, 'a', STYLE);
-        line.setChar(1, '\u4e2d', STYLE);
-        line.setChar(3, 'A', STYLE);
-        line.setChar(3, '\u0301', STYLE);
-        line.setChar(4, 0x1F600, STYLE);
-
-        assertEquals(1, line.getColumnWidth(0));
-        assertEquals(0, line.findStartOfColumn(0));
-        assertEquals(2, line.getColumnWidth(1));
-        assertEquals(0, line.getColumnWidth(2));
-        assertEquals(1, line.findStartOfColumn(1));
-        assertEquals(1, line.findStartOfColumn(2));
-        assertEquals(1, line.getColumnWidth(3));
-        assertEquals(2, line.findStartOfColumn(3));
-        assertEquals(2, line.getColumnWidth(4));
-        assertEquals(0, line.getColumnWidth(5));
-        assertEquals(4, line.findStartOfColumn(4));
-        assertEquals(4, line.findStartOfColumn(5));
-        assertEquals(6, line.findStartOfColumn(6));
-
-        RecordingCanvas canvas = new RecordingCanvas();
-        new TerminalRenderer(12, null).render(viewport(6, 1, line), canvas, 0, -1, -1, -1, -1);
-        assertEquals("a\u4e2dA\u0301\uD83D\uDE00", canvas.drawnText.toString());
     }
 
     private static long[] filledStyles(int columns) {

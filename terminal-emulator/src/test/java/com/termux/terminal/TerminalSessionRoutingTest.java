@@ -29,7 +29,6 @@ public class TerminalSessionRoutingTest extends TestCase {
         TerminalSession session = new TerminalSession("/system/bin/sh", "/",
             new String[]{"/system/bin/sh"}, new String[0], 10, client);
 
-        assertNull(session.getEmulator());
         assertNull(session.getFrame());
         assertNull(session.getTitle());
         assertEquals(0, session.getPid());
@@ -88,7 +87,6 @@ public class TerminalSessionRoutingTest extends TestCase {
         assertEquals(0, session.getPid());
         assertNull(session.getFrame());
         assertNull(session.getTitle());
-        assertNull(session.getEmulator());
         assertEquals(0, titles.get());
         assertEquals(0, finishes.get());
     }
@@ -104,7 +102,6 @@ public class TerminalSessionRoutingTest extends TestCase {
             @Override public void reset() { }
             @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
             @Override public String getTitle() { return "RETAINED"; }
-            @Override public TerminalEmulator getEmulator() { return null; }
             @Override public TerminalViewport getViewport() { return null; }
             @Override public SessionFrame getFrame() { return frame; }
             @Override public byte[] drainReplies() { return new byte[0]; }
@@ -123,7 +120,6 @@ public class TerminalSessionRoutingTest extends TestCase {
         assertEquals(1, closes.get());
         assertSame(frame, session.getFrame());
         assertEquals("RETAINED", session.getTitle());
-        assertNull(session.getEmulator());
         assertEquals(0, titles.get());
         assertEquals(0, finishes.get());
     }
@@ -158,7 +154,6 @@ public class TerminalSessionRoutingTest extends TestCase {
                 boundClient.set(client);
             }
             @Override public String getTitle() { return title; }
-            @Override public TerminalEmulator getEmulator() { return null; }
             @Override public TerminalViewport getViewport() { return null; }
             @Override public SessionFrame getFrame() { return frame; }
             @Override public byte[] drainReplies() {
@@ -210,7 +205,6 @@ public class TerminalSessionRoutingTest extends TestCase {
         assertEquals(0, finishes.get());
         assertEquals("THIRD", session.getTitle());
         assertSame(frame, session.getFrame());
-        assertNull(session.getEmulator());
     }
 
     public void testTransportRejectsInvalidMasterFd() {

@@ -35,7 +35,6 @@ public class TerminalSessionNotificationTest extends TestCase {
         @Override public void reset() { resetEvent = true; }
         @Override public void updateTerminalSessionClient(TerminalSessionClient client) { }
         @Override public String getTitle() { return null; }
-        @Override public TerminalEmulator getEmulator() { return null; }
         @Override public TerminalViewport getViewport() { return null; }
         @Override public SessionFrame getFrame() { return null; }
         @Override public byte[] drainReplies() { return new byte[0]; }
@@ -305,24 +304,6 @@ public class TerminalSessionNotificationTest extends TestCase {
         assertEquals(1, onlyClose.notifications.size());
         onlyClose.session.clearNotifications();
         assertEquals(0, onlyClose.clears.get());
-    }
-
-    public void testJavaBackendNotificationNoOp() {
-        JavaSessionBackend backend = new JavaSessionBackend(new NullOutput(), 10, 4, 8, 16, 10, null);
-        try {
-            byte[] bytes = "\033]9;hello\007\033]777;notify;T;B\007\033]99;i=n:d=1;p=body;x\007"
-                .getBytes(StandardCharsets.UTF_8);
-            backend.feed(bytes, bytes.length);
-            assertTrue(backend.takeNotifications().isEmpty());
-            assertFalse(backend.takeNotificationsReset());
-            backend.reset();
-            assertTrue(backend.takeNotifications().isEmpty());
-            assertFalse(backend.takeNotificationsReset());
-            backend.complete(0);
-        } finally {
-            backend.close();
-        }
-        assertTrue(backend.takeNotifications().isEmpty());
     }
 
 }

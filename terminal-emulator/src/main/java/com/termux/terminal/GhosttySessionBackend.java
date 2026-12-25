@@ -397,7 +397,6 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         clipboardReset = false;
         return reset;
     }
-    @Override public TerminalEmulator getEmulator() { return null; }
     @Override public boolean supportsKeyEncoding() { return keyboardSupported; }
     @Override public byte[] encodeKey(TerminalKeyEvent event) {
         if (event == null) throw new IllegalArgumentException("event == null");

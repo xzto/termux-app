@@ -44,26 +44,22 @@ interface SessionBackend extends AutoCloseable {
 
     /**
      * Accept pixel-only changes as well as grid changes. After complete or close,
-     * reflow the live Java emulator or leave the retained native frame unchanged.
+     * leave the retained native frame unchanged.
      */
     void resize(int columns, int rows, int cellWidthPixels, int cellHeightPixels);
 
-    /** After complete or close, reset Java as usual or leave the retained native frame unchanged. */
+    /** After complete or close, leave the retained native frame unchanged. */
     void reset();
 
     /** Rebinding remains safe after complete or close. */
     void updateTerminalSessionClient(TerminalSessionClient client);
 
     /**
-     * Current title, null if unset. Java reports changes directly via TerminalOutput;
-     * for native selections the session compares titles after draining replies.
+     * Current title, null if unset. The session compares titles after draining replies.
      */
     String getTitle();
 
-    /** Java selection returns its live emulator; other selections return null. */
-    TerminalEmulator getEmulator();
-
-    /** Whether this backend can encode platform-neutral key events without legacy host fallback. */
+    /** Whether this backend can encode platform-neutral key events. */
     default boolean supportsKeyEncoding() { return false; }
 
     /**
@@ -79,22 +75,22 @@ interface SessionBackend extends AutoCloseable {
     /** Latest sanitized local path from OSC 7/1337; null when unset, invalid, reset or closed. */
     default String getCurrentWorkingDirectory() { return null; }
 
-    /** True while synchronized output (mode 2026) requests redraw deferral; Java never holds. */
+    /** True while synchronized output (mode 2026) requests redraw deferral. */
     default boolean isRenderHeld() { return false; }
 
-    /** Notifications emitted since the last call; the default Java backend emits none. */
+    /** Notifications emitted since the last call. */
     default List<TerminalNotification> takeNotifications() { return Collections.emptyList(); }
 
     /** True once after a reset event that clears already delivered notifications. */
     default boolean takeNotificationsReset() { return false; }
 
-    /** Raw OSC 52 clipboard captures since the last call; the default Java backend emits none. */
+    /** Raw OSC 52 clipboard captures since the last call. */
     default List<TerminalClipboardCapture> takeClipboardRequests() { return Collections.emptyList(); }
 
     /** True once after a reset event that clears queued or partial OSC 52 state. */
     default boolean takeClipboardReset() { return false; }
 
-    /** Updates the host dark/light color scheme; the default Java backend does nothing. */
+    /** Updates the host dark/light color scheme. */
     default void setColorScheme(boolean dark) { }
 
     /** Pushes 256 palette colors followed by foreground, background and cursor; default no-op. */
@@ -109,51 +105,48 @@ interface SessionBackend extends AutoCloseable {
     /** Paste user clipboard text through the backend; false when unsupported. */
     default boolean pasteText(String text) { return false; }
 
-    /** Enables CSI 8 t resize-window requests; the default Java backend ignores them. */
+    /** Enables CSI 8 t resize-window requests. */
     default void setResizeWindowEnabled(boolean enabled) { }
 
     /** Latest pending resize request as effective {rows, columns}, or null. */
     default int[] takeResizeRequest() { return null; }
 
-    /** Sets the XTGETTCAP TN terminfo name; the default Java backend ignores it. */
+    /** Sets the XTGETTCAP TN terminfo name. */
     default void setTerminfoName(String name) { }
 
-    /** Sets the XTVERSION identity reply; the default Java backend ignores it. */
+    /** Sets the XTVERSION identity reply. */
     default void setXtversion(String identity) { }
 
-    /** Sets the DECSCUSR default cursor style and blink; the default Java backend ignores it. */
+    /** Sets the DECSCUSR default cursor style and blink. */
     default void setCursorDefaults(int style, boolean blink) { }
 
-    /** OSC 133 shell integration events since the last call; the default Java backend emits none. */
+    /** OSC 133 shell integration events since the last call. */
     default List<TerminalSemanticPrompt> takeSemanticPrompts() { return Collections.emptyList(); }
 
     /** True once after a reset or RIS that clears pending semantic prompt state. */
     default boolean takeSemanticPromptReset() { return false; }
 
-    /** Current bounded OSC 7501 program status records; the default Java backend keeps none. */
+    /** Current bounded OSC 7501 program status records. */
     default List<TerminalProgramStatus> getProgramStatusRecords() { return Collections.emptyList(); }
 
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 
-    /** Backend-neutral graphics provider; null (disabled) for the default Java backend. */
+    /** Backend-neutral graphics provider; null when disabled. */
     default TerminalGraphics getGraphics() { return null; }
 
     /**
-     * Native selections return an owned active-grid snapshot; Java returns null without
-     * copying its screen. A native adapter must retain its latest frame and title on
-     * completion or close, before releasing native state, for post-exit reads.
+     * Return an owned active-grid snapshot. An adapter must retain its latest frame and
+     * title on completion or close, before releasing native state, for post-exit reads.
      */
     SessionFrame getFrame();
 
     /**
      * Transfer all pending parser replies, in order, exactly once. Drain after factory
      * creation and each feed, resize, reset and complete, before the next operation.
-     * Java replies already go directly to TerminalOutput, so its drain is always empty.
-     * Native replies use only this path. Return an empty array if empty or closed.
-     * A native overflow is a fatal operation failure after consumption, never a retry.
-     * Implementations with more pending replies than the legacy 4 KiB cap may keep
-     * the rest queued for drainReplies(int).
+     * Return an empty array if empty or closed. An overflow is a fatal operation failure
+     * after consumption, never a retry. Implementations with more pending replies than
+     * the legacy 4 KiB cap may keep the rest queued for drainReplies(int).
      */
     byte[] drainReplies();
 

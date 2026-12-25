@@ -1,8 +1,5 @@
 package com.termux.terminal;
 
-import android.graphics.Rect;
-
-import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 /**
@@ -68,7 +65,7 @@ public interface TerminalViewport {
 
     int getCursorRow();
 
-    /** Cursor style, one of the {@link TerminalEmulator} {@code TERMINAL_CURSOR_STYLE_*} constants. */
+    /** Cursor style, one of the {@link TerminalConstants} {@code CURSOR_STYLE_*} constants. */
     int getCursorStyle();
 
     boolean shouldCursorBeVisible();
@@ -159,7 +156,7 @@ public interface TerminalViewport {
     // Interaction
 
     /**
-     * Send a mouse event. The button is one of the {@link TerminalEmulator} {@code MOUSE_*}
+     * Send a mouse event. The button is one of the {@link TerminalConstants} {@code MOUSE_*}
      * left/middle/right, motion or wheel constants; column and row are one-based terminal
      * coordinates. Backends may ignore motion modes they do not implement.
      */
@@ -172,22 +169,5 @@ public interface TerminalViewport {
     default void sendMouseEvent(int button, int column, int row, boolean pressed, int modifiers) {
         sendMouseEvent(button, column, row, pressed);
     }
-
-    // Optional Java image hooks
-
-    /** Bitmap for a cell style containing a {@link TextStyle#TERMINAL_BITMAP} slice, or null if absent. */
-    @Nullable
-    TerminalBitmap getTerminalBitmap(long style);
-
-    /** Source rect of the bitmap slice encoded in a style, or null if absent. */
-    @Nullable
-    Rect getSixelRect(long style);
-
-    /** Writes the source rect of the bitmap slice encoded in a style into a new rect. */
-    @NonNull
-    Rect getSixelRect(long style, @NonNull TerminalBitmap terminalBitmap);
-
-    /** Sets the source rect of the bitmap slice encoded in a style on a reusable rect. */
-    void setSixelRect(long style, @NonNull TerminalBitmap terminalBitmap, @NonNull Rect rect);
 
 }

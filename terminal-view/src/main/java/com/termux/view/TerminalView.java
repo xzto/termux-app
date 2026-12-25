@@ -38,8 +38,7 @@ import android.widget.Scroller;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
-import com.termux.terminal.KeyHandler;
-import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalConstants;
 import com.termux.terminal.TerminalKeyEvent;
 import com.termux.terminal.TerminalKeyRemap;
 import com.termux.terminal.TerminalGraphics;
@@ -62,12 +61,6 @@ public final class TerminalView extends View {
 
     /** The currently displayed terminal session, whose viewport is rendered. */
     public TerminalSession mTermSession;
-    /**
-     * @deprecated Java emulator compatibility only; null when a non-Java backend is active.
-     * Use {@link #getViewport()} for backend-neutral access.
-     */
-    @Deprecated
-    public TerminalEmulator mEmulator;
     /** Backend-neutral viewport of the displayed session, or null before initialization. */
     private TerminalViewport mViewport;
     /** Cell metrics last sent to the session so font/typeface changes resize even if rows and columns match. */
@@ -194,8 +187,8 @@ public final class TerminalView extends View {
                 if (isMouseTrackingCaptured(event) && !event.isFromSource(InputDevice.SOURCE_MOUSE) && !isSelectingText() && !scrolledWithFinger) {
                     // Quick event processing when mouse tracking is active - do not wait for check of double tapping
                     // for zooming.
-                    sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON, true);
-                    sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON, false);
+                    sendMouseEventCode(event, TerminalConstants.MOUSE_LEFT_BUTTON, true);
+                    sendMouseEventCode(event, TerminalConstants.MOUSE_LEFT_BUTTON, false);
                     return true;
                 }
                 scrolledWithFinger = false;
@@ -357,7 +350,6 @@ public final class TerminalView extends View {
 
         mTermSession = session;
         mViewport = null;
-        mEmulator = null;
         mCombiningAccent = 0;
         mActiveKeyRemaps.clear();
         cancelRenderHoldTimeout();
@@ -472,7 +464,7 @@ public final class TerminalView extends View {
                             codePoint = Character.toCodePoint(firstChar, text.charAt(i));
                         } else {
                             // At end of string, with no low surrogate following the high:
-                            codePoint = TerminalEmulator.UNICODE_REPLACEMENT_CHAR;
+                            codePoint = TerminalConstants.UNICODE_REPLACEMENT_CHAR;
                         }
                     } else {
                         codePoint = firstChar;
@@ -703,9 +695,9 @@ public final class TerminalView extends View {
     }
 
     private static int mapMouseButton(int buttonMask) {
-        if ((buttonMask & MotionEvent.BUTTON_PRIMARY) != 0) return TerminalEmulator.MOUSE_LEFT_BUTTON;
-        if ((buttonMask & MotionEvent.BUTTON_SECONDARY) != 0) return TerminalEmulator.MOUSE_RIGHT_BUTTON;
-        if ((buttonMask & MotionEvent.BUTTON_TERTIARY) != 0) return TerminalEmulator.MOUSE_MIDDLE_BUTTON;
+        if ((buttonMask & MotionEvent.BUTTON_PRIMARY) != 0) return TerminalConstants.MOUSE_LEFT_BUTTON;
+        if ((buttonMask & MotionEvent.BUTTON_SECONDARY) != 0) return TerminalConstants.MOUSE_RIGHT_BUTTON;
+        if ((buttonMask & MotionEvent.BUTTON_TERTIARY) != 0) return TerminalConstants.MOUSE_MIDDLE_BUTTON;
         return -1;
     }
 
@@ -717,10 +709,10 @@ public final class TerminalView extends View {
 
     private static int movedMouseButton(int button) {
         switch (button) {
-            case TerminalEmulator.MOUSE_RIGHT_BUTTON: return TerminalEmulator.MOUSE_RIGHT_BUTTON_MOVED;
-            case TerminalEmulator.MOUSE_MIDDLE_BUTTON: return TerminalEmulator.MOUSE_MIDDLE_BUTTON_MOVED;
-            case TerminalEmulator.MOUSE_LEFT_BUTTON: return TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED;
-            default: return TerminalEmulator.MOUSE_NO_BUTTON_MOVED;
+            case TerminalConstants.MOUSE_RIGHT_BUTTON: return TerminalConstants.MOUSE_RIGHT_BUTTON_MOVED;
+            case TerminalConstants.MOUSE_MIDDLE_BUTTON: return TerminalConstants.MOUSE_MIDDLE_BUTTON_MOVED;
+            case TerminalConstants.MOUSE_LEFT_BUTTON: return TerminalConstants.MOUSE_LEFT_BUTTON_MOVED;
+            default: return TerminalConstants.MOUSE_NO_BUTTON_MOVED;
         }
     }
 
@@ -728,7 +720,7 @@ public final class TerminalView extends View {
         switch (event.getAction()) {
             case MotionEvent.ACTION_DOWN: {
                 int button = mouseButtonFromEvent(event);
-                if (button == -1) button = TerminalEmulator.MOUSE_LEFT_BUTTON;
+                if (button == -1) button = TerminalConstants.MOUSE_LEFT_BUTTON;
                 mMouseTrackingButton = button;
                 sendMouseEventCode(event, button, true);
                 break;
@@ -776,7 +768,7 @@ public final class TerminalView extends View {
         int[] columnAndRow = getColumnAndRow(e, false);
         int x = columnAndRow[0] + 1;
         int y = columnAndRow[1] + 1;
-        if (pressed && (button == TerminalEmulator.MOUSE_WHEELDOWN_BUTTON || button == TerminalEmulator.MOUSE_WHEELUP_BUTTON)) {
+        if (pressed && (button == TerminalConstants.MOUSE_WHEELDOWN_BUTTON || button == TerminalConstants.MOUSE_WHEELUP_BUTTON)) {
             if (mMouseStartDownTime == e.getDownTime()) {
                 x = mMouseScrollStartX;
                 y = mMouseScrollStartY;
@@ -884,7 +876,7 @@ public final class TerminalView extends View {
         int amount = Math.abs(rowsDown);
         for (int i = 0; i < amount; i++) {
             if (isMouseTrackingCaptured(viewport, event)) {
-                sendMouseEventCode(event, up ? TerminalEmulator.MOUSE_WHEELUP_BUTTON : TerminalEmulator.MOUSE_WHEELDOWN_BUTTON, true);
+                sendMouseEventCode(event, up ? TerminalConstants.MOUSE_WHEELUP_BUTTON : TerminalConstants.MOUSE_WHEELDOWN_BUTTON, true);
             } else if (viewport.isAlternateBufferActive()) {
                 // Send up and down key events for scrolling, which is what some terminals do to make scroll work in
                 // e.g. less, which shifts to the alt screen without mouse handling.
@@ -905,7 +897,7 @@ public final class TerminalView extends View {
             || action == MotionEvent.ACTION_HOVER_MOVE)) {
             updatePointerIcon(viewport, event);
             if (hasWindowFocus() && isMouseTrackingCaptured(viewport, event)) {
-                sendMouseEventCode(event, TerminalEmulator.MOUSE_NO_BUTTON_MOVED, true);
+                sendMouseEventCode(event, TerminalConstants.MOUSE_NO_BUTTON_MOVED, true);
             }
         }
         return super.onHoverEvent(event);
@@ -990,7 +982,7 @@ public final class TerminalView extends View {
     }
 
     private boolean isSessionInputReady() {
-        return mTermSession != null && (mEmulator != null || mTermSession.supportsKeyEncoding());
+        return mTermSession != null;
     }
 
     private boolean isKeyEncodingSession() {
@@ -1135,75 +1127,29 @@ public final class TerminalView extends View {
         final boolean leftAltDown = (metaState & KeyEvent.META_ALT_LEFT_ON) != 0 || mClient.readAltKey();
         final boolean shiftDown = event.isShiftPressed() || mClient.readShiftKey();
         final boolean fnDown = event.isFunctionPressed() || mClient.readFnKey();
-        final boolean rightAltDownFromEvent = (metaState & KeyEvent.META_ALT_RIGHT_ON) != 0;
 
         int keyMod = 0;
-        if (controlDown) keyMod |= KeyHandler.KEYMOD_CTRL;
-        if (event.isAltPressed() || leftAltDown) keyMod |= KeyHandler.KEYMOD_ALT;
-        if (shiftDown) keyMod |= KeyHandler.KEYMOD_SHIFT;
-        if (event.isNumLockOn()) keyMod |= KeyHandler.KEYMOD_NUM_LOCK;
-        if (isKeyEncodingSession()) {
-            if (mViewport != null) mViewport.setCursorBlinkState(true);
-            if (!event.isFunctionPressed() && handleKeyCodeAction(keyCode, keyMod)) {
-                if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCodeAction() took key event");
-                return true;
-            }
-            AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event, controlDown, leftAltDown, shiftDown, fnDown);
-            if (mapped == null) return false;
-            if (mapped.isKeyEvent()) {
-                mTermSession.sendKey(mapped.keyEvent);
-                return true;
-            }
-            if (mapped.isTextEvent()) {
-                mTermSession.write(mapped.text.toString());
-                return true;
-            }
-            return false;
-        }
-        // https://github.com/termux/termux-app/issues/731
-        if (!event.isFunctionPressed() && handleKeyCode(keyCode, keyMod)) {
-            if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCode() took key event");
+        if (controlDown) keyMod |= TerminalKeyEvent.MOD_CTRL;
+        if (event.isAltPressed() || leftAltDown) keyMod |= TerminalKeyEvent.MOD_ALT;
+        if (shiftDown) keyMod |= TerminalKeyEvent.MOD_SHIFT;
+        if (event.isNumLockOn()) keyMod |= TerminalKeyEvent.MOD_NUM_LOCK;
+        if (!event.isFunctionPressed() && handleKeyCodeAction(keyCode, keyMod)) {
+            if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCodeAction() took key event");
             return true;
         }
-
-        // Clear Ctrl since we handle that ourselves:
-        int bitsToClear = KeyEvent.META_CTRL_MASK;
-        if (rightAltDownFromEvent) {
-            // Let right Alt/Alt Gr be used to compose characters.
-        } else {
-            // Use left alt to send to terminal (e.g. Left Alt+B to jump back a word), so remove:
-            bitsToClear |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
+        if (!isKeyEncodingSession()) return false;
+        if (mViewport != null) mViewport.setCursorBlinkState(true);
+        AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event, controlDown, leftAltDown, shiftDown, fnDown);
+        if (mapped == null) return false;
+        if (mapped.isKeyEvent()) {
+            mTermSession.sendKey(mapped.keyEvent);
+            return true;
         }
-        int effectiveMetaState = event.getMetaState() & ~bitsToClear;
-
-        if (shiftDown) effectiveMetaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
-        if (fnDown) effectiveMetaState |= KeyEvent.META_FUNCTION_ON;
-
-        int result = event.getUnicodeChar(effectiveMetaState);
-        if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
-            mClient.logInfo(LOG_TAG, "KeyEvent#getUnicodeChar(" + effectiveMetaState + ") returned: " + result);
-        if (result == 0) {
-            return false;
+        if (mapped.isTextEvent()) {
+            mTermSession.write(mapped.text.toString());
+            return true;
         }
-
-        int oldCombiningAccent = mCombiningAccent;
-        if ((result & KeyCharacterMap.COMBINING_ACCENT) != 0) {
-            // If entered combining accent previously, write it out:
-            if (mCombiningAccent != 0)
-                inputCodePoint(event.getDeviceId(), mCombiningAccent, controlDown, leftAltDown);
-            mCombiningAccent = result & KeyCharacterMap.COMBINING_ACCENT_MASK;
-        } else {
-            if (mCombiningAccent != 0) {
-                int combinedChar = KeyCharacterMap.getDeadChar(mCombiningAccent, result);
-                if (combinedChar > 0) result = combinedChar;
-                mCombiningAccent = 0;
-            }
-            inputCodePoint(event.getDeviceId(), result, controlDown, leftAltDown);
-        }
-
-        if (mCombiningAccent != oldCombiningAccent) invalidate();
-
-        return true;
+        return false;
     }
 
     public void inputCodePoint(int eventSource, int codePoint, boolean controlDownFromEvent, boolean leftAltDownFromEvent) {
@@ -1281,15 +1227,22 @@ public final class TerminalView extends View {
         if (handleKeyCodeAction(keyCode, keyMod))
             return true;
 
-        if (viewport == null) return false;
-        String code = KeyHandler.getCode(keyCode, keyMod, viewport.isCursorKeysApplicationMode(), viewport.isKeypadApplicationMode());
-        if (code == null) return false;
-        mTermSession.write(code);
-        return true;
+        if (!isKeyEncodingSession()) return false;
+        int metaState = 0;
+        if ((keyMod & TerminalKeyEvent.MOD_CTRL) != 0)
+            metaState |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
+        if ((keyMod & TerminalKeyEvent.MOD_ALT) != 0)
+            metaState |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
+        if ((keyMod & TerminalKeyEvent.MOD_SHIFT) != 0)
+            metaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+        if ((keyMod & TerminalKeyEvent.MOD_NUM_LOCK) != 0) metaState |= KeyEvent.META_NUM_LOCK_ON;
+        KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
+        AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event);
+        return mapped != null && mapped.isKeyEvent() && mTermSession.sendKeyTap(mapped.keyEvent);
     }
 
     public boolean handleKeyCodeAction(int keyCode, int keyMod) {
-        boolean shiftDown = (keyMod & KeyHandler.KEYMOD_SHIFT) != 0;
+        boolean shiftDown = (keyMod & TerminalKeyEvent.MOD_SHIFT) != 0;
 
         switch (keyCode) {
             case KeyEvent.KEYCODE_PAGE_UP:
@@ -1352,16 +1305,11 @@ public final class TerminalView extends View {
         return true;
     }
 
-    /** Emit one extra-key tap; key-encoding sessions use the encoder, Java keeps the legacy path. */
+    /** Emit one extra-key tap through the session key encoder. */
     public void sendExtraKey(int keyCode, int metaState) {
         KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
         if (handleRemappedKeyTap(keyCode, event)) {
             invalidate();
-            return;
-        }
-        if (!isKeyEncodingSession()) {
-            KeyEvent keyEvent = new KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState);
-            onKeyDown(keyCode, keyEvent);
             return;
         }
         if (mClient.onKeyDown(keyCode, event, mTermSession)) {
@@ -1370,9 +1318,9 @@ public final class TerminalView extends View {
             return;
         }
         int keyMod = 0;
-        if (event.isCtrlPressed() || mClient.readControlKey()) keyMod |= KeyHandler.KEYMOD_CTRL;
-        if (event.isAltPressed() || mClient.readAltKey()) keyMod |= KeyHandler.KEYMOD_ALT;
-        if (event.isShiftPressed() || mClient.readShiftKey()) keyMod |= KeyHandler.KEYMOD_SHIFT;
+        if (event.isCtrlPressed() || mClient.readControlKey()) keyMod |= TerminalKeyEvent.MOD_CTRL;
+        if (event.isAltPressed() || mClient.readAltKey()) keyMod |= TerminalKeyEvent.MOD_ALT;
+        if (event.isShiftPressed() || mClient.readShiftKey()) keyMod |= TerminalKeyEvent.MOD_SHIFT;
         if (!event.isFunctionPressed() && handleKeyCodeAction(keyCode, keyMod)) return;
         AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event);
         if (mapped == null) return;
@@ -1412,7 +1360,6 @@ public final class TerminalView extends View {
             mLastCellWidth = cellWidth;
             mLastCellHeight = cellHeight;
             mViewport = mTermSession.getViewport();
-            mEmulator = mTermSession.getEmulator();
             mClient.onEmulatorSet();
 
             // Update mTerminalCursorBlinkerRunnable inner class viewport on session change
@@ -1702,12 +1649,12 @@ public final class TerminalView extends View {
      *
      * This should be called when the view holding this activity is resumed or stopped so that
      * cursor blinker does not run when activity is not visible. If you call this on onResume()
-     * to start cursor blinking, then ensure that {@link #mEmulator} is set, otherwise wait for the
+     * to start cursor blinking, then ensure that {@link #getViewport()} is set, otherwise wait for the
      * {@link TerminalViewClient#onEmulatorSet()} event after calling {@link #attachSession(TerminalSession)}
-     * for the first session added in the activity since blinking will not start if {@link #mEmulator}
+     * for the first session added in the activity since blinking will not start if {@link #getViewport()}
      * is not set, like if activity is started again after exiting it with double back press. Do not
      * call this directly after {@link #attachSession(TerminalSession)} since {@link #updateSize()}
-     * may return without setting {@link #mEmulator} since width/height may be 0. Its called again in
+     * may return without setting {@link #getViewport()} since width/height may be 0. Its called again in
      * {@link #onSizeChanged(int, int, int, int)}. Calling on onResume() if emulator is already set
      * is necessary, since onEmulatorSet() may not be called after activity is started after device
      * display timeout with double tap and not power button.
@@ -1741,7 +1688,7 @@ public final class TerminalView extends View {
      *
      * @param start If cursor blinker should be started or stopped.
      * @param startOnlyIfCursorEnabled If set to {@code true}, then it will also be checked if the
-     *                                 cursor is even enabled by {@link TerminalEmulator} before
+     *                                 cursor is even enabled by the viewport before
      *                                 starting the cursor blinker.
      */
     public synchronized void setTerminalCursorBlinkerState(boolean start, boolean startOnlyIfCursorEnabled) {
@@ -1976,8 +1923,6 @@ public final class TerminalView extends View {
             TerminalKeyEvent event = createRemappedKeyEvent(mapping, action, false);
             if (tap) mTermSession.sendKeyTap(event);
             else mTermSession.sendKey(event);
-        } else {
-            sendRemappedLegacyKey(mapping);
         }
     }
 
@@ -2015,56 +1960,6 @@ public final class TerminalView extends View {
         }
         return new TerminalKeyEvent(mapping.targetKey, action, mapping.targetMods, 0,
             utf8, unshiftedCodepoint, false);
-    }
-
-    private void sendRemappedLegacyKey(TerminalKeyRemap.Mapping mapping) {
-        TerminalSession session = mTermSession;
-        if (session == null) return;
-        TerminalViewport viewport = mViewport;
-        if (viewport != null) viewport.setCursorBlinkState(true);
-        int keyMod = 0;
-        if ((mapping.targetMods & TerminalKeyEvent.MOD_CTRL) != 0) keyMod |= KeyHandler.KEYMOD_CTRL;
-        if ((mapping.targetMods & TerminalKeyEvent.MOD_ALT) != 0) keyMod |= KeyHandler.KEYMOD_ALT;
-        if ((mapping.targetMods & TerminalKeyEvent.MOD_SHIFT) != 0) keyMod |= KeyHandler.KEYMOD_SHIFT;
-        int targetKeyCode = AndroidKeyEventAdapter.keyCodeForTerminalKey(mapping.targetKey);
-        if (targetKeyCode != 0) {
-            String code = KeyHandler.getCode(targetKeyCode, keyMod,
-                viewport != null && viewport.isCursorKeysApplicationMode(),
-                viewport != null && viewport.isKeypadApplicationMode());
-            if (code != null) {
-                session.write(code);
-                return;
-            }
-        }
-        int codePoint = legacyTextCodePoint(mapping);
-        if (codePoint >= 0) {
-            session.writeCodePoint((mapping.targetMods & TerminalKeyEvent.MOD_ALT) != 0, codePoint);
-        }
-    }
-
-    private static int legacyTextCodePoint(TerminalKeyRemap.Mapping mapping) {
-        int targetKeyCode = AndroidKeyEventAdapter.keyCodeForTerminalKey(mapping.targetKey);
-        int codePoint = -1;
-        if (targetKeyCode >= KeyEvent.KEYCODE_A && targetKeyCode <= KeyEvent.KEYCODE_Z) {
-            char lower = (char) ('a' + targetKeyCode - KeyEvent.KEYCODE_A);
-            codePoint = (mapping.targetMods & TerminalKeyEvent.MOD_SHIFT) != 0
-                ? Character.toUpperCase(lower) : lower;
-        } else if (targetKeyCode >= KeyEvent.KEYCODE_0 && targetKeyCode <= KeyEvent.KEYCODE_9) {
-            codePoint = '0' + targetKeyCode - KeyEvent.KEYCODE_0;
-        } else if (mapping.targetKey == TerminalKeyEvent.Key.SPACE) {
-            codePoint = ' ';
-        }
-        if (codePoint < 0 || (mapping.targetMods & TerminalKeyEvent.MOD_CTRL) == 0) return codePoint;
-        if (codePoint >= 'a' && codePoint <= 'z') return codePoint - 'a' + 1;
-        if (codePoint >= 'A' && codePoint <= 'Z') return codePoint - 'A' + 1;
-        if (codePoint == ' ' || codePoint == '2') return 0;
-        if (codePoint == '[' || codePoint == '3') return 27;
-        if (codePoint == '\\' || codePoint == '4') return 28;
-        if (codePoint == ']' || codePoint == '5') return 29;
-        if (codePoint == '^' || codePoint == '6') return 30;
-        if (codePoint == '_' || codePoint == '7' || codePoint == '/') return 31;
-        if (codePoint == '8') return 127;
-        return codePoint;
     }
 
     @Override

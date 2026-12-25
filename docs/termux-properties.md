@@ -72,9 +72,9 @@ key-remap=ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste
   `TerminalSession.pasteText`, preserving bracketed paste/mode 5522 handling and
   safety limits. Actions do not take modifiers.
 - Key targets use the active backend's normal key encoder: Ghostty sessions use
-  the Kitty keyboard/modifyOtherKeys-aware encoder, and legacy Java sessions use
-  the legacy key path, so `ctrl+backspace=alt+backspace` sends ESC DEL in legacy
-  mode and the matching protocol sequence when enhanced keyboard modes are active.
+  the Kitty keyboard/modifyOtherKeys-aware encoder, so
+  `ctrl+backspace=alt+backspace` sends the matching protocol sequence when
+  enhanced keyboard modes are active.
 - A matched remap consumes both key down and key up; the original chord is never
   sent to the PTY. Unmatched chords and plain keys pass through unchanged. Remaps
   are evaluated before client shortcuts, so default session shortcuts such as
@@ -94,7 +94,7 @@ one-shot state. Toggling a modifier uses the active terminal palette's cursor co
 its active state with a readable label. Idle keys use the terminal foreground and
 background, popups use the active text/background colors, and the bar border follows
 the terminal foreground. An active `SHIFT` with `TAB`, arrow or other key buttons uses the same
-Java and Ghostty key-encoding paths as a physical Shift chord.
+Ghostty key-encoding path as a physical Shift chord.
 
 ## Editing and settings
 
