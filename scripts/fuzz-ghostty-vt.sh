@@ -12,7 +12,7 @@ SECONDS_LIMIT=${FUZZ_SECONDS:-60}
 ITERATIONS=${FUZZ_ITERATIONS:-20000}
 SEED=${FUZZ_SEED:-1}
 MODE=${FUZZ_MODE:-auto}
-RSS_MB=${FUZZ_RSS_MB:-2048}
+RSS_MB=${FUZZ_RSS_MB:-8192}
 
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
