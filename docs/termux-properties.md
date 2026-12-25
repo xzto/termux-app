@@ -87,8 +87,7 @@ key-remap=ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste
 
 ## Extra keys toolbar
 
-The default two-row `extra-keys` layout includes `CTRL`, `ALT` and `SHIFT` modifiers.
-They are sticky toggles: tapping a modifier arms it for the next key, and long-pressing
+The built-in default two-row `extra-keys` layout includes `CTRL` and `ALT`; custom layouts (including the lab config) can add `SHIFT` and reorder keys. `SHIFT` and the other modifiers are sticky toggles: tapping a modifier arms it for the next key, and long-pressing
 locks it until tapped again; a handled shortcut or session-manager key consumes the
 one-shot state. Toggling a modifier uses the active terminal palette's cursor color for
 its active state with a readable label. Idle keys use the terminal foreground and

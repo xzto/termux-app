@@ -33,20 +33,27 @@ public class ExtraKeysDefaultLayoutTest {
     }
 
     @Test
-    public void defaultMatrixHasBalancedRowsWithShiftAndNavigationLabels() throws Exception {
+    public void defaultMatrixHasBalancedRowsWithNavigationLabels() throws Exception {
         ExtraKeyButton[][] matrix = defaultInfo().getMatrix();
         Assert.assertEquals(2, matrix.length);
-        Assert.assertEquals(matrix[0].length, matrix[1].length);
+        Assert.assertEquals(7, matrix[0].length);
+        Assert.assertEquals(7, matrix[1].length);
 
-        int shift = indexOfKey(matrix[1], "SHIFT");
-        int pgdn = indexOfKey(matrix[1], "PGDN");
-        int pgup = indexOfKey(matrix[0], "PGUP");
-        Assert.assertTrue(shift >= 0);
-        Assert.assertTrue(pgdn >= 0);
-        Assert.assertTrue(pgup >= 0);
-        Assert.assertEquals("SHIFT", matrix[1][shift].getDisplay());
-        Assert.assertEquals("PGDN", matrix[1][pgdn].getDisplay());
-        Assert.assertEquals("PGUP", matrix[0][pgup].getDisplay());
+        Assert.assertEquals(0, indexOfKey(matrix[0], "ESC"));
+        Assert.assertEquals(1, indexOfKey(matrix[0], "/"));
+        Assert.assertEquals(2, indexOfKey(matrix[0], "-"));
+        Assert.assertEquals(3, indexOfKey(matrix[0], "HOME"));
+        Assert.assertEquals(4, indexOfKey(matrix[0], "UP"));
+        Assert.assertEquals(5, indexOfKey(matrix[0], "END"));
+        Assert.assertEquals(6, indexOfKey(matrix[0], "PGUP"));
+        Assert.assertEquals(0, indexOfKey(matrix[1], "TAB"));
+        Assert.assertEquals(1, indexOfKey(matrix[1], "CTRL"));
+        Assert.assertEquals(2, indexOfKey(matrix[1], "ALT"));
+        Assert.assertEquals(3, indexOfKey(matrix[1], "LEFT"));
+        Assert.assertEquals(4, indexOfKey(matrix[1], "DOWN"));
+        Assert.assertEquals(5, indexOfKey(matrix[1], "RIGHT"));
+        Assert.assertEquals(6, indexOfKey(matrix[1], "PGDN"));
+
         for (ExtraKeyButton[] row : matrix) {
             for (ExtraKeyButton button : row) {
                 Assert.assertFalse(button.getKey().isEmpty());
@@ -56,10 +63,13 @@ public class ExtraKeysDefaultLayoutTest {
     }
 
     @Test
-    public void defaultLayoutFillsWidthWithoutEmptyColumnOrLabelClipping() throws Exception {
+    public void customLayoutFillsWidthWithoutEmptyColumnOrLabelClipping() throws Exception {
+        ExtraKeysInfo info = new ExtraKeysInfo(
+            "[['ESC','/','SHIFT','HOME','PGDN','PGUP','END'], ['TAB','CTRL','ALT','LEFT','DOWN','UP','RIGHT']]",
+            TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS_STYLE,
+            ExtraKeysConstants.CONTROL_CHARS_ALIASES);
         TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
         ExtraKeysView view = new ExtraKeysView(activity, null);
-        ExtraKeysInfo info = defaultInfo();
         view.reload(info, 100f);
 
         int width = 360;
