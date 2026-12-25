@@ -58,6 +58,8 @@ public class DecSetTest extends TerminalTestCase {
 		assertEquals("Pasting an escape character should not input it", "\033[200~abcd\033[201~", mOutput.getOutputAndClear());
 		mTerminal.paste("\u0081ab\u0081cd\u009F");
 		assertEquals("Pasting C1 control codes should not input it", "\033[200~abcd\033[201~", mOutput.getOutputAndClear());
+		mTerminal.paste("a\u0000b\u0007c\u0008d\u007Fe");
+		assertEquals("Pasting C0 and DEL controls should not input them", "\033[200~abcde\033[201~", mOutput.getOutputAndClear());
 
 		mTerminal.reset();
 		mTerminal.paste("a");

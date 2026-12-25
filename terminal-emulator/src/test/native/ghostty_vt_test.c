@@ -3029,6 +3029,42 @@ static void test_clipboard_host_osc52_and_large_read(void) {
     vt_destroy(vt);
 }
 
+static void test_paste_sanitizes_c0_c1_controls(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    char out[256];
+    bool pasted = false;
+
+    const uint8_t input[] = {
+        'a', 0x00, 'b', 0x07, 'c', 0x08, 'd', 0x1b, 'e', 0x7f, 'f', 0xc2, 0x9b, 'g'
+    };
+    assert(vt_paste_text(vt, input, sizeof(input), true, &pasted) == 0);
+    assert(pasted);
+    assert(drain_stream_text(vt, out, sizeof(out)) == strlen("a b c d e f g"));
+    assert(strcmp(out, "a b c d e f g") == 0);
+
+    feed(vt, "\033[?2004h");
+    const uint8_t bracketed[] = {'a', '\t', 'b', '\n', 'c'};
+    assert(vt_paste_text(vt, bracketed, sizeof(bracketed), true, &pasted) == 0);
+    assert(pasted);
+    assert(drain_stream_text(vt, out, sizeof(out)) > 0);
+    assert(strcmp(out, "\033[200~a\tb\nc\033[201~") == 0);
+
+    const uint8_t framed[] = {'\033', '[', '2', '0', '0', '~', 'x'};
+    assert(vt_paste_text(vt, framed, sizeof(framed), true, &pasted) == 0);
+    assert(pasted);
+    assert(drain_stream_text(vt, out, sizeof(out)) > 0);
+    assert(strcmp(out, "\033[200~ [200~x\033[201~") == 0);
+
+    feed(vt, "\033[?2004l");
+    const uint8_t plain[] = {'a', '\t', 'b', '\n', 'c', '\r', '\n', 'd'};
+    assert(vt_paste_text(vt, plain, sizeof(plain), true, &pasted) == 0);
+    assert(pasted);
+    assert(drain_stream_text(vt, out, sizeof(out)) > 0);
+    assert(strcmp(out, "a\tb\rc\r\rd") == 0);
+    vt_destroy(vt);
+}
+
 static void test_paste_framing_safety_and_cap(void) {
     GhosttyVt *vt = vt_create(10, 4);
     assert(vt);
@@ -3617,6 +3653,7 @@ int main(void) {
     test_kitty_clipboard_read_list_and_grants();
     test_kitty_clipboard_read_mime_aliases();
     test_kitty_paste_events();
+    test_paste_sanitizes_c0_c1_controls();
     test_clipboard_host_failure_and_ownership();
     test_clipboard_write_contents_bounds();
     test_clipboard_host_osc52_and_large_read();

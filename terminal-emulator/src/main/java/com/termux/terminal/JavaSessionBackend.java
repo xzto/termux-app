@@ -29,6 +29,12 @@ final class JavaSessionBackend implements SessionBackend {
         emulator.updateTerminalSessionClient(client);
     }
 
+    @Override public boolean pasteText(String text) {
+        if (!acceptingInput || text == null) return false;
+        emulator.paste(text);
+        return true;
+    }
+
     @Override public String getTitle() { return emulator.getTitle(); }
     @Override public TerminalEmulator getEmulator() { return emulator; }
     @Override public TerminalViewport getViewport() { return emulator; }

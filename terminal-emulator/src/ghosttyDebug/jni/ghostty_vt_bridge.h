@@ -156,8 +156,8 @@ typedef struct GhosttyVt GhosttyVt;
 bool vt_set_clipboard_host(GhosttyVt *vt, const VtClipboardHost *host);
 // Paste text as the user clipboard action. Returns 0 pasted/nothing, 2 unsafe
 // rejected when allow_unsafe is false, or -1 invalid/io error. The Android JNI
-// path passes allow_unsafe=true (legacy policy); libghostty-vt still sanitizes
-// unsafe bytes and applies mode 5522 events or mode 2004 framing.
+// path passes allow_unsafe=true (legacy policy); the bridge pre-sanitizes
+// unsafe bytes before libghostty-vt applies mode 5522 events or mode 2004 framing.
 int vt_paste_text(GhosttyVt *vt, const uint8_t *text, size_t len, bool allow_unsafe,
                   bool *pasted);
 

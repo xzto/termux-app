@@ -838,7 +838,8 @@ public final class TerminalView extends View {
                     ClipData.Item clipItem = clipData.getItemAt(0);
                     if (clipItem != null) {
                         CharSequence text = clipItem.coerceToText(getContext());
-                        if (!TextUtils.isEmpty(text)) TerminalViewPaste.paste(mTermSession, viewport, text.toString());
+                        if (!TextUtils.isEmpty(text) && mTermSession != null)
+                            mTermSession.pasteText(text.toString());
                     }
                 }
             }

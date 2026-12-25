@@ -684,6 +684,10 @@ public class TerminalSessionClipboardTest extends TestCase {
         assertTrue(open.session.pasteText("line\ncontrol\033"));
         assertEquals("line\ncontrol\033", open.backend.pastedText);
         assertFalse(open.session.pasteText(null));
+
+        open.backend.pasteCalls = 0;
+        assertFalse(open.session.pasteText(repeat('a', TerminalPaste.MAX_TEXT_BYTES + 1)));
+        assertEquals(0, open.backend.pasteCalls);
     }
 
 }

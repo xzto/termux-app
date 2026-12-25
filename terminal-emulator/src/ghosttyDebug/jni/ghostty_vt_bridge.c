@@ -1245,6 +1245,38 @@ static bool paste_text_read(void *userdata, GhosttyString mime, GhosttyWriter wr
     return writer.write(writer.userdata, source->text, source->length);
 }
 
+static bool paste_is_unsafe(const uint8_t *text, size_t len, bool bracketed) {
+    if (!bracketed) {
+        for (size_t i = 0; i < len; i++) {
+            if (text[i] == '\n' || text[i] == '\r') return true;
+        }
+    }
+    for (size_t i = 0; i + 5 < len; i++) {
+        if (text[i] == 0x1b && text[i + 1] == '[' && text[i + 2] == '2' &&
+            text[i + 3] == '0' && text[i + 4] == '1' && text[i + 5] == '~')
+            return true;
+    }
+    return false;
+}
+
+static size_t sanitize_paste_text(const uint8_t *src, size_t len, uint8_t *dst) {
+    size_t out = 0;
+    for (size_t i = 0; i < len; i++) {
+        uint8_t b = src[i];
+        // Valid UTF-8 C1 controls are the two-byte sequences C2 80..9F.
+        if (b == 0xc2 && i + 1 < len && src[i + 1] >= 0x80 && src[i + 1] <= 0x9f) {
+            dst[out++] = ' ';
+            i++;
+            continue;
+        }
+        if ((b < 0x20 && b != '\n' && b != '\r' && b != '\t') || b == 0x7f)
+            dst[out++] = ' ';
+        else
+            dst[out++] = b;
+    }
+    return out;
+}
+
 int vt_paste_text(GhosttyVt *vt, const uint8_t *text, size_t len, bool allow_unsafe,
                   bool *pasted) {
     if (pasted) *pasted = false;
@@ -1256,9 +1288,29 @@ int vt_paste_text(GhosttyVt *vt, const uint8_t *text, size_t len, bool allow_uns
     if (vt->stream_used > VT_STREAM_REPLY_LIMIT - 1024 ||
         len > VT_STREAM_REPLY_LIMIT - vt->stream_used - 1024)
         return -1;
+
+    bool bracketed = false;
+    bool kitty_events = false;
+    if (!read_mode(vt->terminal, GHOSTTY_MODE_BRACKETED_PASTE, &bracketed) ||
+        !read_mode(vt->terminal, GHOSTTY_MODE_KITTY_PASTE_EVENTS, &kitty_events))
+        return -1;
+    bool paste_event = kitty_events && vt->clipboard_host_set;
+    // Keep Ghostty's raw unsafe-paste decision before sanitizing control bytes.
+    if (!allow_unsafe && !paste_event && paste_is_unsafe(text, len, bracketed)) return 2;
+
+    uint8_t *clean = NULL;
+    const uint8_t *payload = text;
+    size_t payload_len = len;
+    if (len) {
+        clean = malloc(len);
+        if (!clean) return -1;
+        payload_len = sanitize_paste_text(text, len, clean);
+        payload = clean;
+    }
+
     static const char text_mime[] = "text/plain";
     GhosttyString mimes[1] = {{ .ptr = (const uint8_t *)text_mime, .len = sizeof(text_mime) - 1 }};
-    struct PasteTextSource source = { .text = text, .length = len };
+    struct PasteTextSource source = { .text = payload, .length = payload_len };
     GhosttyPaste request = GHOSTTY_INIT_SIZED(GhosttyPaste);
     request.location = GHOSTTY_CLIPBOARD_LOCATION_STANDARD;
     request.source = GHOSTTY_PASTE_SOURCE_CLIPBOARD;
@@ -1266,9 +1318,10 @@ int vt_paste_text(GhosttyVt *vt, const uint8_t *text, size_t len, bool allow_uns
     request.mimes_len = 1;
     request.reader.read = paste_text_read;
     request.reader.userdata = &source;
-    request.allow_unsafe = allow_unsafe;
+    request.allow_unsafe = true;
     bool wrote = false;
     GhosttyResult result = ghostty_terminal_paste(vt->terminal, &request, &wrote);
+    free(clean);
     if (vt->stream_fatal) return -1;
     if (pasted) *pasted = wrote;
     switch (result) {

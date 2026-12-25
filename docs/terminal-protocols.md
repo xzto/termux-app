@@ -17,7 +17,7 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 - **Mouse reporting modes + SGR**: buttons, motion, wheel and modifiers across X10/UTF-8/SGR/URXVT/SGR-Pixels; right/middle/hover routed while tracking is active. `XTSHIFTESCAPE` is planned.
 - **OSC 5522 Kitty clipboard + mode 5522 paste (text MIME only)**: strict text MIME validation, 64 KiB write cap, opt-in reads/rate limit, async confirmation (`EBUSY`), bounded password grants cleared on RIS/reset/close, mode 5522 listing paste events.
 - **OSC 1337 `Copy` + non-`c` OSC 52 selections (text)**: text writes use the same confirmation path; selections gated by policy.
-- **Paste safety, native paste API, mode 2004 (native backend)**: `ghostty_terminal_paste` frames mode 2004 or emits mode 5522 paste events; Java backend keeps legacy transformation.
+- **Paste safety, native paste API, mode 2004 (native backend)**: `ghostty_terminal_paste` replaces C0/DEL/C1 controls with spaces, frames mode 2004 once or emits mode 5522 paste events; 64 KiB UTF-8 cap shared with Java's `TerminalPaste` policy, which strips controls and frames Java/default pastes.
 - **Focus reporting (1004)**: CSI I/O emitted only for the active/current running session while mode 1004 is enabled; window focus loss/background clears state, and Java/default sessions no-op.
 - **Synchronized output (2026)**: `CSI ? 2026 h/l` coalesces redraws; 500 ms max hold; reset, RIS, exit and background wake. Java/default sessions ignore it.
 - **Color scheme (2031 / CSI ? 996)**: app dark/light scheme and Termux palette/fg/bg/cursor pushed to Ghostty; CSI ? 996 queries and unsolicited mode 2031 reports use bounded FIFO replies, and OSC 4/10/11/12 queries match the Termux theme.

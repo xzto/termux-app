@@ -592,29 +592,18 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     /**
-     * Paste user clipboard text. Native backends apply mode 2004/5522 framing;
-     * the default Java backend preserves the legacy input rewrite.
+     * Paste user clipboard text. Each backend applies its safety policy and mode
+     * 2004/5522 framing; the session only validates and drains native replies.
      */
     public boolean pasteText(String text) {
-        if (text == null || mBackend == null || mBackendClosed || mProcessExitHandled || mShellPid <= 0)
+        if (text == null || TerminalPaste.exceedsLimit(text) || mBackend == null
+            || mBackendClosed || mProcessExitHandled || mShellPid <= 0)
             return false;
-        if (!mLegacyJava) {
-            try {
-                if (!mBackend.pasteText(text)) return false;
-            } finally {
-                drainRepliesAndState();
-            }
-            return true;
+        try {
+            return mBackend.pasteText(text);
+        } finally {
+            if (!mLegacyJava) drainRepliesAndState();
         }
-        TerminalViewport viewport = getViewport();
-        if (viewport == null) return false;
-        String sanitized = text.replaceAll("(\u001B|[\u0080-\u009F])", "")
-            .replaceAll("\r?\n", "\r");
-        boolean bracketed = viewport.isBracketedPasteMode();
-        if (bracketed) write("\033[200~");
-        write(sanitized);
-        if (bracketed) write("\033[201~");
-        return true;
     }
 
     /** Backend-neutral viewport; null before initialization. */
