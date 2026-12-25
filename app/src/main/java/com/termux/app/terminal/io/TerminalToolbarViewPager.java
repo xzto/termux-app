@@ -59,7 +59,10 @@ public class TerminalToolbarViewPager {
 
             } else {
                 layout = inflater.inflate(R.layout.view_terminal_toolbar_text_input, collection, false);
-                final EditText editText = layout.findViewById(R.id.terminal_toolbar_text_input);
+                final TerminalToolbarTextInputView editText = layout.findViewById(R.id.terminal_toolbar_text_input);
+                mActivity.setTerminalToolbarTextInputView(editText);
+                if (mActivity.getTermuxTerminalSessionClient() != null)
+                    mActivity.getTermuxTerminalSessionClient().updateExtraKeysColors();
 
                 if (mSavedTextInput != null) {
                     editText.setText(mSavedTextInput);
@@ -87,6 +90,8 @@ public class TerminalToolbarViewPager {
 
         @Override
         public void destroyItem(@NonNull ViewGroup collection, int position, @NonNull Object view) {
+            if (view == mActivity.getTerminalToolbarTextInputView())
+                mActivity.setTerminalToolbarTextInputView(null);
             collection.removeView((View) view);
         }
 

@@ -1,15 +1,27 @@
 package com.termux.terminal;
 
+import android.content.res.Resources;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.PixelFormat;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.util.AttributeSet;
+import android.view.View;
 import android.widget.Button;
+import android.widget.FrameLayout;
 
 import com.google.android.material.button.MaterialButton;
+import com.termux.R;
 import com.termux.app.TermuxActivity;
 import com.termux.app.TerminalTestProperties;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.io.ExtraKeysThemeColors;
+import com.termux.app.terminal.io.TerminalToolbarTextInputView;
+import com.termux.app.terminal.io.TerminalToolbarViewPager;
 import com.termux.shared.termux.extrakeys.ExtraKeyButton;
 import com.termux.shared.termux.extrakeys.ExtraKeysConstants;
 import com.termux.shared.termux.extrakeys.ExtraKeysInfo;
@@ -69,6 +81,268 @@ public class ExtraKeysTerminalColorsTest {
         Assert.assertEquals(0xFF000000, light.activeBackgroundColor);
         Assert.assertEquals(0xFFFFFFFF, light.activeTextColor);
         Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(light.activeTextColor, light.activeBackgroundColor) >= 4.5);
+    }
+
+    @Test
+    public void textInputColorsDeriveReadableCursorHintSelectionAndFocus() {
+        ExtraKeysThemeColors dark = ExtraKeysThemeColors.fromPalette(
+            palette(0xFFCDD6F4, 0xFF1E1E2E, 0xFFF5E0DC));
+        Assert.assertNotNull(dark);
+        Assert.assertEquals(0xFFF5E0DC, dark.cursorColor);
+        Assert.assertEquals(0xFFF5E0DC, dark.focusedBorderColor);
+        Assert.assertNotEquals(dark.textColor, dark.hintColor);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(dark.hintColor, dark.backgroundColor) >= 4.5);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(dark.textColor, dark.selectionColor) >= 4.5);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(dark.selectionColor, dark.backgroundColor) >= 1.5);
+
+        ExtraKeysThemeColors light = ExtraKeysThemeColors.fromPalette(
+            palette(0xFF4C4F69, 0xFFEFF1F5, 0xFF000000));
+        Assert.assertNotNull(light);
+        Assert.assertEquals(0xFF000000, light.cursorColor);
+        Assert.assertEquals(0xFF000000, light.focusedBorderColor);
+        Assert.assertNotEquals(light.textColor, light.hintColor);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(light.hintColor, light.backgroundColor) >= 4.5);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(light.textColor, light.selectionColor) >= 4.5);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(light.selectionColor, light.backgroundColor) >= 1.5);
+
+        ExtraKeysThemeColors fallbackCursor = ExtraKeysThemeColors.fromPalette(
+            palette(0xFFCDD6F4, 0xFF1E1E2E, 0x00F5E0DC));
+        Assert.assertNotNull(fallbackCursor);
+        Assert.assertEquals(0xFFCDD6F4, fallbackCursor.cursorColor);
+        Assert.assertEquals(0xFFCDD6F4, fallbackCursor.focusedBorderColor);
+        Assert.assertEquals(0x80CDD6F4, fallbackCursor.borderColor);
+    }
+
+    @Test
+    public void solarizedLightAndLowContrastPalettesUseReadableFallbackColors() {
+        ExtraKeysThemeColors solarizedLight = ExtraKeysThemeColors.fromPalette(
+            palette(0xFF657B83, 0xFFFDF6E3, 0xFF586E75));
+        Assert.assertNotNull(solarizedLight);
+        Assert.assertEquals(0xFF000000, solarizedLight.textColor);
+        assertThemeGuarantees(solarizedLight);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(
+            solarizedLight.selectionColor, solarizedLight.backgroundColor) >= 3.0);
+
+        ExtraKeysThemeColors solarizedDark = ExtraKeysThemeColors.fromPalette(
+            palette(0xFF839496, 0xFF002B36, 0xFF839496));
+        Assert.assertNotNull(solarizedDark);
+        Assert.assertEquals(0xFFFFFFFF, solarizedDark.textColor);
+        assertThemeGuarantees(solarizedDark);
+
+        ExtraKeysThemeColors lowContrast = ExtraKeysThemeColors.fromPalette(
+            palette(0xFF888888, 0xFF666666, 0xFFAAAAAA));
+        Assert.assertNotNull(lowContrast);
+        Assert.assertEquals(ExtraKeysThemeColors.chooseReadableText(0xFF666666), lowContrast.textColor);
+        assertThemeGuarantees(lowContrast);
+    }
+
+    @Test
+    public void paletteContrastEdgesUseSafeFallbacks() {
+        Assert.assertNull(ExtraKeysThemeColors.fromPalette(
+            palette(0xFF7A7A7A, 0xFF808080, 0xFFFFFFFF)));
+
+        ExtraKeysThemeColors midPalette = ExtraKeysThemeColors.fromPalette(
+            palette(0xFF767676, 0xFFFFFFFF, 0xFF000000));
+        Assert.assertNotNull(midPalette);
+        Assert.assertEquals(ExtraKeysThemeColors.chooseReadableText(0xFFFFFFFF), midPalette.textColor);
+        assertThemeGuarantees(midPalette);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(
+            midPalette.selectionColor, midPalette.backgroundColor) >= 3.0);
+
+        ExtraKeysThemeColors weakCursor = ExtraKeysThemeColors.fromPalette(
+            palette(0xFFCDD6F4, 0xFF1E1E2E, 0xFF444444));
+        Assert.assertNotNull(weakCursor);
+        Assert.assertEquals(0xFFCDD6F4, weakCursor.cursorColor);
+        Assert.assertEquals(0xFFCDD6F4, weakCursor.focusedBorderColor);
+        assertThemeGuarantees(weakCursor);
+    }
+
+    @Test
+    public void textInputViewTintsHandleCopiesAndRestoresOriginals() throws Exception {
+        TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
+        TerminalToolbarTextInputView view = new TerminalToolbarTextInputView(activity, null);
+        TintRecordingDrawable handle = new TintRecordingDrawable();
+        NoStateDrawable leftHandle = new NoStateDrawable();
+        TintRecordingDrawable rightHandle = new TintRecordingDrawable();
+        setField(TerminalToolbarTextInputView.class, view, "mOriginalSelectHandle", handle);
+        setField(TerminalToolbarTextInputView.class, view, "mOriginalSelectHandleLeft", leftHandle);
+        setField(TerminalToolbarTextInputView.class, view, "mOriginalSelectHandleRight", rightHandle);
+        view.setTextSelectHandle(handle);
+        view.setTextSelectHandleLeft(leftHandle);
+        view.setTextSelectHandleRight(rightHandle);
+
+        ExtraKeysThemeColors colors = ExtraKeysThemeColors.fromPalette(
+            palette(0xFFCDD6F4, 0xFF1E1E2E, 0xFFF5E0DC));
+        Assert.assertNotNull(colors);
+        view.applyTerminalColors(colors);
+
+        Drawable appliedHandle = view.getTextSelectHandle();
+        Assert.assertNotSame(handle, appliedHandle);
+        Assert.assertEquals(colors.cursorColor, ((TintRecordingDrawable) appliedHandle).tint);
+        Assert.assertEquals(1, ((TintRecordingDrawable) appliedHandle).tintCalls);
+        Assert.assertEquals(0, handle.tintCalls);
+        Assert.assertSame(leftHandle, view.getTextSelectHandleLeft());
+        Assert.assertEquals(0, leftHandle.tintCalls);
+        Drawable appliedRight = view.getTextSelectHandleRight();
+        Assert.assertNotSame(rightHandle, appliedRight);
+        Assert.assertEquals(colors.cursorColor, ((TintRecordingDrawable) appliedRight).tint);
+        Assert.assertEquals(0, rightHandle.tintCalls);
+
+        view.applyTerminalColors(colors);
+        Assert.assertEquals(0, handle.tintCalls);
+        Assert.assertEquals(0, rightHandle.tintCalls);
+
+        view.resetToThemeColors();
+        Assert.assertSame(handle, view.getTextSelectHandle());
+        Assert.assertSame(leftHandle, view.getTextSelectHandleLeft());
+        Assert.assertSame(rightHandle, view.getTextSelectHandleRight());
+        Assert.assertEquals(0, handle.tintCalls);
+        Assert.assertEquals(0, leftHandle.tintCalls);
+        Assert.assertEquals(0, rightHandle.tintCalls);
+    }
+
+    @Test
+    public void textInputViewAppliesTerminalColorsAndRestoresThemeFallback() {
+        AttributeSet attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.background, "@android:color/white")
+            .addAttribute(android.R.attr.textColor, "@android:color/black")
+            .addAttribute(android.R.attr.paddingLeft, "4px")
+            .addAttribute(android.R.attr.paddingTop, "5px")
+            .addAttribute(android.R.attr.paddingRight, "6px")
+            .addAttribute(android.R.attr.paddingBottom, "7px")
+            .build();
+        TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
+        TerminalToolbarTextInputView view = new TerminalToolbarTextInputView(activity, attrs);
+        int themeText = view.getCurrentTextColor();
+        int themeHint = view.getCurrentHintTextColor();
+        int themeHighlight = view.getHighlightColor();
+        Drawable themeBackground = view.getBackground();
+        Drawable themeCursor = view.getTextCursorDrawable();
+
+        ExtraKeysThemeColors colors = ExtraKeysThemeColors.fromPalette(
+            palette(0xFFCDD6F4, 0xFF1E1E2E, 0xFFF5E0DC));
+        Assert.assertNotNull(colors);
+        view.applyTerminalColors(colors);
+
+        Assert.assertEquals(colors.textColor, view.getCurrentTextColor());
+        Assert.assertEquals(colors.hintColor, view.getCurrentHintTextColor());
+        Assert.assertEquals(colors.selectionColor, view.getHighlightColor());
+        Assert.assertEquals(colors.borderColor, view.getBorderColor());
+        Assert.assertEquals(colors.focusedBorderColor, view.getFocusedBorderColor());
+        Assert.assertEquals(4, view.getPaddingLeft());
+        Assert.assertEquals(5, view.getPaddingTop());
+        Assert.assertEquals(6, view.getPaddingRight());
+        Assert.assertEquals(7, view.getPaddingBottom());
+
+        StateListDrawable background = (StateListDrawable) view.getBackground();
+        Assert.assertEquals(2, background.getStateCount());
+        Assert.assertTrue(background.hasFocusStateSpecified());
+        Assert.assertEquals(colors.backgroundColor,
+            ((GradientDrawable) background.getStateDrawable(0)).getColor().getDefaultColor());
+        Assert.assertEquals(colors.backgroundColor,
+            ((GradientDrawable) background.getStateDrawable(1)).getColor().getDefaultColor());
+
+        Drawable cursor = view.getTextCursorDrawable();
+        Assert.assertTrue(cursor instanceof GradientDrawable);
+        Assert.assertEquals(colors.cursorColor,
+            ((GradientDrawable) cursor).getColor().getDefaultColor());
+
+        view.applyTerminalColors(null);
+        Assert.assertEquals(themeText, view.getCurrentTextColor());
+        Assert.assertEquals(themeHint, view.getCurrentHintTextColor());
+        Assert.assertEquals(themeHighlight, view.getHighlightColor());
+        Assert.assertEquals(themeCursor, view.getTextCursorDrawable());
+        Assert.assertSame(themeBackground, view.getBackground());
+        Assert.assertEquals(4, view.getPaddingLeft());
+        Assert.assertEquals(5, view.getPaddingTop());
+        Assert.assertEquals(6, view.getPaddingRight());
+        Assert.assertEquals(7, view.getPaddingBottom());
+        Assert.assertEquals(0, view.getBorderColor());
+        Assert.assertEquals(0, view.getFocusedBorderColor());
+    }
+
+    @Test
+    public void textInputColorsFollowSessionSwitchAndSessionColorChanges() throws Exception {
+        mOriginalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
+        String previousNightMode = com.termux.shared.theme.NightMode.getAppNightMode().getName();
+        int[] original = mOriginalDefaults.clone();
+        try {
+            TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
+            setField(TermuxActivity.class, activity, "mIsVisible", true);
+            setField(TermuxActivity.class, activity, "mPreferences",
+                TermuxAppSharedPreferences.build(activity, true));
+            setField(TermuxActivity.class, activity, "mProperties", TermuxAppSharedProperties.init(activity));
+            TerminalView terminalView = new TerminalView(activity, null);
+            setField(TermuxActivity.class, activity, "mTerminalView", terminalView);
+
+            TerminalToolbarTextInputView textInputView = new TerminalToolbarTextInputView(activity, null);
+            int themeText = textInputView.getCurrentTextColor();
+            int themeHint = textInputView.getCurrentHintTextColor();
+            int themeHighlight = textInputView.getHighlightColor();
+            Drawable themeBackground = textInputView.getBackground();
+            activity.setTerminalToolbarTextInputView(textInputView);
+            TermuxTerminalSessionActivityClient client = new TermuxTerminalSessionActivityClient(activity);
+
+            int[] darkPalette = palette(0xFFCDD6F4, 0xFF1E1E2E, 0xFFF5E0DC);
+            int[] lightPalette = palette(0xFF4C4F69, 0xFFEFF1F5, 0xFF000000);
+            ExtraKeysThemeColors darkColors = ExtraKeysThemeColors.fromPalette(darkPalette);
+            OpenSession dark = new OpenSession(darkPalette);
+            OpenSession light = new OpenSession(lightPalette);
+
+            client.setCurrentSession(dark.session);
+            Assert.assertEquals(darkColors.textColor, textInputView.getCurrentTextColor());
+            Assert.assertEquals(darkColors.backgroundColor, textInputBackgroundColor(textInputView));
+            Assert.assertEquals(darkColors.selectionColor, textInputView.getHighlightColor());
+            Assert.assertEquals(darkColors.cursorColor, textInputCursorColor(textInputView));
+
+            client.setCurrentSession(light.session);
+            ExtraKeysThemeColors lightColors = ExtraKeysThemeColors.fromPalette(lightPalette);
+            Assert.assertEquals(lightColors.textColor, textInputView.getCurrentTextColor());
+            Assert.assertEquals(lightColors.backgroundColor, textInputBackgroundColor(textInputView));
+            Assert.assertEquals(lightColors.selectionColor, textInputView.getHighlightColor());
+            Assert.assertEquals(lightColors.focusedBorderColor, textInputView.getFocusedBorderColor());
+
+            dark.colors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = 0xFF000000;
+            dark.colors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] = 0xFFFFFFFF;
+            client.setCurrentSession(dark.session);
+            client.onColorsChanged(dark.session);
+            Assert.assertEquals(0xFFFFFFFF, textInputView.getCurrentTextColor());
+            Assert.assertEquals(0xFF000000, textInputBackgroundColor(textInputView));
+
+            dark.colors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] = 0x00FFFFFF;
+            client.onColorsChanged(dark.session);
+            Assert.assertEquals(themeText, textInputView.getCurrentTextColor());
+            Assert.assertEquals(themeHint, textInputView.getCurrentHintTextColor());
+            Assert.assertEquals(themeHighlight, textInputView.getHighlightColor());
+            Assert.assertSame(themeBackground, textInputView.getBackground());
+
+            int[] changed = original.clone();
+            TerminalColors.COLOR_SCHEME.setDefaultColors(changed);
+            dark.colors.reset();
+            client.onColorsChanged(dark.session);
+            Assert.assertEquals(original[TextStyle.COLOR_INDEX_FOREGROUND],
+                textInputView.getCurrentTextColor());
+            Assert.assertEquals(original[TextStyle.COLOR_INDEX_BACKGROUND],
+                textInputBackgroundColor(textInputView));
+        } finally {
+            com.termux.shared.theme.NightMode.setAppNightMode(previousNightMode);
+            TerminalTestProperties.restore();
+        }
+    }
+
+    @Test
+    public void pageAdapterRegistersTextInputViewForThemeUpdates() {
+        TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
+        TerminalToolbarViewPager.PageAdapter adapter =
+            new TerminalToolbarViewPager.PageAdapter(activity, null);
+        FrameLayout container = new FrameLayout(activity);
+        View page = (View) adapter.instantiateItem(container, 1);
+        Assert.assertTrue(page instanceof TerminalToolbarTextInputView);
+        Assert.assertEquals(R.id.terminal_toolbar_text_input, page.getId());
+        Assert.assertSame(page, activity.getTerminalToolbarTextInputView());
+
+        adapter.destroyItem(container, 1, page);
+        Assert.assertNull(activity.getTerminalToolbarTextInputView());
     }
 
     @Test
@@ -229,6 +503,26 @@ public class ExtraKeysTerminalColorsTest {
         }
     }
 
+    private static int textInputBackgroundColor(TerminalToolbarTextInputView view) {
+        StateListDrawable background = (StateListDrawable) view.getBackground();
+        return ((GradientDrawable) background.getStateDrawable(0)).getColor().getDefaultColor();
+    }
+
+    private static int textInputCursorColor(TerminalToolbarTextInputView view) {
+        return ((GradientDrawable) view.getTextCursorDrawable()).getColor().getDefaultColor();
+    }
+
+    private static void assertThemeGuarantees(ExtraKeysThemeColors colors) {
+        Assert.assertNotNull(colors);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(colors.textColor, colors.backgroundColor) >= 4.5);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(colors.hintColor, colors.backgroundColor) >= 4.5);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(colors.textColor, colors.selectionColor) >= 4.5);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(colors.selectionColor, colors.backgroundColor) >= 1.5);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(colors.cursorColor, colors.backgroundColor) >= 3.0);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(colors.focusedBorderColor, colors.backgroundColor) >= 3.0);
+        Assert.assertTrue(ExtraKeysThemeColors.contrastRatio(colors.activeTextColor, colors.activeBackgroundColor) >= 4.5);
+    }
+
     private static ExtraKeysInfo extraKeysInfo() throws Exception {
         return new ExtraKeysInfo(
             "[[\"ESC\",\"CTRL\"],[\"ALT\",\"SHIFT\"]]",
@@ -303,6 +597,32 @@ public class ExtraKeysTerminalColorsTest {
         @Override public byte[] drainReplies() { return new byte[0]; }
         @Override public void complete(int exitStatus) { }
         @Override public void close() { }
+    }
+
+    private static class NoStateDrawable extends Drawable {
+        int tintCalls;
+
+        @Override public void draw(Canvas canvas) { }
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(ColorFilter colorFilter) { }
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+        @Override public ConstantState getConstantState() { return null; }
+        @Override public void setTint(int tintColor) { tintCalls++; }
+    }
+
+    private static final class TintRecordingDrawable extends NoStateDrawable {
+        final ConstantState state = new ConstantState() {
+            @Override public Drawable newDrawable() { return new TintRecordingDrawable(); }
+            @Override public Drawable newDrawable(Resources res) { return new TintRecordingDrawable(); }
+            @Override public int getChangingConfigurations() { return 0; }
+        };
+        int tint;
+
+        @Override public ConstantState getConstantState() { return state; }
+        @Override public void setTint(int tintColor) {
+            tint = tintColor;
+            super.setTint(tintColor);
+        }
     }
 
     private static final class OpenSession {

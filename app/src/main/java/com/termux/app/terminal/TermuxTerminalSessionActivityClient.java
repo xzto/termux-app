@@ -23,6 +23,7 @@ import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
 import com.termux.shared.termux.TermuxConstants;
 import com.termux.app.TermuxService;
 import com.termux.app.terminal.io.ExtraKeysThemeColors;
+import com.termux.app.terminal.io.TerminalToolbarTextInputView;
 import com.termux.shared.termux.extrakeys.ExtraKeysView;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
@@ -760,10 +761,11 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         }
     }
 
-    /** Apply the active session palette to the extra-keys bar, falling back to the app theme. */
+    /** Apply the active session palette to the toolbar, falling back to the app theme. */
     public void updateExtraKeysColors() {
         ExtraKeysView extraKeysView = mActivity.getExtraKeysView();
-        if (extraKeysView == null) return;
+        TerminalToolbarTextInputView textInputView = mActivity.getTerminalToolbarTextInputView();
+        if (extraKeysView == null && textInputView == null) return;
 
         int[] palette = null;
         TerminalSession session = mActivity.getCurrentSession();
@@ -777,12 +779,16 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
         ExtraKeysThemeColors themeColors = ExtraKeysThemeColors.fromPalette(palette);
         if (themeColors == null) {
-            extraKeysView.resetButtonColorsToTheme();
+            if (extraKeysView != null) extraKeysView.resetButtonColorsToTheme();
+            if (textInputView != null) textInputView.resetToThemeColors();
             return;
         }
-        extraKeysView.setButtonColors(themeColors.textColor, themeColors.activeTextColor,
-            themeColors.backgroundColor, themeColors.activeBackgroundColor);
-        extraKeysView.setBorderColor(themeColors.borderColor);
+        if (extraKeysView != null) {
+            extraKeysView.setButtonColors(themeColors.textColor, themeColors.activeTextColor,
+                themeColors.backgroundColor, themeColors.activeBackgroundColor);
+            extraKeysView.setBorderColor(themeColors.borderColor);
+        }
+        if (textInputView != null) textInputView.applyTerminalColors(themeColors);
     }
 
 }

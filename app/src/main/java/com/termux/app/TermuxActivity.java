@@ -44,6 +44,7 @@ import com.termux.app.activities.SettingsActivity;
 import com.termux.shared.termux.crash.TermuxCrashUtils;
 import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
 import com.termux.app.terminal.TermuxSessionsListViewController;
+import com.termux.app.terminal.io.TerminalToolbarTextInputView;
 import com.termux.app.terminal.io.TerminalToolbarViewPager;
 import com.termux.app.terminal.TermuxTerminalViewClient;
 import com.termux.shared.termux.extrakeys.ExtraKeysView;
@@ -135,6 +136,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
      * The terminal extra keys view.
      */
     ExtraKeysView mExtraKeysView;
+
+    /**
+     * The terminal toolbar text input view.
+     */
+    TerminalToolbarTextInputView mTerminalToolbarTextInputView;
 
     /**
      * The client for the {@link #mExtraKeysView}.
@@ -886,6 +892,14 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     public void setExtraKeysView(ExtraKeysView extraKeysView) {
         mExtraKeysView = extraKeysView;
+    }
+
+    public TerminalToolbarTextInputView getTerminalToolbarTextInputView() {
+        return mTerminalToolbarTextInputView;
+    }
+
+    public void setTerminalToolbarTextInputView(TerminalToolbarTextInputView textInputView) {
+        mTerminalToolbarTextInputView = textInputView;
     }
 
     public DrawerLayout getDrawer() {
