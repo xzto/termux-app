@@ -28,6 +28,9 @@ public class TerminalSessionClipboardTest extends TestCase {
         boolean pasteSupported;
         String pastedText;
         int pasteCalls;
+        boolean imagePasteSupported;
+        byte[] pastedImage;
+        int imagePasteCalls;
         int closes;
 
         void enqueue(String content, GhosttyOscProtocol.Terminator terminator) {
@@ -63,6 +66,11 @@ public class TerminalSessionClipboardTest extends TestCase {
             pastedText = text;
             return pasteSupported;
         }
+        @Override public boolean pasteImage(byte[] imagePng) {
+            imagePasteCalls++;
+            pastedImage = imagePng;
+            return imagePasteSupported;
+        }
         @Override public void complete(int exitStatus) { }
         @Override public void close() { closes++; }
     }
@@ -90,7 +98,9 @@ public class TerminalSessionClipboardTest extends TestCase {
         boolean writeSucceeds = true;
         RuntimeException writeFailure;
         String clipboardText;
+        byte[] clipboardImage;
         int clipboardReads;
+        int clipboardImageReads;
         final FakeBackend backend;
         final TerminalSession session;
 
@@ -120,6 +130,10 @@ public class TerminalSessionClipboardTest extends TestCase {
                             clipboardReads++;
                             order.add("read");
                             return clipboardText;
+                        case "readClipboardImageForKitty":
+                            clipboardImageReads++;
+                            order.add("imageRead");
+                            return clipboardImage;
                         case "onSessionFinished":
                             finishes.incrementAndGet();
                             order.add("finish");
@@ -463,35 +477,61 @@ public class TerminalSessionClipboardTest extends TestCase {
     public void testKittyReadUsesExistingPolicyAndStrictMimes() {
         OpenSession denied = new OpenSession();
         denied.clipboardText = "Hello";
+        denied.clipboardImage = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
         TerminalKittyClipboard.ReadResult result = denied.session.readClipboardForKitty(
             0, new String[]{"text/plain"}, false, "app", false, false);
         assertEquals(TerminalKittyClipboard.RESULT_DENIED, result.status);
         assertEquals(0, denied.clipboardReads);
+        assertEquals(0, denied.clipboardImageReads);
 
         OpenSession open = new OpenSession();
         open.session.setClipboardReadsEnabled(true);
         open.clipboardText = "Hello";
+        open.clipboardImage = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
         result = open.session.readClipboardForKitty(0, new String[]{"text/plain"}, false, "app", false, false);
         assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
         assertEquals("Hello", result.text);
         assertTrue(result.available);
+        assertFalse(result.imageAvailable);
         assertEquals(1, open.clipboardReads);
+        assertEquals(0, open.clipboardImageReads);
 
         result = open.session.readClipboardForKitty(0, new String[]{"image/png"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertNull(result.text);
+        assertNotNull(result.imagePng);
+        assertEquals((byte) 0x89, result.imagePng[0]);
+        assertFalse(result.available);
+        assertTrue(result.imageAvailable);
+        assertEquals(1, open.clipboardReads);
+        assertEquals(1, open.clipboardImageReads);
+
+        result = open.session.readClipboardForKitty(0, new String[]{"image/jpeg"}, false, "app", false, false);
         assertEquals(TerminalKittyClipboard.RESULT_UNSUPPORTED, result.status);
         assertEquals(1, open.clipboardReads);
+        assertEquals(1, open.clipboardImageReads);
 
-        result = open.session.readClipboardForKitty(0, new String[0], true, "app", false, false);
+        OpenSession listing = new OpenSession();
+        listing.session.setClipboardReadsEnabled(true);
+        listing.clipboardText = "Hello";
+        listing.clipboardImage = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
+        result = listing.session.readClipboardForKitty(0, new String[0], true, "app", false, false);
         assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
         assertTrue(result.available);
+        assertTrue(result.imageAvailable);
         assertNull(result.text);
+        assertNull(result.imagePng);
 
         OpenSession granted = new OpenSession();
         granted.clipboardText = "Pasted";
-        result = granted.session.readClipboardForKitty(0, new String[]{"text/plain"}, false, "app", true, false);
+        granted.clipboardImage = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
+        result = granted.session.readClipboardForKitty(0, new String[]{"text/plain", "image/png"}, false, "app", true, false);
         assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
         assertEquals("Pasted", result.text);
+        assertNotNull(result.imagePng);
+        assertTrue(result.available && result.imageAvailable);
         assertEquals(1, granted.clipboardReads);
+        assertEquals(1, granted.clipboardImageReads);
 
         OpenSession rateLimited = new OpenSession();
         rateLimited.session.setClipboardReadsEnabled(true);
@@ -509,8 +549,45 @@ public class TerminalSessionClipboardTest extends TestCase {
         selection.session.setClipboardReadsEnabled(true);
         selection.session.setClipboardAllowedSelections("c");
         selection.clipboardText = "Hello";
+        selection.clipboardImage = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
         result = selection.session.readClipboardForKitty(1, new String[]{"text/plain"}, false, "app", false, false);
         assertEquals(TerminalKittyClipboard.RESULT_DENIED, result.status);
+        result = selection.session.readClipboardForKitty(1, new String[]{"image/png"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_DENIED, result.status);
+    }
+
+    public void testKittyImageReadIsBoundedAndIndependent() {
+        OpenSession open = new OpenSession();
+        open.session.setClipboardReadsEnabled(true);
+        open.clipboardText = "Hello";
+        byte[] image = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
+        open.clipboardImage = image;
+
+        TerminalKittyClipboard.ReadResult result = open.session.readClipboardForKitty(
+            0, new String[]{"image/png", "text/plain"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertEquals("Hello", result.text);
+        assertSame(image, result.imagePng);
+        assertTrue(result.available && result.imageAvailable);
+
+        // Oversized image data is rejected without rejecting the text request.
+        OpenSession oversized = new OpenSession();
+        oversized.session.setClipboardReadsEnabled(true);
+        oversized.clipboardImage = new byte[TerminalPaste.MAX_IMAGE_BYTES + 1];
+        result = oversized.session.readClipboardForKitty(
+            0, new String[]{"image/png"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertNull(result.imagePng);
+        assertFalse(result.imageAvailable);
+
+        OpenSession empty = new OpenSession();
+        empty.session.setClipboardReadsEnabled(true);
+        empty.clipboardImage = new byte[0];
+        result = empty.session.readClipboardForKitty(
+            0, new String[]{"image/png"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertNull(result.imagePng);
+        assertFalse(result.imageAvailable);
     }
 
     public void testKittyWriteConfirmationAndMimeValidation() {
@@ -670,6 +747,27 @@ public class TerminalSessionClipboardTest extends TestCase {
         open.backend.pasteCalls = 0;
         assertFalse(open.session.pasteText(repeat('a', TerminalPaste.MAX_TEXT_BYTES + 1)));
         assertEquals(0, open.backend.pasteCalls);
+    }
+
+    public void testNativeImagePasteDelegatesToBackendBounded() {
+        OpenSession open = new OpenSession();
+        byte[] image = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
+        open.backend.imagePasteSupported = false;
+        assertFalse(open.session.pasteImage(image));
+        assertEquals(1, open.backend.imagePasteCalls);
+        assertSame(image, open.backend.pastedImage);
+        open.backend.imagePasteSupported = true;
+        assertTrue(open.session.pasteImage(image));
+        assertEquals(2, open.backend.imagePasteCalls);
+
+        open.backend.imagePasteCalls = 0;
+        assertFalse(open.session.pasteImage(null));
+        assertFalse(open.session.pasteImage(new byte[0]));
+        assertFalse(open.session.pasteImage(new byte[TerminalPaste.MAX_IMAGE_BYTES + 1]));
+        assertEquals(0, open.backend.imagePasteCalls);
+        open.session.mBackendClosed = true;
+        assertFalse(open.session.pasteImage(image));
+        assertEquals(0, open.backend.imagePasteCalls);
     }
 
 }

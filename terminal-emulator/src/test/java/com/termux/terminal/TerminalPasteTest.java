@@ -18,4 +18,12 @@ public class TerminalPasteTest extends TestCase {
         assertTrue(TerminalPaste.exceedsLimit(null));
     }
 
+    public void testImageLimitRejectsNullOrEmptyAndOversize() {
+        assertEquals(1024 * 1024, TerminalPaste.MAX_IMAGE_BYTES);
+        assertTrue(TerminalPaste.exceedsImageLimit(null));
+        assertTrue(TerminalPaste.exceedsImageLimit(new byte[0]));
+        assertTrue(TerminalPaste.exceedsImageLimit(new byte[TerminalPaste.MAX_IMAGE_BYTES + 1]));
+        assertFalse(TerminalPaste.exceedsImageLimit(new byte[TerminalPaste.MAX_IMAGE_BYTES]));
+    }
+
 }

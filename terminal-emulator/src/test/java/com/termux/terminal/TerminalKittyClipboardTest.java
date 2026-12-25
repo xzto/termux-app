@@ -18,6 +18,11 @@ public class TerminalKittyClipboardTest extends TestCase {
         assertFalse(TerminalKittyClipboard.isTextMime("text/html"));
         assertFalse(TerminalKittyClipboard.isTextMime("image/png"));
         assertFalse(TerminalKittyClipboard.isTextMime(null));
+        assertTrue(TerminalKittyClipboard.isImageMime("image/png"));
+        assertTrue(TerminalKittyClipboard.isImageMime(" IMAGE/PNG "));
+        assertFalse(TerminalKittyClipboard.isImageMime("image/jpeg"));
+        assertFalse(TerminalKittyClipboard.isImageMime("image/png;x=1"));
+        assertFalse(TerminalKittyClipboard.isImageMime(null));
         assertEquals("c", TerminalKittyClipboard.selectionForLocation(0));
         assertEquals("s", TerminalKittyClipboard.selectionForLocation(1));
         assertEquals("p", TerminalKittyClipboard.selectionForLocation(2));
@@ -70,5 +75,22 @@ public class TerminalKittyClipboardTest extends TestCase {
         assertTrue(TerminalKittyClipboard.requestsText(new String[]{"image/png", "TEXT"}));
         assertFalse(TerminalKittyClipboard.requestsText(new String[]{"image/png"}));
         assertFalse(TerminalKittyClipboard.requestsText(new String[0]));
+        assertTrue(TerminalKittyClipboard.requestsImage(new String[]{"image/png"}));
+        assertTrue(TerminalKittyClipboard.requestsImage(new String[]{"TEXT", "image/png"}));
+        assertFalse(TerminalKittyClipboard.requestsImage(new String[]{"image/jpeg"}));
+        assertFalse(TerminalKittyClipboard.requestsImage(new String[0]));
+    }
+
+    public void testReadResultCarriesImageBytesAndAvailability() {
+        byte[] png = new byte[]{(byte) 0x89, 'P', 'N', 'G'};
+        TerminalKittyClipboard.ReadResult result = TerminalKittyClipboard.ReadResult
+            .success("Hello", png, true, true, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertEquals("Hello", result.text);
+        assertSame(png, result.imagePng);
+        assertTrue(result.available);
+        assertTrue(result.imageAvailable);
+        assertFalse(result.remember);
+        assertNull(TerminalKittyClipboard.ReadResult.denied().imagePng);
     }
 }

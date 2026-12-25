@@ -110,6 +110,7 @@ struct GhosttyVt {
     bool clipboard_host_set;
     VtClipboardHost clipboard_host;
     uint8_t clipboard_read_text[VT_CLIPBOARD_TEXT_LIMIT];
+    uint8_t clipboard_read_image[VT_CLIPBOARD_IMAGE_LIMIT];
     int32_t progress_state;
     int32_t progress_percent;
     bool progress_valid;

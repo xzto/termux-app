@@ -1058,6 +1058,25 @@ static bool is_text_mime(const uint8_t *mime, size_t len) {
     return true;
 }
 
+// Mirrors TerminalKittyClipboard.isImageMime. Kitty requires exact MIME matches;
+// trim surrounding ASCII whitespace and compare image/png case-insensitively.
+static bool is_image_mime(const uint8_t *mime, size_t len) {
+    if (!mime) return false;
+    size_t start = 0, end = len;
+    while (start < end && mime[start] <= 0x20) start++;
+    while (end > start && mime[end - 1] <= 0x20) end--;
+    const uint8_t *value = mime + start;
+    size_t value_len = end - start;
+    if (value_len != 9) return false;
+    static const char image_png[] = "image/png";
+    for (size_t i = 0; i < 9; i++) {
+        uint8_t c = value[i];
+        if (c >= 'A' && c <= 'Z') c = (uint8_t)(c - 'A' + 'a');
+        if (c != (uint8_t)image_png[i]) return false;
+    }
+    return true;
+}
+
 static void clipboard_read_callback(GhosttyTerminal terminal, void *userdata,
                                     const GhosttyClipboardRead *read) {
     (void)terminal;
@@ -1066,14 +1085,15 @@ static void clipboard_read_callback(GhosttyTerminal terminal, void *userdata,
     GhosttyClipboardReadReply response = GHOSTTY_INIT_SIZED(GhosttyClipboardReadReply);
     response.result = GHOSTTY_CLIPBOARD_READ_RESULT_DENIED;
     static const char text_mime[] = "text/plain";
+    static const char image_mime[] = "image/png";
     GhosttyClipboardContent contents[8];
     size_t contents_len = 0;
-    GhosttyString available_mime = {
-        .ptr = (const uint8_t *)text_mime,
-        .len = sizeof(text_mime) - 1,
-    };
+    GhosttyString available_mimes[2];
+    size_t available_len = 0;
     size_t text_length = 0;
-    bool available = false;
+    size_t image_length = 0;
+    bool text_available = false;
+    bool image_available = false;
     bool remember = false;
     if (vt && vt->clipboard_host_set && vt->clipboard_host.read) {
         const char *mimes[8];
@@ -1089,14 +1109,22 @@ static void clipboard_read_callback(GhosttyTerminal terminal, void *userdata,
             mimes, mime_lengths, mimes_len, read->list,
             (const char *)read->name.ptr, read->name.len, read->granted,
             read->can_remember, vt->clipboard_read_text, VT_CLIPBOARD_TEXT_LIMIT,
-            &text_length, &available, &remember);
-        if (text_length > VT_CLIPBOARD_TEXT_LIMIT) result = VT_CLIPBOARD_RESULT_IO_ERROR;
+            &text_length, &text_available, vt->clipboard_read_image,
+            VT_CLIPBOARD_IMAGE_LIMIT, &image_length, &image_available, &remember);
+        if (text_length > VT_CLIPBOARD_TEXT_LIMIT ||
+            image_length > VT_CLIPBOARD_IMAGE_LIMIT)
+            result = VT_CLIPBOARD_RESULT_IO_ERROR;
         response.result = read_result_from_host(result);
         if (response.result == GHOSTTY_CLIPBOARD_READ_RESULT_SUCCESS) {
+            bool image_requested = false;
             for (size_t i = 0; i < mimes_len; i++) {
                 const uint8_t *mime = read->mimes[i].ptr;
                 size_t mime_len = read->mimes[i].len;
-                if (!is_text_mime(mime, mime_len)) continue;
+                bool text = is_text_mime(mime, mime_len);
+                bool image = !text && is_image_mime(mime, mime_len);
+                if (!text && !image) continue;
+                if (image) image_requested = true;
+                if (image && image_length == 0) continue;
                 bool duplicate = false;
                 for (size_t j = 0; j < contents_len; j++) {
                     if (contents[j].mime.len == mime_len &&
@@ -1108,10 +1136,14 @@ static void clipboard_read_callback(GhosttyTerminal terminal, void *userdata,
                 if (duplicate) continue;
                 contents[contents_len++] = (GhosttyClipboardContent){
                     .mime = { .ptr = mime, .len = mime_len },
-                    .data = { .ptr = vt->clipboard_read_text, .len = text_length },
+                    .data = image
+                        ? (GhosttyString){ .ptr = vt->clipboard_read_image, .len = image_length }
+                        : (GhosttyString){ .ptr = vt->clipboard_read_text, .len = text_length },
                 };
             }
-            if (contents_len == 0 && (text_length > 0 || available)) {
+            // Preserve the legacy text fallback for requests without image MIME;
+            // image-only requests must not leak unrequested text data.
+            if (!image_requested && contents_len == 0 && (text_length > 0 || text_available)) {
                 contents[contents_len++] = (GhosttyClipboardContent){
                     .mime = { .ptr = (const uint8_t *)text_mime, .len = sizeof(text_mime) - 1 },
                     .data = { .ptr = vt->clipboard_read_text, .len = text_length },
@@ -1121,9 +1153,21 @@ static void clipboard_read_callback(GhosttyTerminal terminal, void *userdata,
                 response.contents = contents;
                 response.contents_len = contents_len;
             }
-            if (read->list && available) {
-                response.available = &available_mime;
-                response.available_len = 1;
+            if (read->list) {
+                if (text_available) {
+                    available_mimes[available_len++] = (GhosttyString){
+                        .ptr = (const uint8_t *)text_mime, .len = sizeof(text_mime) - 1,
+                    };
+                }
+                if (image_available || image_length > 0) {
+                    available_mimes[available_len++] = (GhosttyString){
+                        .ptr = (const uint8_t *)image_mime, .len = sizeof(image_mime) - 1,
+                    };
+                }
+                if (available_len > 0) {
+                    response.available = available_mimes;
+                    response.available_len = available_len;
+                }
             }
             response.remember = read->can_remember && remember;
         }
@@ -1546,16 +1590,53 @@ bool vt_set_clipboard_host(GhosttyVt *vt, const VtClipboardHost *host) {
     return true;
 }
 
-struct PasteTextSource {
-    const uint8_t *text;
+struct PasteSource {
+    const uint8_t *data;
     size_t length;
+    const char *mime;
+    size_t mime_length;
 };
 
-static bool paste_text_read(void *userdata, GhosttyString mime, GhosttyWriter writer) {
-    struct PasteTextSource *source = userdata;
+static bool paste_source_read(void *userdata, GhosttyString mime, GhosttyWriter writer) {
+    struct PasteSource *source = userdata;
     if (!source || !writer.write) return false;
-    if (mime.len != 10 || memcmp(mime.ptr, "text/plain", 10) != 0) return false;
-    return writer.write(writer.userdata, source->text, source->length);
+    if (mime.len != source->mime_length ||
+        memcmp(mime.ptr, source->mime, source->mime_length) != 0)
+        return false;
+    return writer.write(writer.userdata, source->data, source->length);
+}
+
+static int paste_contents(GhosttyVt *vt, const uint8_t *payload, size_t length,
+                          const char *mime, size_t mime_length, bool *pasted) {
+    GhosttyString mimes[1] = {{
+        .ptr = (const uint8_t *)mime,
+        .len = mime_length,
+    }};
+    struct PasteSource source = {
+        .data = payload,
+        .length = length,
+        .mime = mime,
+        .mime_length = mime_length,
+    };
+    GhosttyPaste request = GHOSTTY_INIT_SIZED(GhosttyPaste);
+    request.location = GHOSTTY_CLIPBOARD_LOCATION_STANDARD;
+    request.source = GHOSTTY_PASTE_SOURCE_CLIPBOARD;
+    request.mimes = mimes;
+    request.mimes_len = 1;
+    request.reader.read = paste_source_read;
+    request.reader.userdata = &source;
+    request.allow_unsafe = true;
+    bool wrote = false;
+    GhosttyResult result = ghostty_terminal_paste(vt->terminal, &request, &wrote);
+    if (vt->stream_fatal) return -1;
+    if (pasted) *pasted = wrote;
+    switch (result) {
+    case GHOSTTY_SUCCESS: return 0;
+    case GHOSTTY_REJECTED: return 2;
+    case GHOSTTY_OUT_OF_MEMORY:
+    case GHOSTTY_IO_ERROR: return -1;
+    default: return -1;
+    }
 }
 
 static bool paste_is_unsafe(const uint8_t *text, size_t len, bool bracketed) {
@@ -1622,28 +1703,21 @@ int vt_paste_text(GhosttyVt *vt, const uint8_t *text, size_t len, bool allow_uns
     }
 
     static const char text_mime[] = "text/plain";
-    GhosttyString mimes[1] = {{ .ptr = (const uint8_t *)text_mime, .len = sizeof(text_mime) - 1 }};
-    struct PasteTextSource source = { .text = payload, .length = payload_len };
-    GhosttyPaste request = GHOSTTY_INIT_SIZED(GhosttyPaste);
-    request.location = GHOSTTY_CLIPBOARD_LOCATION_STANDARD;
-    request.source = GHOSTTY_PASTE_SOURCE_CLIPBOARD;
-    request.mimes = mimes;
-    request.mimes_len = 1;
-    request.reader.read = paste_text_read;
-    request.reader.userdata = &source;
-    request.allow_unsafe = true;
-    bool wrote = false;
-    GhosttyResult result = ghostty_terminal_paste(vt->terminal, &request, &wrote);
+    int result = paste_contents(vt, payload, payload_len, text_mime,
+                                sizeof(text_mime) - 1, pasted);
     free(clean);
-    if (vt->stream_fatal) return -1;
-    if (pasted) *pasted = wrote;
-    switch (result) {
-    case GHOSTTY_SUCCESS: return 0;
-    case GHOSTTY_REJECTED: return 2;
-    case GHOSTTY_OUT_OF_MEMORY:
-    case GHOSTTY_IO_ERROR: return -1;
-    default: return -1;
-    }
+    return result;
+}
+
+int vt_paste_image(GhosttyVt *vt, const uint8_t *image, size_t len, bool *pasted) {
+    if (pasted) *pasted = false;
+    if (!vt || !image || len == 0 || len > VT_CLIPBOARD_IMAGE_LIMIT) return -1;
+    if (!ensure_stream_mode(vt) || vt->stream_fatal) return -1;
+    // A mode 5522 paste event is bounded well under this; image data is only
+    // read on the program's follow-up clipboard read.
+    if (vt->stream_used > VT_STREAM_REPLY_LIMIT - 1024) return -1;
+    static const char image_mime[] = "image/png";
+    return paste_contents(vt, image, len, image_mime, sizeof(image_mime) - 1, pasted);
 }
 
 bool vt_resize(GhosttyVt *vt, int cols, int rows) {

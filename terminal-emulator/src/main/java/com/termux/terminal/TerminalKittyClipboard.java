@@ -8,10 +8,12 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Strict MIME and payload validation for the Kitty clipboard protocol (OSC 5522).
- * Android exposes only a text clipboard, so non-text representations are refused
- * instead of being silently dropped.
+ * Reads support text and bounded image/png; writes and clears remain text-only
+ * so other representations are refused instead of being silently dropped.
  */
 final class TerminalKittyClipboard {
+
+	static final String MIME_IMAGE_PNG = "image/png";
 
 	static final int RESULT_SUCCESS = 0;
 	static final int RESULT_DENIED = 1;
@@ -23,30 +25,41 @@ final class TerminalKittyClipboard {
 	static final class ReadResult {
 		final int status;
 		final String text;
+		final byte[] imagePng;
 		final boolean available;
+		final boolean imageAvailable;
 		final boolean remember;
 
-		ReadResult(int status, String text, boolean available, boolean remember) {
+		ReadResult(int status, String text, byte[] imagePng, boolean available,
+		           boolean imageAvailable, boolean remember) {
 			this.status = status;
 			this.text = text;
+			this.imagePng = imagePng;
 			this.available = available;
+			this.imageAvailable = imageAvailable;
 			this.remember = remember;
 		}
 
 		static ReadResult denied() {
-			return new ReadResult(RESULT_DENIED, null, false, false);
+			return new ReadResult(RESULT_DENIED, null, null, false, false, false);
 		}
 
 		static ReadResult unsupported() {
-			return new ReadResult(RESULT_UNSUPPORTED, null, false, false);
+			return new ReadResult(RESULT_UNSUPPORTED, null, null, false, false, false);
 		}
 
 		static ReadResult busy() {
-			return new ReadResult(RESULT_BUSY, null, false, false);
+			return new ReadResult(RESULT_BUSY, null, null, false, false, false);
 		}
 
 		static ReadResult success(String text, boolean available, boolean remember) {
-			return new ReadResult(RESULT_SUCCESS, text, available, remember);
+			return new ReadResult(RESULT_SUCCESS, text, null, available, false, remember);
+		}
+
+		static ReadResult success(String text, byte[] imagePng, boolean available,
+		                          boolean imageAvailable, boolean remember) {
+			return new ReadResult(RESULT_SUCCESS, text, imagePng, available, imageAvailable,
+				remember);
 		}
 	}
 
@@ -105,6 +118,11 @@ final class TerminalKittyClipboard {
 		int semicolon = value.indexOf(';');
 		String base = semicolon >= 0 ? value.substring(0, semicolon).trim() : value;
 		return "text/plain".equalsIgnoreCase(base);
+	}
+
+	static boolean isImageMime(String mime) {
+		if (mime == null) return false;
+		return MIME_IMAGE_PNG.equalsIgnoreCase(mime.trim());
 	}
 
 	static String selectionForLocation(int location) {
@@ -171,6 +189,14 @@ final class TerminalKittyClipboard {
 		if (mimes == null) return false;
 		for (String mime : mimes) {
 			if (isTextMime(mime)) return true;
+		}
+		return false;
+	}
+
+	static boolean requestsImage(String[] mimes) {
+		if (mimes == null) return false;
+		for (String mime : mimes) {
+			if (isImageMime(mime)) return true;
 		}
 		return false;
 	}

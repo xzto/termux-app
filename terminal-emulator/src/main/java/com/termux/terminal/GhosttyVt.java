@@ -288,6 +288,16 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
         return result == 0 || result == 1;
     }
 
+    /** Paste bounded raw PNG; mode 5522 events list image/png and defer data to the follow-up read. */
+    synchronized boolean pasteImage(byte[] imagePng) {
+        long vt = requireOpen();
+        if (TerminalPaste.exceedsImageLimit(imagePng)) return false;
+        // Native paste always ensures stream reply mode before emitting anything.
+        streamMode = true;
+        int result = nativePasteImage(vt, imagePng, imagePng.length);
+        return result == 0 || result == 1;
+    }
+
     private byte[] onNativeClipboardRead(int location, byte[][] rawMimes, boolean list,
                                          byte[] name, boolean granted, boolean canRemember) {
         String[] mimes = new String[rawMimes == null ? 0 : rawMimes.length];
@@ -299,21 +309,30 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
         TerminalKittyClipboard.ReadResult result = clipboardHost == null
             ? TerminalKittyClipboard.ReadResult.denied()
             : clipboardHost.readClipboard(location, mimes, list, programName, granted, canRemember);
-        byte[] text = result.text == null ? new byte[0] : result.text.getBytes(StandardCharsets.UTF_8);
-        if (text.length > 65536) return encodeReadReply(TerminalKittyClipboard.ReadResult.denied());
-        return encodeReadReply(result, text);
+        return encodeReadReply(result);
     }
 
+    /**
+     * Native reply layout: status, flags (remember/text/image), big-endian u32
+     * text length, UTF-8 text, raw PNG image.
+     */
     private static byte[] encodeReadReply(TerminalKittyClipboard.ReadResult result) {
-        return encodeReadReply(result, result.text == null ? new byte[0]
-            : result.text.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static byte[] encodeReadReply(TerminalKittyClipboard.ReadResult result, byte[] text) {
-        byte[] reply = new byte[2 + text.length];
+        if (result == null) result = TerminalKittyClipboard.ReadResult.denied();
+        byte[] text = result.text == null ? new byte[0]
+            : result.text.getBytes(StandardCharsets.UTF_8);
+        byte[] image = result.imagePng == null ? new byte[0] : result.imagePng;
+        if (text.length > 65536 || image.length > TerminalPaste.MAX_IMAGE_BYTES)
+            return encodeReadReply(TerminalKittyClipboard.ReadResult.denied());
+        byte[] reply = new byte[6 + text.length + image.length];
         reply[0] = (byte) result.status;
-        reply[1] = (byte) ((result.remember ? 1 : 0) | (result.available ? 2 : 0));
-        System.arraycopy(text, 0, reply, 2, text.length);
+        reply[1] = (byte) ((result.remember ? 1 : 0) | (result.available ? 2 : 0)
+            | (result.imageAvailable ? 4 : 0));
+        reply[2] = (byte) (text.length >>> 24);
+        reply[3] = (byte) (text.length >>> 16);
+        reply[4] = (byte) (text.length >>> 8);
+        reply[5] = (byte) text.length;
+        System.arraycopy(text, 0, reply, 6, text.length);
+        System.arraycopy(image, 0, reply, 6 + text.length, image.length);
         return reply;
     }
 
@@ -764,6 +783,7 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
     private static native boolean nativeConsumeClipboardReset(long handle);
     private static native boolean nativeSetClipboardHost(long handle, Object host);
     private static native int nativePaste(long handle, byte[] text, int length);
+    private static native int nativePasteImage(long handle, byte[] image, int length);
     private static native int[] nativeProgress(long handle);
     private static native boolean nativeRenderHeld(long handle);
     private static native int nativeMode(long handle, int mode);

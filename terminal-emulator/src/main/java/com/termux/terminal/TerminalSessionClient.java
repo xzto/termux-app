@@ -58,6 +58,10 @@ public interface TerminalSessionClient {
     @Nullable
     default String readClipboardForOsc52(@NonNull TerminalSession session, @NonNull String selection) { return null; }
 
+    /** Bounded PNG clipboard bytes for an explicitly enabled Kitty image/png read on the main thread; null replies empty. */
+    @Nullable
+    default byte[] readClipboardImageForKitty(@NonNull TerminalSession session, @NonNull String selection) { return null; }
+
     /** Whether the session's terminal is visible to the user for notification suppression. */
     default boolean isSessionVisible(@NonNull TerminalSession session) { return false; }
 

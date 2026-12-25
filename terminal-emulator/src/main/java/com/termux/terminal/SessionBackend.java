@@ -105,6 +105,9 @@ interface SessionBackend extends AutoCloseable {
     /** Paste user clipboard text through the backend; false when unsupported. */
     default boolean pasteText(String text) { return false; }
 
+    /** Paste bounded raw PNG clipboard content; false when unsupported or closed. */
+    default boolean pasteImage(byte[] imagePng) { return false; }
+
     /** Enables CSI 8 t resize-window requests. */
     default void setResizeWindowEnabled(boolean enabled) { }
 

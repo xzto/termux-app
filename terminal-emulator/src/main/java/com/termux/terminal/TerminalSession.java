@@ -622,6 +622,21 @@ public final class TerminalSession extends TerminalOutput {
         }
     }
 
+    /**
+     * Paste bounded raw PNG clipboard bytes as the user clipboard action. Only
+     * projects with mode 5522 enabled receive a paste event and follow-up read.
+     */
+    public boolean pasteImage(byte[] imagePng) {
+        if (TerminalPaste.exceedsImageLimit(imagePng) || mBackend == null
+            || mBackendClosed || mProcessExitHandled || mShellPid <= 0)
+            return false;
+        try {
+            return mBackend.pasteImage(imagePng);
+        } finally {
+            drainRepliesAndState();
+        }
+    }
+
     /** Backend-neutral viewport; null before initialization. */
     public TerminalViewport getViewport() {
         return (mBackend == null) ? null : mBackend.getViewport();
@@ -1021,9 +1036,10 @@ public final class TerminalSession extends TerminalOutput {
         if (selection == null || !mProtocolPolicy.isClipboardSelectionAllowed(selection))
             return TerminalKittyClipboard.ReadResult.denied();
         boolean wantsText = TerminalKittyClipboard.requestsText(mimes);
+        boolean wantsImage = TerminalKittyClipboard.requestsImage(mimes);
         if ((mimes == null || mimes.length == 0) && !list)
             return TerminalKittyClipboard.ReadResult.unsupported();
-        if (mimes != null && mimes.length > 0 && !wantsText)
+        if (mimes != null && mimes.length > 0 && !wantsText && !wantsImage)
             return TerminalKittyClipboard.ReadResult.unsupported();
         if (!granted) {
             TerminalProtocolPolicy.ClipboardDecision decision =
@@ -1038,14 +1054,28 @@ public final class TerminalSession extends TerminalOutput {
         }
         if (mBackendClosed || mProcessExitHandled || mClient == null)
             return TerminalKittyClipboard.ReadResult.denied();
-        String text = mClient.readClipboardForOsc52(this, selection);
-        if (text != null
-                && (text.length() > TerminalClipboardRequest.MAX_READ_REPLY_TEXT_BYTES
-                    || text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
-                       > TerminalClipboardRequest.MAX_READ_REPLY_TEXT_BYTES))
-            text = null;
-        boolean available = text != null;
-        return TerminalKittyClipboard.ReadResult.success(wantsText ? text : null, available, false);
+        boolean textAvailable = false;
+        String text = null;
+        if (wantsText || list) {
+            String value = mClient.readClipboardForOsc52(this, selection);
+            if (value != null
+                    && (value.length() > TerminalClipboardRequest.MAX_READ_REPLY_TEXT_BYTES
+                        || value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                           > TerminalClipboardRequest.MAX_READ_REPLY_TEXT_BYTES))
+                value = null;
+            textAvailable = value != null;
+            if (wantsText) text = value;
+        }
+        boolean imageAvailable = false;
+        byte[] image = null;
+        if (wantsImage || list) {
+            byte[] value = mClient.readClipboardImageForKitty(this, selection);
+            if (TerminalPaste.exceedsImageLimit(value)) value = null;
+            imageAvailable = value != null;
+            if (wantsImage) image = value;
+        }
+        return TerminalKittyClipboard.ReadResult.success(text, image, textAvailable,
+            imageAvailable, false);
     }
 
     /** Synchronous Kitty clipboard (OSC 5522) write decision for the native bridge. */

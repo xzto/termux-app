@@ -62,10 +62,15 @@ static VtClipboardResult jni_clipboard_read(void *userdata, VtClipboardLocation 
                                             size_t mimes_len, bool list, const char *name,
                                             size_t name_length, bool granted, bool can_remember,
                                             uint8_t *text_out, size_t text_capacity,
-                                            size_t *text_length, bool *available, bool *remember) {
+                                            size_t *text_length, bool *text_available,
+                                            uint8_t *image_out, size_t image_capacity,
+                                            size_t *image_length, bool *image_available,
+                                            bool *remember) {
     JniClipboardHost *host = userdata;
     if (text_length) *text_length = 0;
-    if (available) *available = false;
+    if (text_available) *text_available = false;
+    if (image_length) *image_length = 0;
+    if (image_available) *image_available = false;
     if (remember) *remember = false;
     if (!host || !host->vm || !host->target || !host->read_method) return VT_CLIPBOARD_RESULT_DENIED;
     if (mimes_len > 8) mimes_len = 8;
@@ -102,12 +107,13 @@ static VtClipboardResult jni_clipboard_read(void *userdata, VtClipboardLocation 
     if (!reply_obj) goto done;
     reply = (jbyteArray)reply_obj;
     jsize reply_len = (*env)->GetArrayLength(env, reply);
-    if (reply_len < 2) {
+    if (reply_len < 6) {
         (*env)->DeleteLocalRef(env, reply);
         goto done;
     }
-    jbyte header[2];
-    (*env)->GetByteArrayRegion(env, reply, 0, 2, header);
+    // Reply layout: status, flags, big-endian u32 text length, text, image.
+    jbyte header[6];
+    (*env)->GetByteArrayRegion(env, reply, 0, 6, header);
     if ((*env)->ExceptionCheck(env)) {
         (*env)->ExceptionClear(env);
         (*env)->DeleteLocalRef(env, reply);
@@ -118,18 +124,32 @@ static VtClipboardResult jni_clipboard_read(void *userdata, VtClipboardLocation 
         status = VT_CLIPBOARD_RESULT_DENIED;
     result = (VtClipboardResult)status;
     if (result == VT_CLIPBOARD_RESULT_SUCCESS) {
-        size_t length = (size_t)(reply_len - 2);
-        if (length > text_capacity) {
+        size_t text_len = ((uint32_t)(uint8_t)header[2] << 24) |
+                          ((uint32_t)(uint8_t)header[3] << 16) |
+                          ((uint32_t)(uint8_t)header[4] << 8) |
+                          (uint32_t)(uint8_t)header[5];
+        if (text_len > (size_t)(reply_len - 6)) {
             result = VT_CLIPBOARD_RESULT_IO_ERROR;
         } else {
-            if (length) (*env)->GetByteArrayRegion(env, reply, 2, (jsize)length, (jbyte *)text_out);
-            if ((*env)->ExceptionCheck(env)) {
-                (*env)->ExceptionClear(env);
+            size_t image_len = (size_t)(reply_len - 6) - text_len;
+            if (text_len > text_capacity || image_len > image_capacity) {
                 result = VT_CLIPBOARD_RESULT_IO_ERROR;
             } else {
-                if (text_length) *text_length = length;
-                if (available) *available = ((uint8_t)header[1] & 2u) != 0;
-                if (remember) *remember = ((uint8_t)header[1] & 1u) != 0;
+                if (text_len)
+                    (*env)->GetByteArrayRegion(env, reply, 6, (jsize)text_len, (jbyte *)text_out);
+                if (!(*env)->ExceptionCheck(env) && image_len)
+                    (*env)->GetByteArrayRegion(env, reply, 6 + (jsize)text_len,
+                                               (jsize)image_len, (jbyte *)image_out);
+                if ((*env)->ExceptionCheck(env)) {
+                    (*env)->ExceptionClear(env);
+                    result = VT_CLIPBOARD_RESULT_IO_ERROR;
+                } else {
+                    if (text_length) *text_length = text_len;
+                    if (text_available) *text_available = ((uint8_t)header[1] & 2u) != 0;
+                    if (image_length) *image_length = image_len;
+                    if (image_available) *image_available = ((uint8_t)header[1] & 4u) != 0;
+                    if (remember) *remember = ((uint8_t)header[1] & 1u) != 0;
+                }
             }
         }
     }
@@ -1046,6 +1066,29 @@ Java_com_termux_terminal_GhosttyVt_nativeSetClipboardHost(JNIEnv *env, jclass cl
         return JNI_FALSE;
     }
     return JNI_TRUE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_termux_terminal_GhosttyVt_nativePasteImage(JNIEnv *env, jclass cls, jlong handle,
+                                                  jbyteArray image, jint length) {
+    (void)cls;
+    if (!image || length <= 0 || (size_t)length > VT_CLIPBOARD_IMAGE_LIMIT) return -1;
+    uint8_t *copy = malloc((size_t)length);
+    if (!copy) {
+        jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (error) (*env)->ThrowNew(env, error, "VT image paste allocation failed");
+        return -1;
+    }
+    (*env)->GetByteArrayRegion(env, image, 0, length, (jbyte *)copy);
+    if ((*env)->ExceptionCheck(env)) {
+        free(copy);
+        return -1;
+    }
+    bool pasted = false;
+    int result = vt_paste_image(owner(handle), copy, (size_t)length, &pasted);
+    free(copy);
+    if (result == 0 && !pasted) return 1;
+    return result;
 }
 
 JNIEXPORT jint JNICALL

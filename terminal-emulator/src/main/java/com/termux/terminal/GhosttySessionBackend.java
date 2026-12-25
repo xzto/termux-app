@@ -417,6 +417,10 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         if (completed || closed || text == null) return false;
         return vt.pasteText(text);
     }
+    @Override public boolean pasteImage(byte[] imagePng) {
+        if (completed || closed || TerminalPaste.exceedsImageLimit(imagePng)) return false;
+        return vt.pasteImage(imagePng);
+    }
     @Override public TerminalViewport getViewport() { return viewport; }
     @Override public SessionFrame getFrame() { return frame; }
     @Override public TerminalGraphics getGraphics() { return this; }

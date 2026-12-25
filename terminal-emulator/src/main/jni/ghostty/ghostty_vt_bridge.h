@@ -9,10 +9,12 @@
 
 // Chunked feed keeps each parser call bounded and reserves reply space before
 // consuming input that can generate replies. The reserve covers the worst-case
-// encoded 64 KiB Kitty read reply with maximal id/password/MIME metadata (~107 KiB).
+// encoded Kitty read reply: one 1 MiB image plus three 64 KiB text aliases with
+// maximal id/location/MIME metadata (up to four requested types, ~1.94 MiB),
+// leaving the previous 128 KiB backlog headroom.
 #define VT_FEED_CHUNK_LIMIT 4096u
-#define VT_STREAM_REPLY_LIMIT (256u * 1024u)
-#define VT_STREAM_REPLY_RESERVE (128u * 1024u)
+#define VT_STREAM_REPLY_LIMIT (2048u * 1024u)
+#define VT_STREAM_REPLY_RESERVE ((2048u - 128u) * 1024u)
 #define VT_KEY_TEXT_LIMIT 256
 #define VT_KEY_OUTPUT_LIMIT 128
 
@@ -106,6 +108,7 @@ typedef enum {
 #define VT_CLIPBOARD_WRITE_MAX_BYTES 65536u
 #define VT_CLIPBOARD_WRITE_MAX_CONTENTS 128u
 #define VT_CLIPBOARD_TEXT_LIMIT 65536u
+#define VT_CLIPBOARD_IMAGE_LIMIT (1024u * 1024u)
 #define VT_PASTE_TEXT_LIMIT 65536u
 #define VT_MODE_KITTY_PASTE_EVENTS 5522u
 #define VT_FOCUS_OUTPUT_LIMIT 8u
@@ -150,14 +153,18 @@ typedef struct {
 typedef struct {
     void *userdata;
     void (*free_userdata)(void *userdata);
-    // Synchronous read decision. On success fill text_out/text_length and the
-    // available/remember flags. text_length may be zero for list-only replies.
+    // Synchronous read decision. On success fill text_out/text_length and
+    // image_out/image_length (raw PNG), plus separate text/image availability
+    // and remember flags. Lengths may be zero for list-only replies.
     VtClipboardResult (*read)(void *userdata, VtClipboardLocation location,
                               const char *const *mimes, const size_t *mime_lengths,
                               size_t mimes_len, bool list, const char *name,
                               size_t name_length, bool granted, bool can_remember,
                               uint8_t *text_out, size_t text_capacity,
-                              size_t *text_length, bool *available, bool *remember);
+                              size_t *text_length, bool *text_available,
+                              uint8_t *image_out, size_t image_capacity,
+                              size_t *image_length, bool *image_available,
+                              bool *remember);
     // Synchronous write decision. contents_len == 0 clears the destination.
     VtClipboardResult (*write)(void *userdata, VtClipboardLocation location,
                                const VtClipboardContent *contents, size_t contents_len,
@@ -179,6 +186,11 @@ bool vt_set_clipboard_host(GhosttyVt *vt, const VtClipboardHost *host);
 // unsafe bytes before libghostty-vt applies mode 5522 events or mode 2004 framing.
 int vt_paste_text(GhosttyVt *vt, const uint8_t *text, size_t len, bool allow_unsafe,
                   bool *pasted);
+// Paste a raw bounded PNG as the user clipboard action. Emits a mode 5522
+// paste event listing image/png with no data on the stream until the program's
+// follow-up granted read; writes nothing when mode 5522 is disabled. Returns
+// 0 on success/nothing, or -1 invalid/oversize/io error with no write.
+int vt_paste_image(GhosttyVt *vt, const uint8_t *image, size_t len, bool *pasted);
 
 GhosttyVt *vt_create(int cols, int rows);
 GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height);

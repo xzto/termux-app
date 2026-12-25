@@ -139,14 +139,20 @@ static VtClipboardResult fuzz_clip_read(void *userdata, VtClipboardLocation loca
                                         size_t mimes_len, bool list, const char *name,
                                         size_t name_length, bool granted, bool can_remember,
                                         uint8_t *text_out, size_t text_capacity,
-                                        size_t *text_length, bool *available, bool *remember) {
+                                        size_t *text_length, bool *text_available,
+                                        uint8_t *image_out, size_t image_capacity,
+                                        size_t *image_length, bool *image_available,
+                                        bool *remember) {
     (void)location; (void)mimes; (void)mime_lengths; (void)mimes_len;
     (void)name; (void)name_length; (void)granted; (void)can_remember;
-    if (!userdata || !text_length || !available || !remember)
+    if (!userdata || !text_length || !text_available || !image_length ||
+        !image_available || !remember)
         return VT_CLIPBOARD_RESULT_DENIED;
     const FuzzClipUser *u = userdata;
     *text_length = 0;
-    *available = false;
+    *text_available = false;
+    *image_length = 0;
+    *image_available = false;
     *remember = (u->mode & 2) != 0;
     if (list) return (u->mode % 7 == 0) ? VT_CLIPBOARD_RESULT_BUSY
                                         : VT_CLIPBOARD_RESULT_SUCCESS;
@@ -154,11 +160,17 @@ static VtClipboardResult fuzz_clip_read(void *userdata, VtClipboardLocation loca
     switch ((u->mode >> 1) % 6) {
     case 0: {
         static const uint8_t text[] = "fuzz";
+        static const uint8_t image[] = {0x89, 'P', 'N', 'G'};
         size_t n = sizeof(text) - 1;
         if (n > text_capacity) n = text_capacity;
         if (text_out && n) memcpy(text_out, text, n);
         *text_length = n;
-        *available = true;
+        *text_available = true;
+        size_t image_n = (u->mode & 4) ? sizeof(image) : 0;
+        if (image_n > image_capacity) image_n = image_capacity;
+        if (image_out && image_n) memcpy(image_out, image, image_n);
+        *image_length = image_n;
+        *image_available = image_n > 0;
         return VT_CLIPBOARD_RESULT_SUCCESS;
     }
     case 1: return VT_CLIPBOARD_RESULT_DENIED;
