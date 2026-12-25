@@ -9,6 +9,10 @@
 
 # Add any project specific keep options here:
 
+# JNI resolves these classes and members by name in ghostty_vt_jni.c.
+-keep class com.termux.terminal.GhosttyVt { *; }
+-keep class com.termux.terminal.GhosttyPngDecoder { *; }
+
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:

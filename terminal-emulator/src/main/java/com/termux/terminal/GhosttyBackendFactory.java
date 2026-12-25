@@ -3,8 +3,7 @@ package com.termux.terminal;
 import android.os.Build;
 
 /**
- * Public entry point for the opt-in Ghostty backend. This class is only present in
- * debug builds configured with -PghosttyVt=true.
+ * Public entry point for the Ghostty backend.
  */
 public final class GhosttyBackendFactory {
 
@@ -16,9 +15,8 @@ public final class GhosttyBackendFactory {
     }
 
     /**
-     * True when this process can load and run the bundled native terminal. Callers that
-     * select Ghostty dynamically should fall back to {@link SessionBackendFactory#JAVA}
-     * when false; an explicit factory is never downgraded by the session.
+     * True when this process can load and run the bundled native terminal. An explicit
+     * factory is never downgraded by the session.
      */
     public static boolean isRuntimeSupported() {
         if (Build.VERSION.SDK_INT < 29) return false;

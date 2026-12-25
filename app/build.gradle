@@ -12,14 +12,6 @@ ext {
     packageVariant = System.getenv("TERMUX_PACKAGE_VARIANT") ?: "apt-android-7" // Default: "apt-android-7"
 }
 
-def ghosttyVt = providers.gradleProperty('ghosttyVt').getOrElse('false') == 'true'
-def ghosttyVtAbi = providers.gradleProperty('ghosttyVtAbi')
-        .orElse(providers.environmentVariable('GHOSTTY_VT_ABI'))
-        .getOrElse('arm64-v8a')
-if (ghosttyVt && !['arm64-v8a', 'x86_64'].contains(ghosttyVtAbi)) {
-    throw new GradleException("Unsupported ghosttyVtAbi '${ghosttyVtAbi}'; expected arm64-v8a or x86_64")
-}
-
 android {
     namespace "com.termux"
 
@@ -74,10 +66,8 @@ android {
             }
         }
 
-        if (ghosttyVt) {
-            ndk {
-                abiFilters ghosttyVtAbi
-            }
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
         }
 
         splits {
@@ -85,11 +75,7 @@ android {
                 enable ((gradle.startParameter.taskNames.any { it.contains("Debug") } && splitAPKsForDebugBuilds == "1") ||
                     (gradle.startParameter.taskNames.any { it.contains("Release") } && splitAPKsForReleaseBuilds == "1"))
                 reset ()
-                if (ghosttyVt) {
-                    include ghosttyVtAbi
-                } else {
-                    include 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'
-                }
+                include 'arm64-v8a', 'x86_64'
                 universalApk true
             }
         }
@@ -109,20 +95,10 @@ android {
             minifyEnabled true
             shrinkResources false // Reproducible builds
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            buildConfigField "boolean", "GHOSTTY_VT_ENABLED", "false"
         }
 
         debug {
             signingConfig signingConfigs.debug
-            buildConfigField "boolean", "GHOSTTY_VT_ENABLED", ghosttyVt ? "true" : "false"
-        }
-    }
-
-    if (ghosttyVt) {
-        sourceSets {
-            debug {
-                java.srcDir 'src/ghosttyDebug/java'
-            }
         }
     }
 

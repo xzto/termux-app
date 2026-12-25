@@ -10,3 +10,7 @@
 -dontobfuscate
 #-renamesourcefileattribute SourceFile
 #-keepattributes SourceFile,LineNumberTable
+
+# JNI resolves these classes and members by name in ghostty_vt_jni.c.
+-keep class com.termux.terminal.GhosttyVt { *; }
+-keep class com.termux.terminal.GhosttyPngDecoder { *; }

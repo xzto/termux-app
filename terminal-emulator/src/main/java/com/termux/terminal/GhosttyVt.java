@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * Opt-in native owner. A handle must never escape the lock protecting close().
+ * Native VT owner. A handle must never escape the lock protecting close().
  * Drain replies after construction and each mutation. A mutation reporting failure
  * may already have consumed input or changed state; never replay it.
  */

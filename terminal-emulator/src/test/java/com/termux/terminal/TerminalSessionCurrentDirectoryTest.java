@@ -185,7 +185,7 @@ public class TerminalSessionCurrentDirectoryTest extends TestCase {
             backend.close();
         }
         TerminalSession legacy = new TerminalSession("/system/bin/sh", "/",
-            new String[]{"/system/bin/sh"}, new String[0], 10, null);
+            new String[]{"/system/bin/sh"}, new String[0], 10, null, SessionBackendFactory.JAVA);
         assertNull(legacy.getCurrentWorkingDirectory());
         legacy.clearCurrentWorkingDirectory();
 

@@ -50,7 +50,7 @@ import com.termux.shared.data.DataUtils;
 import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.shared.shell.command.ExecutionCommand.Runner;
 import com.termux.shared.shell.command.ExecutionCommand.ShellCreateMode;
-import com.termux.terminal.SessionBackendFactory;
+import com.termux.terminal.GhosttyBackendFactory;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
@@ -591,23 +591,6 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         return createTermuxSession(executionCommand);
     }
 
-    @Nullable
-    private SessionBackendFactory createDebugSessionBackendFactory() {
-        if (!BuildConfig.GHOSTTY_VT_ENABLED) return null;
-        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
-        if (preferences == null || !preferences.isGhosttyVtEnabled()) return null;
-
-        // The selector class only exists in the opt-in debug source set.
-        try {
-            Class<?> support = Class.forName("com.termux.app.ghostty.GhosttyDebugSupport");
-            return (SessionBackendFactory) support.getMethod("getFactoryOrNull").invoke(null);
-        } catch (Exception | LinkageError failure) {
-            Logger.logStackTraceWithMessage(LOG_TAG, "Failed to load Ghostty debug backend; using Java",
-                failure instanceof Exception ? (Exception) failure : new Exception(failure));
-            return null;
-        }
-    }
-
     /** Create a {@link TermuxSession}. */
     @Nullable
     public synchronized TermuxSession createTermuxSession(ExecutionCommand executionCommand) {
@@ -628,26 +611,26 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
             Logger.logVerboseExtended(LOG_TAG, executionCommand.toString());
 
-        SessionBackendFactory backendFactory = createDebugSessionBackendFactory();
-        HashMap<String, String> additionalEnvironment = null;
-        String ghosttyTerm = null;
-        if (backendFactory != null) {
-            boolean terminfoAvailable = GhosttySessionEnvironment.hasTerminfoEntry(
-                TermuxConstants.TERMUX_PREFIX_DIR_PATH, TermuxConstants.TERMUX_HOME_DIR_PATH);
-            if (!terminfoAvailable) {
-                Logger.logWarn(LOG_TAG, "xterm-termux-ghostty terminfo entry missing; using "
-                    + GhosttySessionEnvironment.FALLBACK_TERM + " for the new Ghostty session");
-            }
-            ghosttyTerm = GhosttySessionEnvironment.getTerm(terminfoAvailable);
-            additionalEnvironment = GhosttySessionEnvironment.getEnvironment(terminfoAvailable, BuildConfig.VERSION_NAME);
+        if (!GhosttyBackendFactory.isRuntimeSupported()) {
+            Logger.logError(LOG_TAG, "Ghostty native backend unavailable on this device");
+            return null;
         }
+
+        boolean terminfoAvailable = GhosttySessionEnvironment.hasTerminfoEntry(
+            TermuxConstants.TERMUX_PREFIX_DIR_PATH, TermuxConstants.TERMUX_HOME_DIR_PATH);
+        if (!terminfoAvailable) {
+            Logger.logWarn(LOG_TAG, "xterm-termux-ghostty terminfo entry missing; using "
+                + GhosttySessionEnvironment.FALLBACK_TERM + " for the new Ghostty session");
+        }
+        String ghosttyTerm = GhosttySessionEnvironment.getTerm(terminfoAvailable);
+        HashMap<String, String> additionalEnvironment =
+            GhosttySessionEnvironment.getEnvironment(terminfoAvailable, BuildConfig.VERSION_NAME);
 
         // If the execution command was started for a plugin, only then will the stdout be set
         // Otherwise if command was manually started by the user like by adding a new terminal session,
         // then no need to set stdout
         TermuxSession newTermuxSession = TermuxSession.execute(this, executionCommand, getTermuxTerminalSessionClient(),
-            this, new TermuxShellEnvironment(), additionalEnvironment, executionCommand.isPluginExecutionCommand,
-            backendFactory);
+            this, new TermuxShellEnvironment(), additionalEnvironment, executionCommand.isPluginExecutionCommand);
         if (newTermuxSession == null) {
             Logger.logError(LOG_TAG, "Failed to execute new TermuxSession command for:\n" + executionCommand.getCommandIdAndLabelLogString());
             // If the execution command was started for a plugin, then process the error
@@ -660,11 +643,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             return null;
         }
 
-        if (ghosttyTerm != null) {
-            newTermuxSession.getTerminalSession().setTerminfoName(ghosttyTerm);
-            newTermuxSession.getTerminalSession().setXtversion(
-                GhosttySessionEnvironment.getXtversion(BuildConfig.VERSION_NAME));
-        }
+        newTermuxSession.getTerminalSession().setTerminfoName(ghosttyTerm);
+        newTermuxSession.getTerminalSession().setXtversion(
+            GhosttySessionEnvironment.getXtversion(BuildConfig.VERSION_NAME));
         mShellManager.mTermuxSessions.add(newTermuxSession);
         applyTerminalNotificationPolicy(newTermuxSession.getTerminalSession());
         applyTerminalClipboardPolicy(newTermuxSession.getTerminalSession());

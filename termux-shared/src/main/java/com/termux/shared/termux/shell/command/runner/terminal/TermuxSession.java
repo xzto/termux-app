@@ -87,7 +87,7 @@ public class TermuxSession {
     /**
      * Like {@link #execute(Context, ExecutionCommand, TerminalSessionClient, TermuxSessionClient,
      * IShellEnvironment, HashMap, boolean)}, but selects the given backend factory when non-null.
-     * A null factory keeps the default Java backend. The factory is fixed for the new session only.
+     * A null factory uses the default Ghostty backend. The factory is fixed for the new session only.
      */
     public static TermuxSession execute(@NonNull final Context currentPackageContext, @NonNull ExecutionCommand executionCommand,
                                         @NonNull final TerminalSessionClient terminalSessionClient, final TermuxSessionClient termuxSessionClient,

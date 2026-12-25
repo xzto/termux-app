@@ -13,10 +13,10 @@ import java.lang.reflect.Field;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Non-blocking PTY I/O for opt-in native sessions. The single IO worker owns
+ * Non-blocking PTY I/O for native sessions. The single IO worker owns
  * master/wake descriptor closure; main and waiter threads only signal the wake pipe.
  */
-@SuppressLint("NewApi") // Experimental path only; constructor rejects API < 23.
+@SuppressLint("NewApi") // Native runtime path; constructor rejects API < 23.
 final class PtyTransport implements SessionTransport {
 
     interface Listener {
@@ -407,7 +407,7 @@ final class PtyTransport implements SessionTransport {
     }
 
     private static void setNonBlocking(int fd) throws ErrnoException {
-        // Os.fcntlInt is API 30+, while the opt-in backend supports API 29.
+        // Os.fcntlInt is API 30+, while the native backend supports API 29.
         int errno = JNI.setNonBlocking(fd);
         if (errno != 0) throw new ErrnoException("fcntl", errno);
     }

@@ -59,7 +59,7 @@ public final class TerminalSession extends TerminalOutput {
     /** Whether the default blocking Java transport was selected once in the constructor. */
     private final boolean mLegacyJava;
     private SessionBackend mBackend;
-    /** Only created for injected factories; the default Java path never loads the experimental transport. */
+    /** Created for native backends; the legacy Java path does not use it. */
     private SessionTransport mTransport;
     OutboundSink mOutboundSink;
     boolean mBackendClosed;
@@ -147,13 +147,13 @@ public final class TerminalSession extends TerminalOutput {
     private static final String LOG_TAG = "TerminalSession";
 
     public TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows, TerminalSessionClient client) {
-        this(shellPath, cwd, args, env, transcriptRows, client, SessionBackendFactory.JAVA);
+        this(shellPath, cwd, args, env, transcriptRows, client, GhosttyBackendFactory.getFactory());
     }
 
     /**
-     * Create a session with an explicit backend factory. Adapters and tests that need the
-     * opt-in native backend pass its factory here; every other caller should use the
-     * default constructor, which selects {@link SessionBackendFactory#JAVA}.
+     * Create a session with an explicit backend factory. The default constructor selects
+     * Ghostty; tests and callers that still need the legacy Java backend pass
+     * {@link SessionBackendFactory#JAVA} explicitly.
      */
     public TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows,
                            TerminalSessionClient client, SessionBackendFactory backendFactory) {
@@ -812,7 +812,7 @@ public final class TerminalSession extends TerminalOutput {
 
     /**
      * Update window focus for this session. Focus reporting (mode 1004) is emitted only
-     * for the host's current running session; the default Java backend ignores it.
+     * for the host's current running session; the legacy Java backend ignores it.
      */
     public void setWindowFocused(boolean focused) {
         if (mWindowFocused == focused) return;
@@ -838,7 +838,7 @@ public final class TerminalSession extends TerminalOutput {
 
     /**
      * Push Termux default colors: 256 palette entries followed by foreground, background
-     * and cursor. The default Java backend updates its live emulator palette.
+     * and cursor. The legacy Java backend updates its live emulator palette.
      */
     public void setTerminalColors(int[] colors) {
         if (colors == null || colors.length != TextStyle.NUM_INDEXED_COLORS)

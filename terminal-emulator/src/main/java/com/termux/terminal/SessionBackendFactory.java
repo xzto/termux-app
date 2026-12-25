@@ -10,5 +10,6 @@ public interface SessionBackendFactory {
                           int cellWidthPixels, int cellHeightPixels, Integer transcriptRows,
                           TerminalSessionClient client);
 
+    /** Legacy Java backend kept selectable for tests until it is removed. */
     SessionBackendFactory JAVA = JavaSessionBackend::new;
 }

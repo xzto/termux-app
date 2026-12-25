@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Native parser for the opt-in Ghostty backend. TerminalSession alone owns transport and callbacks. */
+/** Native parser for the Ghostty backend. TerminalSession alone owns transport and callbacks. */
 final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     static final SessionBackendFactory FACTORY = GhosttySessionBackend::new;
 

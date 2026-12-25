@@ -8,7 +8,7 @@ import java.io.File;
 import java.util.HashMap;
 
 /**
- * Environment overrides for opt-in libghostty-vt sessions. Named after this emulator, not the
+ * Environment overrides for libghostty-vt sessions. Named after this emulator, not the
  * Ghostty application, so TERM never claims the upstream ghostty terminfo entry.
  */
 final class GhosttySessionEnvironment {

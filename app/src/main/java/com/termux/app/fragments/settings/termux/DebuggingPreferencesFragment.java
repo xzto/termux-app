@@ -13,7 +13,6 @@ import androidx.preference.PreferenceDataStore;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceManager;
 
-import com.termux.BuildConfig;
 import com.termux.R;
 import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
 import com.termux.shared.logger.Logger;
@@ -37,11 +36,6 @@ public class DebuggingPreferencesFragment extends PreferenceFragmentCompat {
     private void configureLoggingPreferences(@NonNull Context context) {
         PreferenceCategory loggingCategory = findPreference("logging");
         if (loggingCategory == null) return;
-
-        if (!BuildConfig.GHOSTTY_VT_ENABLED) {
-            Preference ghosttyPreference = findPreference("ghostty_vt_enabled");
-            if (ghosttyPreference != null) loggingCategory.removePreference(ghosttyPreference);
-        }
 
         ListPreference logLevelListPreference = findPreference("log_level");
         if (logLevelListPreference != null) {
@@ -139,9 +133,6 @@ class DebuggingPreferencesDataStore extends PreferenceDataStore {
             case "crash_report_notifications_enabled":
                 mPreferences.setCrashReportNotificationsEnabled(value);
                 break;
-            case "ghostty_vt_enabled":
-                mPreferences.setGhosttyVtEnabled(value);
-                break;
             default:
                 break;
         }
@@ -157,8 +148,6 @@ class DebuggingPreferencesDataStore extends PreferenceDataStore {
                 return mPreferences.arePluginErrorNotificationsEnabled(false);
             case "crash_report_notifications_enabled":
                 return mPreferences.areCrashReportNotificationsEnabled(false);
-            case "ghostty_vt_enabled":
-                return mPreferences.isGhosttyVtEnabled();
             default:
                 return false;
         }

@@ -28,12 +28,6 @@
             app:summaryOn="@string/termux_crash_report_notifications_enabled_on"
             app:title="@string/termux_crash_report_notifications_enabled_title" />
 
-        <SwitchPreferenceCompat
-            app:key="ghostty_vt_enabled"
-            app:summaryOff="@string/termux_ghostty_vt_enabled_off"
-            app:summaryOn="@string/termux_ghostty_vt_enabled_on"
-            app:title="@string/termux_ghostty_vt_enabled_title" />
-
     </PreferenceCategory>
 
 </PreferenceScreen>

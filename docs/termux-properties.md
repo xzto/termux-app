@@ -72,7 +72,7 @@ key-remap=ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste
   `TerminalSession.pasteText`, preserving bracketed paste/mode 5522 handling and
   safety limits. Actions do not take modifiers.
 - Key targets use the active backend's normal key encoder: Ghostty sessions use
-  the Kitty keyboard/modifyOtherKeys-aware encoder, and Java/default sessions use
+  the Kitty keyboard/modifyOtherKeys-aware encoder, and legacy Java sessions use
   the legacy key path, so `ctrl+backspace=alt+backspace` sends ESC DEL in legacy
   mode and the matching protocol sequence when enhanced keyboard modes are active.
 - A matched remap consumes both key down and key up; the original chord is never

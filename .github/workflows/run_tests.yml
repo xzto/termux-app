@@ -21,6 +21,11 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+    - name: Build Ghostty VT native libraries
+      run: |
+        export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+        scripts/build-ghostty-vt.sh android
     - name: Execute tests
       run: |
         ./gradlew test

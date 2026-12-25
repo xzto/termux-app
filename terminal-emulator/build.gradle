@@ -1,14 +1,6 @@
 apply plugin: 'com.android.library'
 apply plugin: 'maven-publish'
 
-def ghosttyVt = providers.gradleProperty('ghosttyVt').getOrElse('false') == 'true'
-def ghosttyVtAbi = providers.gradleProperty('ghosttyVtAbi')
-        .orElse(providers.environmentVariable('GHOSTTY_VT_ABI'))
-        .getOrElse('arm64-v8a')
-if (ghosttyVt && !['arm64-v8a', 'x86_64'].contains(ghosttyVtAbi)) {
-    throw new GradleException("Unsupported ghosttyVtAbi '${ghosttyVtAbi}'; expected arm64-v8a or x86_64")
-}
-
 android {
     namespace "com.termux.emulator"
 
@@ -18,9 +10,8 @@ android {
     defaultConfig {
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        if (ghosttyVt) {
-            testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        }
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        consumerProguardFiles 'proguard-rules.pro'
 
         externalNativeBuild {
             ndkBuild {
@@ -29,31 +20,19 @@ android {
         }
 
         ndk {
-            if (ghosttyVt) {
-                abiFilters ghosttyVtAbi
-            } else {
-                abiFilters 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'
-            }
+            abiFilters 'arm64-v8a', 'x86_64'
         }
     }
 
-    if (ghosttyVt) {
-        def vtLibs = rootProject.file('build/ghostty-vt/jniLibs')
-        if (!new File(vtLibs, "${ghosttyVtAbi}/libtermux-ghostty.so").isFile()) {
-            throw new GradleException("Run GHOSTTY_VT_ABI=${ghosttyVtAbi} scripts/build-ghostty-vt.sh android first")
+    def vtLibs = rootProject.file('build/ghostty-vt/jniLibs')
+    ['arm64-v8a', 'x86_64'].each { abi ->
+        if (!new File(vtLibs, "${abi}/libtermux-ghostty.so").isFile()) {
+            throw new GradleException("Run scripts/build-ghostty-vt.sh android first (missing ${abi}/libtermux-ghostty.so)")
         }
-        sourceSets {
-            debug {
-                java.srcDir 'src/ghosttyDebug/java'
-                assets.srcDir 'src/ghosttyDebug/assets'
-                jniLibs.srcDir vtLibs
-            }
-            androidTest {
-                java.srcDir 'src/ghosttyAndroidTest/java'
-            }
-            test {
-                java.srcDir 'src/ghosttyDebugTest/java'
-            }
+    }
+    sourceSets {
+        main {
+            jniLibs.srcDir vtLibs
         }
     }
 
@@ -97,9 +76,7 @@ tasks.withType(Test) {
 dependencies {
     implementation "androidx.annotation:annotation:1.9.0"
     testImplementation "junit:junit:4.13.2"
-    if (ghosttyVt) {
-        androidTestImplementation 'androidx.test:runner:1.6.2'
-    }
+    androidTestImplementation 'androidx.test:runner:1.6.2'
 }
 
 task sourceJar(type: Jar) {

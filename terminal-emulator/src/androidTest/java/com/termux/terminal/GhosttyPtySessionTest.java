@@ -65,9 +65,8 @@ public class GhosttyPtySessionTest extends TestCase {
             String[] args = {"/system/bin/sh", "-c", script};
             String[] env = {"PATH=/system/bin", "TERM=xterm-256color", "HOME=" + cwd.getAbsolutePath()};
             main(() -> {
-                session = nativeBackend
-                    ? new TerminalSession(args[0], cwd.getAbsolutePath(), args, env, 100, this, GhosttySessionBackend.FACTORY)
-                    : new TerminalSession(args[0], cwd.getAbsolutePath(), args, env, 100, this);
+                session = new TerminalSession(args[0], cwd.getAbsolutePath(), args, env, 100, this,
+                    nativeBackend ? GhosttySessionBackend.FACTORY : SessionBackendFactory.JAVA);
                 assertNull(session.getFrame());
                 session.updateSize(20, 8, 8, 16);
                 pid = session.getPid();
@@ -266,7 +265,7 @@ public class GhosttyPtySessionTest extends TestCase {
         }
     }
 
-    public void testDefaultJavaSelection() throws Exception {
+    public void testLegacyJavaSelection() throws Exception {
         try (Client client = new Client()) {
             client.start(script(false), false);
             exchange(client);

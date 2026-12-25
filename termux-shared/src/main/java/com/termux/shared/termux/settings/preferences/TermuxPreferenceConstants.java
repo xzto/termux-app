@@ -181,12 +181,6 @@ public final class TermuxPreferenceConstants {
         public static final boolean DEFAULT_VALUE_CRASH_REPORT_NOTIFICATIONS_ENABLED = true;
 
         /**
-         * Defines the key for whether new sessions use the opt-in Ghostty backend.
-         */
-        public static final String KEY_GHOSTTY_VT_ENABLED = "ghostty_vt_enabled";
-        public static final boolean DEFAULT_VALUE_GHOSTTY_VT_ENABLED = false;
-
-        /**
          * Legacy SharedPreferences keys migrated once to `termux.properties` terminal feature keys.
          */
         public static final String KEY_TERMINAL_NOTIFICATIONS = "terminal_notifications";
