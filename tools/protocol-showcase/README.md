@@ -12,7 +12,7 @@ with stored-deflate zlib + CRC32 + Adler32, an embedded 48x48 real-cat PNG,
 and a direct RGBA real-cat fixture expanded from the same quantized palette
 map). No external runtime files or network access are used.
 
-## Protocols covered (19 showcases)
+## Protocols covered (20 showcases)
 
 | # | Slug | Protocol / what to check |
 |---|------|--------------------------|
@@ -24,17 +24,18 @@ map). No external runtime files or network access are used.
 | 6 | `notify` | OSC 9 text notification and OSC 777 `notify;title;body` |
 | 7 | `osc99` | Kitty OSC 99 desktop notification: single-line and chunked title/body |
 | 8 | `progress` | OSC 9;4 progress: normal 20/65%, indeterminate (3), paused (4), error (2), clear (0) |
-| 9 | `clipboard` | OSC 52 write to selection `c` and read query `?`, with reply decoding and permission-denial handling |
-| 10 | `cwd` | OSC 7 `file://host/path` with percent-encoded cwd |
-| 11 | `focus` | Focus reporting mode 1004 (`CSI I` / `CSI O`) |
-| 12 | `sync` | Synchronized output mode 2026 (`CSI ? 2026 h/l`), DECRQM query |
-| 13 | `color_scheme` | Color-scheme query (`CSI ? 996 n` -> `CSI ? 997 ; 1/2 n`) and update enable (2031) |
-| 14 | `resize` | XTWINOPS `CSI 18/14/16 t` size queries and in-band resize mode 2048 (`CSI 48;rows;cols;height;width t`) |
-| 15 | `mouse` | SGR mouse reporting: modes 1000 + 1006 (`CSI < b ; x ; y M/m`) |
-| 16 | `paste` | Bracketed paste mode 2004 (`CSI 200~ ... CSI 201~`) |
-| 17 | `altscreen` | Alternate screen mode 1049 and primary-screen restoration |
-| 18 | `graphemes` | Wide CJK, combining marks, ZWJ/skin-tone/flag/keycap emoji, box drawing, RTL, DECSTBM scroll region |
-| 19 | `ris` | Explicit RIS (`ESC c`) reset test with warning |
+| 9 | `osc52` | OSC 52 plain-text clipboard: default selection `c` write, read query (`?`) with reply decoding, and clear (empty payload); confirmation prompts, read opt-in policy and 64 KiB/87384-byte caps |
+| 10 | `osc5522` | Kitty clipboard OSC 5522 by MIME: `text/plain` write, read/list (targets `.`), unsupported `image/png` (`ENOSYS`) status semantics, mode 5522 paste-event listing with one-time password follow-up read; confirmation prompts, read opt-in and 64 KiB write cap |
+| 11 | `cwd` | OSC 7 `file://host/path` with percent-encoded cwd |
+| 12 | `focus` | Focus reporting mode 1004 (`CSI I` / `CSI O`) |
+| 13 | `sync` | Synchronized output mode 2026 (`CSI ? 2026 h/l`), DECRQM query |
+| 14 | `color_scheme` | Color-scheme query (`CSI ? 996 n` -> `CSI ? 997 ; 1/2 n`) and update enable (2031) |
+| 15 | `resize` | XTWINOPS `CSI 18/14/16 t` size queries and in-band resize mode 2048 (`CSI 48;rows;cols;height;width t`) |
+| 16 | `mouse` | SGR mouse reporting: modes 1000 + 1006 (`CSI < b ; x ; y M/m`) |
+| 17 | `paste` | Bracketed paste mode 2004 (`CSI 200~ ... CSI 201~`) |
+| 18 | `altscreen` | Alternate screen mode 1049 and primary-screen restoration |
+| 19 | `graphemes` | Wide CJK, combining marks, ZWJ/skin-tone/flag/keycap emoji, box drawing, RTL, DECSTBM scroll region |
+| 20 | `ris` | Explicit RIS (`ESC c`) reset test with warning |
 
 Each screen prints a **PASS** condition. Interactive response tests collect
 replies for a short window and print them escaped (e.g. `\e[?62;c`) so replies
@@ -101,8 +102,9 @@ Cleanup runs after every showcase and on final exit (normal `q`/`Q`/`Ctrl-C` or
 and cursor style (DECSCUSR `CSI 0 SP q`), show cursor, clear the screen and
 home the cursor, reset scroll region and autowrap/origin modes, leave alternate
 screen, disable mouse (1000/1002/1003/1005/1006/1015), bracketed paste (2004),
-focus reporting (1004), in-band resize (2048), color-scheme updates (2031),
-synchronized output (2026), reset keypad/cursor-key modes, and, on final exit,
+focus reporting (1004), Kitty paste events (5522), in-band resize (2048),
+color-scheme updates (2031), synchronized output (2026), reset
+keypad/cursor-key modes, and, on final exit,
 restore the original `termios`. Showcase 5 pops the Kitty keyboard flags it
 pushed (`CSI < u`); cleanup tracks the push and also pops them if interrupted.
 
@@ -112,17 +114,21 @@ image IDs (101-105), cleanup also frees exactly those IDs (`a=d,d=I,i=<id>,q=2`)
 interrupted graphics test leaves no image data behind without deleting unrelated
 images on ordinary exit.
 
-RIS (`ESC c`) is sent only by showcase 19 after an explicit warning and key
+RIS (`ESC c`) is sent only by showcase 20 after an explicit warning and key
 press; aborting that wait with a signal skips it. It is never sent on exit. In
 noninteractive `--dump` mode the raw stream contains RIS where the interactive
 test would send it, without prompting. Note that RIS resets terminal state but
 cannot restore the user's scrollback or undo clipboard/notification side effects.
 
-Clipboard (OSC 52) and notifications (OSC 9/777/99) intentionally trigger the
-terminal's permission prompts and modify clipboard/desktop state as part of the
-test. OSC 7 only advertises the current working directory. Showcase 3 resets the
-palette to terminal defaults (OSC 104) and sets the title to `Protocol Showcase
-Menu`; custom palette entries and the previous title are not preserved.
+Clipboard (OSC 52 and OSC 5522) and notifications (OSC 9/777/99) intentionally
+trigger the terminal's permission prompts and modify clipboard/desktop state as
+part of the test; cleanup resets modes but does not restore previous clipboard
+contents or dismiss notifications. Showcase 10 enables mode 5522 for its paste
+event test and disables it before returning; cleanup also sends `CSI ? 5522 l`
+if interrupted. OSC 7 only advertises the current working directory.
+Showcase 3 resets the palette to terminal defaults (OSC 104) and sets the
+title to `Protocol Showcase Menu`; custom palette entries and the previous
+title are not preserved.
 
 ## Self-check
 
@@ -137,15 +143,19 @@ Menu`; custom palette entries and the previous title are not preserved.
 - the cat graphics showcase emits the cat PNG/direct RGBA transmit, placement
   and delete-all tokens;
 - base64 encode/decode roundtrip with the clipboard fixture string;
-- the cleanup sequence contains the cursor style/visibility, mode reset, and
-  clear-screen + home-cursor tokens;
+- OSC 52 write/read/clear and OSC 5522 write/read/list/unsupported-MIME/mode
+  5522 tokens are emitted by their showcases;
+- the cleanup sequence contains the cursor style/visibility, mode reset
+  (including mode 5522), and clear-screen + home-cursor tokens;
 - every menu row fits in 65 columns (the 66-column lab terminal) and contains no
   escape sequences;
 - every showcase generator produces non-empty output containing its required
   protocol token and ending with the cleanup sequence.
 
-`tests/check.sh` additionally validates `--list` has 19 entries and `--dump all`
-contains key OSC/CSI markers. Tests are noninteractive and need no terminal.
+`tests/check.sh` additionally validates `--list` has 20 entries, `--dump all`
+contains key OSC/CSI markers (including OSC 52 clear and OSC 5522 write/read/list/
+unsupported MIME/mode 5522), and both new clipboard slugs dump individually.
+Tests are noninteractive and need no terminal.
 
 ## Sources and license attribution
 
@@ -155,11 +165,13 @@ researched and cross-checked against these open-source specifications,
 implementations and test programs:
 
 - **Kitty terminal** — graphics protocol (`docs/graphics-protocol.rst`),
-  keyboard protocol (`docs/keyboard-protocol.rst`) and desktop notifications /
-  OSC 99 (`docs/desktop-notifications.rst`), plus the `icat`/`kitten` graphics
+  keyboard protocol (`docs/keyboard-protocol.rst`), clipboard protocol
+  (`docs/clipboard.rst`) and desktop notifications / OSC 99
+  (`docs/desktop-notifications.rst`), plus the `icat`/`kitten` graphics
   examples. Project: <https://github.com/kovidgoyal/kitty>, docs:
   <https://sw.kovidgoyal.net/kitty/graphics-protocol/>,
   <https://sw.kovidgoyal.net/kitty/keyboard-protocol/>,
+  <https://sw.kovidgoyal.net/kitty/clipboard/>,
   <https://sw.kovidgoyal.net/kitty/desktop-notifications/>. License: GPL-3.0.
   Used as protocol reference only; no Kitty code or fixture files were reused.
 - **Ghostty** — terminal implementation used as a behavioral cross-reference
@@ -203,14 +215,14 @@ license (see the top-level `LICENSE.md`).
   terminal (Termux on device/emulator or a desktop terminal); the automated
   tests here only validate generated bytes, fixtures and cleanup suffixes.
 - Support and exact behavior for kitty graphics, OSC 99, color scheme 2031,
-  in-band resize 2048, progress, notifications and clipboard depend on the
-  terminal emulator and its permission policy.
+  in-band resize 2048, progress, notifications and OSC 52/5522 clipboard
+  depend on the terminal emulator and its permission policy.
 - `--self-test` validates the PNG containers (embedded cat PNG structurally),
   direct RGBA fixture and generated protocol tokens, not pixel-level rendering
   or terminal-side interpretation.
 - The menu assumes a terminal at least 24 rows tall to display all rows plus
   the footer without scrolling; rows, help and footer text are clipped inside
   the terminal width on narrower windows, leaving the final column unused.
-  Showcase 18's scroll region is clamped to the visible height on smaller
+  Showcase 19's scroll region is clamped to the visible height on smaller
   windows, and the size falls back to 24 rows if
   `TIOCGWINSZ` is unavailable.

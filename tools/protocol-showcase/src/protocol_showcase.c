@@ -59,6 +59,7 @@ static const char CLEANUP[] =
     ESC "[?1004l"
     ESC "[?2048l"
     ESC "[?2031l"
+    ESC "[?5522l"
     ESC "[?2026l"
     ESC ">"
     ESC "[?1l"
@@ -1011,26 +1012,33 @@ static void show_progress(void)
     wait_key("PASS if terminal/tab/taskbar progress followed these states and cleared.\r\nPress any key to return...");
 }
 
-static void show_clipboard(void)
+static void show_osc52(void)
 {
-    static const char text[] = "protocol-showcase-clipboard";
+    static const char text[] = "protocol-showcase-osc52";
     char *b64;
     unsigned char buf[2048];
     size_t n;
 
-    showcase_begin("09 OSC 52: clipboard write/read permission test",
-                   "terminal may prompt/allow write and read; decode reply if allowed");
+    showcase_begin("09 OSC 52: plain-text clipboard write/read/clear",
+                   "default selection c write, read query and clear; prompts/read policy apply");
     b64 = b64_alloc((const uint8_t *)text, sizeof text - 1);
     if (!b64) {
         emit("Allocation failed.\r\n");
         wait_key("Press any key to return...");
         return;
     }
-    emitf("Writing \"%s\" to clipboard selection c (may prompt for permission)...\r\n", text);
+    emitf("Payload \"%s\" (%zu bytes; caps: 64 KiB decoded, 87384 encoded).\r\n",
+          text, sizeof text - 1);
+    emit("Writes/clears need terminal-clipboard-writes=true plus confirmation\r\n");
+    emit("(or always-allow); read queries need terminal-clipboard-reads=true.\r\n\r\n");
+    emit("1) Writing to default selection c (may prompt)...\r\n");
     emitf(OSC "52;c;%s" BEL, b64);
-    wait_ms(300);
     free(b64);
-    emit("Reading clipboard with OSC 52;c;? ...\r\n");
+    wait_key("Press any key after handling any write prompt...");
+    if (g_stop)
+        return;
+
+    emit("\r\n2) Reading with OSC 52;c;? (reply or empty/denied per policy)...\r\n");
     emit(OSC "52;c;?" ST);
     if (g_interactive) {
         n = collect_input(buf, sizeof buf, 800, 150);
@@ -1075,7 +1083,154 @@ static void show_clipboard(void)
     } else {
         emit("\r\n");
     }
-    wait_key("PASS if write was accepted (permission prompt ok) and a read reply/denial appeared.\r\nPress any key to return...");
+    if (g_stop)
+        return;
+
+    emit("\r\n3) Clearing selection c (empty payload; same write permission/confirmation)...\r\n");
+    emit(OSC "52;c;" ST);
+    emit("Clearing is a write; cleanup does not restore the previous clipboard.\r\n");
+    wait_key("PASS if write and clear were accepted or prompted and the read returned the written text, an empty reply, or a denial per policy.\r\nPress any key to return...");
+}
+
+/* Extract the base64 one-time password from a mode 5522 paste event burst. */
+static int extract_paste_pw(const unsigned char *buf, size_t n, char *out, size_t cap)
+{
+    static const char key[] = "pw=";
+    size_t i, o = 0;
+
+    if (cap == 0)
+        return 0;
+    for (i = 0; i + sizeof key - 1 < n; i++) {
+        if (memcmp(buf + i, key, sizeof key - 1) != 0)
+            continue;
+        i += sizeof key - 1;
+        while (i < n && o + 1 < cap && buf[i] != 0x1b && buf[i] != ':' &&
+               buf[i] != '\r' && buf[i] != '\n')
+            out[o++] = (char)buf[i++];
+        out[o] = '\0';
+        return o > 0;
+    }
+    return 0;
+}
+
+static void show_osc5522(void)
+{
+    static const char text[] = "protocol-showcase-osc5522";
+    static const char app_name[] = "Protocol Showcase";
+    char mime_text64[32], mime_png64[32], mime_list64[16], name64[64];
+    char *payload64;
+    unsigned char buf[4096];
+    size_t n;
+
+    showcase_begin("10 OSC 5522: Kitty clipboard by MIME, read/list, paste events",
+                   "text/plain write/read/list; unsupported MIME status; mode 5522 paste listing");
+    payload64 = b64_alloc((const uint8_t *)text, sizeof text - 1);
+    if (!payload64) {
+        emit("Allocation failed.\r\n");
+        wait_key("Press any key to return...");
+        return;
+    }
+    b64_encode((const uint8_t *)"text/plain", 10, mime_text64);
+    b64_encode((const uint8_t *)"image/png", 9, mime_png64);
+    b64_encode((const uint8_t *)".", 1, mime_list64);
+    b64_encode((const uint8_t *)app_name, sizeof app_name - 1, name64);
+    emitf("Payload \"%s\" (%zu bytes; write cap 64 KiB decoded per transaction).\r\n",
+          text, sizeof text - 1);
+    emit("Policy: text MIME aliases only (text/plain, text/plain;charset=utf-8,\r\n");
+    emit("UTF8_STRING, TEXT, STRING); writes/clears prompt unless always-allow and\r\n");
+    emit("async confirmation replies EBUSY; reads/listings need read opt-in.\r\n\r\n");
+
+    emit("1) Write text/plain transaction (write + wdata + commit)...\r\n");
+    emitf(OSC "5522;type=write:id=showcase-w:name=%s" ST, name64);
+    emitf(OSC "5522;type=wdata:mime=%s;%s" ST, mime_text64, payload64);
+    emit(OSC "5522;type=wdata" ST);
+    free(payload64);
+    if (g_interactive) {
+        n = collect_input(buf, sizeof buf, 600, 150);
+        emit("Reply: ");
+        print_received(buf, n, "(no reply; OSC 5522 may be unsupported)");
+        emit("\r\n");
+    } else {
+        emit("\r\n");
+    }
+    emit("Status: DONE=written, EBUSY=confirmation pending, EPERM=disabled/denied,\r\n");
+    emit("ENOSYS=non-text MIME, EINVAL=malformed, EFBIG=over 64 KiB.\r\n");
+    wait_key("Press any key after handling any write prompt...");
+    if (g_stop)
+        return;
+
+    emit("\r\n2) Read text/plain by MIME (id=showcase-r)...\r\n");
+    emitf(OSC "5522;type=read:id=showcase-r;%s" ST, mime_text64);
+    if (g_interactive) {
+        n = collect_input(buf, sizeof buf, 600, 150);
+        emit("Reply: ");
+        print_received(buf, n, "(no reply; read may be disabled or unsupported)");
+        emit("\r\n");
+    } else {
+        emit("\r\n");
+    }
+    if (g_stop)
+        return;
+
+    emit("\r\n3) List available MIME types (targets '.' => Lg==)...\r\n");
+    emitf(OSC "5522;type=read:id=showcase-list;%s" ST, mime_list64);
+    if (g_interactive) {
+        n = collect_input(buf, sizeof buf, 600, 150);
+        emit("Reply: ");
+        print_received(buf, n, "(no reply; listing follows read policy)");
+        emit("\r\n");
+    } else {
+        emit("\r\n");
+    }
+    if (g_stop)
+        return;
+
+    emit("\r\n4) Request unsupported image/png MIME (expect ENOSYS status)...\r\n");
+    emitf(OSC "5522;type=read:id=showcase-png;%s" ST, mime_png64);
+    if (g_interactive) {
+        n = collect_input(buf, sizeof buf, 600, 150);
+        emit("Reply: ");
+        print_received(buf, n, "(no reply; ENOSYS expected for non-text MIME)");
+        emit("\r\n");
+    } else {
+        emit("\r\n");
+    }
+    if (g_stop)
+        return;
+
+    emit("\r\n5) Enable mode 5522 paste events (CSI ? 5522 h); paste text now (8s)...\r\n");
+    emit(CSI "?5522h");
+    if (g_interactive) {
+        long start = now_ms();
+        char pw[256] = "";
+        int saw_event = 0;
+
+        while (!g_stop && now_ms() - start < 8000) {
+            n = collect_input(buf, sizeof buf, 350, 100);
+            if (n > 0) {
+                emit("RECV ");
+                emit_bytes_escaped(buf, n);
+                emit("\r\n");
+                if (extract_paste_pw(buf, n, pw, sizeof pw)) {
+                    saw_event = 1;
+                    break;
+                }
+            }
+        }
+        if (saw_event && !g_stop) {
+            emit("Paste event listing received; following up with one-time pw read...\r\n");
+            emitf(OSC "5522;type=read:pw=%s:name=%s;%s" ST, pw, name64, mime_text64);
+            n = collect_input(buf, sizeof buf, 800, 150);
+            emit("Follow-up reply: ");
+            print_received(buf, n, "(no reply)");
+            emit("\r\n");
+        } else if (!g_stop) {
+            emit("No mode 5522 paste event observed (paste from terminal clipboard during the window).\r\n");
+        }
+    }
+    emit(CSI "?5522l");
+    emit("Mode 5522 disabled; paste-event password grants clear on reset/close.\r\n");
+    wait_key("PASS if write/read/list/unsupported status packets followed the protocol and mode 5522 emitted a paste-event listing with pw. Clipboard is not restored.\r\nPress any key to return...");
 }
 
 static void show_cwd(void)
@@ -1085,7 +1240,7 @@ static void show_cwd(void)
     char *encoded = NULL;
     size_t cap, o = 0, i;
 
-    showcase_begin("10 OSC 7: current working directory",
+    showcase_begin("11 OSC 7: current working directory",
                    "open a new tab/shell and check it starts in the advertised directory");
     host[0] = '\0';
     if (gethostname(host, sizeof host - 1) != 0)
@@ -1131,7 +1286,7 @@ static void show_focus(void)
     long start;
     int saw_in = 0, saw_out = 0;
 
-    showcase_begin("11 Focus reporting: mode 1004",
+    showcase_begin("12 Focus reporting: mode 1004",
                    "CSI I on focus in and CSI O on focus out; switch windows then back (8s timeout)");
     emit("Enabling CSI ? 1004 h. Switch to another window and back now (up to 8s)...\r\n");
     emit(CSI "?1004h");
@@ -1162,7 +1317,7 @@ static void show_sync(void)
 {
     int frames, i, j;
 
-    showcase_begin("12 Synchronized output: mode 2026",
+    showcase_begin("13 Synchronized output: mode 2026",
                    "animated bar updates with no flicker/tearing; DECRQM reply for 2026");
     emit("DECRQM query for mode 2026: " CSI "?2026$p\r\n");
     if (g_interactive) {
@@ -1193,7 +1348,7 @@ static void show_color_scheme(void)
     long start;
     int got_initial = 0, got_update = 0;
 
-    showcase_begin("13 Color scheme: mode 996 query / mode 2031 updates",
+    showcase_begin("14 Color scheme: mode 996 query / mode 2031 updates",
                    "query returns CSI ? 997;1n (dark) or ;2n (light); toggling theme sends updates");
     emit("Querying current color scheme (CSI ? 996 n)...\r\n");
     emit(CSI "?996n");
@@ -1240,7 +1395,7 @@ static void show_resize(void)
     long start;
     int got_resize = 0;
 
-    showcase_begin("14 Size/resize: XTWINOPS 18/14/16 and in-band mode 2048",
+    showcase_begin("15 Size/resize: XTWINOPS 18/14/16 and in-band mode 2048",
                    "CSI 8;rows;cols t and CSI 4/6 pixel replies; mode 2048 sends CSI 48;... t on resize");
     emit("Sending XTWINOPS queries: CSI 18 t (text), CSI 14 t (pixels), CSI 16 t (cell)...\r\n");
     emit(CSI "18t" CSI "14t" CSI "16t");
@@ -1280,7 +1435,7 @@ static void show_mouse(void)
 {
     long start;
 
-    showcase_begin("15 Mouse: SGR reporting (modes 1000 + 1006)",
+    showcase_begin("16 Mouse: SGR reporting (modes 1000 + 1006)",
                    "clicks/wheel produce CSI < button ; col ; row M (press) / m (release); q stops");
     emit("Enabling CSI ? 1000 h and CSI ? 1006 h.\r\n");
     emit("Click, wheel, drag anywhere in the window. Press q to stop (8s timeout).\r\n");
@@ -1308,7 +1463,7 @@ static void show_paste(void)
     long start;
     int done = 0;
 
-    showcase_begin("16 Bracketed paste: mode 2004",
+    showcase_begin("17 Bracketed paste: mode 2004",
                    "pasted text is wrapped in CSI 200 ~ ... CSI 201 ~; Ctrl-] skips (8s timeout)");
     emit("Enabling CSI ? 2004 h. Paste text now (terminal paste shortcut)...\r\n");
     emit("Expected markers: " ESC "[200~ before and " ESC "[201~ after the payload.\r\n");
@@ -1336,7 +1491,7 @@ static void show_paste(void)
 
 static void show_altscreen(void)
 {
-    showcase_begin("17 Alternate screen: mode 1049",
+    showcase_begin("18 Alternate screen: mode 1049",
                    "PRIMARY-SCREEN-MARKER survives; alternate content disappears on exit");
     emit("Primary screen marker before entering alt screen:\r\n");
     emit(ESC "[1;33mPRIMARY-SCREEN-MARKER" ESC "[0m\r\n");
@@ -1362,7 +1517,7 @@ static void show_graphemes(void)
 
     get_winsize(&rows, &cols);
     max_rows = rows;
-    showcase_begin("18 Scroll region, wide glyphs, combining and emoji graphemes",
+    showcase_begin("19 Scroll region, wide glyphs, combining and emoji graphemes",
                    "columns align on cell boundaries; scroll region scrolls only inside rows; header stays fixed");
 
     emit("CJK wide:    | \xe6\xbc\xa2\xe5\xad\x97\xe3\x83\x86\xe3\x82\xb9\xe3\x83\x88 | \xe5\x85\xa8\xe8\xa7\x92\xef\xbc\xa1\xef\xbc\xa2\xef\xbc\xa3 | half 123\r\n");
@@ -1398,7 +1553,7 @@ static void show_graphemes(void)
 
 static void show_ris(void)
 {
-    showcase_begin("19 RIS reset: ESC c",
+    showcase_begin("20 RIS reset: ESC c",
                    "screen clears, cursor homes, attributes/modes reset; shell stays usable");
     emit(ESC "[1;31mWARNING: RIS (ESC c) clears the screen and resets terminal modes.\r\n" ESC "[0m");
     emit("It does not send RIS on exit; only this explicit test does.\r\n");
@@ -1430,7 +1585,8 @@ static const Showcase SHOWCASES[] = {
     {"notify", "Notifications OSC 9/777", OSC "777;notify;", show_notify},
     {"osc99", "OSC 99 desktop notifications", OSC "99;i=showcase1:d=0;", show_osc99},
     {"progress", "OSC 9;4 progress states", OSC "9;4;1;20" ST, show_progress},
-    {"clipboard", "OSC 52 clipboard write/read", OSC "52;c;?", show_clipboard},
+    {"osc52", "OSC 52 plain-text clipboard", OSC "52;c;?", show_osc52},
+    {"osc5522", "Kitty clipboard by MIME (OSC 5522)", OSC "5522;type=write:id=showcase-w", show_osc5522},
     {"cwd", "OSC 7 current working directory", OSC "7;file://", show_cwd},
     {"focus", "Focus reporting mode 1004", CSI "?1004h", show_focus},
     {"sync", "Synchronized output mode 2026", CSI "?2026h", show_sync},
@@ -1518,7 +1674,7 @@ static void draw_menu(size_t sel, const char *status)
     emit(ESC "[0m\r\n");
     emit(ESC "[2m");
     emit_line_clipped("Select with Up/Down or j/k; Enter run; a run all; q quit; ? help.", cols);
-    emit(ESC "[0m\r\n\r\n");
+    emit(ESC "[0m\r\n");
     for (i = 0; i < NSCASES; i++) {
         char row[256];
         format_menu_row(row, sizeof row, i, i == sel);
@@ -1533,9 +1689,9 @@ static void draw_menu(size_t sel, const char *status)
     }
     emit("\r\n");
     emit(ESC "[2m");
-    emit_line_clipped(status && *status ? status : "Every test cleans up all modes on exit.", cols);
-    /* Exactly 24 lines; omitting the trailing newline keeps 24-row terminals
-     * from scrolling the menu. */
+    emit_line_clipped(status && *status ? status : "Modes reset; clipboard/notification side effects remain.", cols);
+    /* Exactly 24 lines for 20 showcases; omitting the trailing newline keeps
+     * 24-row terminals from scrolling the menu. */
     emit(ESC "[0m");
 }
 
@@ -1554,8 +1710,8 @@ static void draw_help(void)
         "modes before returning to this menu. Exit cleanup clears the",
         "screen, homes and shows the cursor, resets DECSCUSR style,",
         "keypad/cursor keys, mouse, focus, bracketed paste, alternate",
-        "screen, sync, resize, color-scheme and Kitty keyboard flags,",
-        "and frees tracked Kitty graphics images.",
+        "screen, Kitty paste events (5522), sync, resize, color-scheme and",
+        "Kitty keyboard flags, and frees tracked Kitty graphics images.",
         "",
         "Press any key to return to the menu (q quits).",
     };
@@ -1823,8 +1979,8 @@ static int self_test(void)
     {
         static const char *required[] = {
             ESC "[0 q", ESC "[?25h", ESC "[?1049l", ESC "[?1000l", ESC "[?1006l",
-            ESC "[?2004l", ESC "[?1004l", ESC "[?2048l", ESC "[?2031l",
-            ESC "[?2026l", ESC ">", ESC "[?1l", ESC "[2J" ESC "[H"
+            ESC "[?2004l", ESC "[?5522l", ESC "[?1004l", ESC "[?2048l",
+            ESC "[?2031l", ESC "[?2026l", ESC ">", ESC "[?1l", ESC "[2J" ESC "[H"
         };
         size_t j;
         int ok = 1;
@@ -1864,7 +2020,7 @@ static int self_test(void)
             printf("FAIL menu: row exceeds 65 columns or contains escapes\n");
             failures++;
         } else {
-            printf("PASS menu: 19 rows fit 65 columns (max selected %zu)\n", max_row);
+            printf("PASS menu: %zu rows fit 65 columns (max selected %zu)\n", NSCASES, max_row);
         }
     }
 
@@ -1890,6 +2046,46 @@ static int self_test(void)
             failures++;
         } else {
             printf("PASS cat graphics: cat PNG + direct RGBA transmit/place/delete tokens present\n");
+        }
+    }
+
+    {
+        static const char *osc52_tokens[] = {
+            OSC "52;c;?", OSC "52;c;" ST
+        };
+        static const char *osc5522_tokens[] = {
+            OSC "5522;type=write:id=showcase-w",
+            OSC "5522;type=wdata:mime=dGV4dC9wbGFpbg==;",
+            OSC "5522;type=wdata" ST,
+            OSC "5522;type=read:id=showcase-r;dGV4dC9wbGFpbg==" ST,
+            OSC "5522;type=read:id=showcase-list;Lg==" ST,
+            OSC "5522;type=read:id=showcase-png;aW1hZ2UvcG5n" ST,
+            CSI "?5522h", CSI "?5522l"
+        };
+        int osc52_idx = find_showcase("osc52");
+        int osc5522_idx = find_showcase("osc5522");
+        size_t len52 = 0, len5522 = 0, j;
+        char *osc52_buf = osc52_idx >= 0 ? render_showcase((size_t)osc52_idx, &len52) : NULL;
+        char *osc5522_buf = osc5522_idx >= 0 ? render_showcase((size_t)osc5522_idx, &len5522) : NULL;
+        int ok = osc52_buf != NULL && osc5522_buf != NULL;
+
+        if (ok) {
+            for (j = 0; j < sizeof osc52_tokens / sizeof osc52_tokens[0]; j++) {
+                if (!buf_contains((const unsigned char *)osc52_buf, len52, osc52_tokens[j]))
+                    ok = 0;
+            }
+            for (j = 0; j < sizeof osc5522_tokens / sizeof osc5522_tokens[0]; j++) {
+                if (!buf_contains((const unsigned char *)osc5522_buf, len5522, osc5522_tokens[j]))
+                    ok = 0;
+            }
+        }
+        free(osc52_buf);
+        free(osc5522_buf);
+        if (!ok) {
+            printf("FAIL clipboard protocols: missing OSC 52/5522 token\n");
+            failures++;
+        } else {
+            printf("PASS clipboard protocols: OSC 52 write/read/clear and OSC 5522 write/read/list/unsupported/paste tokens present\n");
         }
     }
 

@@ -7,13 +7,23 @@ trap 'rm -rf "$tmpdir"' EXIT
 
 "$bin" --list > "$tmpdir/list"
 "$bin" --dump all > "$tmpdir/dump"
-[ "$(wc -l < "$tmpdir/list")" -eq 19 ]
+[ "$(wc -l < "$tmpdir/list")" -eq 20 ]
 [ -s "$tmpdir/dump" ]
 LC_ALL=C grep -aqF "$(printf '\033]8;;')" "$tmpdir/dump"
 LC_ALL=C grep -aqF "$(printf '\033_G')" "$tmpdir/dump"
 LC_ALL=C grep -aqF "$(printf '\033]9;4;1;20\033\\')" "$tmpdir/dump"
 LC_ALL=C grep -aqF "$(printf '\033[?2048h')" "$tmpdir/dump"
 LC_ALL=C grep -aqF "$(printf '\033[?2026h')" "$tmpdir/dump"
+LC_ALL=C grep -aqF "$(printf '\033]52;c;\033\\')" "$tmpdir/dump"
+LC_ALL=C grep -aqF "$(printf '\033]5522;type=write:id=showcase-w')" "$tmpdir/dump"
+LC_ALL=C grep -aqF "$(printf '\033]5522;type=read:id=showcase-list;Lg==\033\\')" "$tmpdir/dump"
+LC_ALL=C grep -aqF "$(printf '\033]5522;type=read:id=showcase-png;aW1hZ2UvcG5n\033\\')" "$tmpdir/dump"
+LC_ALL=C grep -aqF "$(printf '\033[?5522h')" "$tmpdir/dump"
+LC_ALL=C grep -aqF "$(printf '\033[?5522l')" "$tmpdir/dump"
+"$bin" --dump osc52 > "$tmpdir/osc52"
+LC_ALL=C grep -aqF "$(printf '\033]52;c;?')" "$tmpdir/osc52"
+"$bin" --dump osc5522 > "$tmpdir/osc5522"
+LC_ALL=C grep -aqF "$(printf '\033]5522;type=write:id=showcase-w')" "$tmpdir/osc5522"
 "$bin" --dump kitty_graphics > "$tmpdir/graphics"
 LC_ALL=C grep -aqF "$(printf '\033_Ga=t,f=24')" "$tmpdir/graphics"
 LC_ALL=C grep -aqF "$(printf '\033_Ga=t,f=100')" "$tmpdir/graphics"
@@ -24,4 +34,4 @@ LC_ALL=C grep -aqF "$(printf '\033_Ga=t,f=32,s=48,v=48,i=105')" "$tmpdir/graphic
 LC_ALL=C grep -aqF "$(printf '\033_Ga=p,i=105,p=1,c=12,r=6')" "$tmpdir/graphics"
 LC_ALL=C grep -aqF "$(printf '\033_Ga=d,d=i,i=101')" "$tmpdir/graphics"
 LC_ALL=C grep -aqF "$(printf '\033_Ga=d,d=a')" "$tmpdir/graphics"
-echo "PASS list/dump smoke: 19 showcases, cat PNG/direct fixtures, $(wc -c < "$tmpdir/dump") bytes"
+echo "PASS list/dump smoke: 20 showcases, OSC 52/5522, cat PNG/direct fixtures, $(wc -c < "$tmpdir/dump") bytes"
