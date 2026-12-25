@@ -69,8 +69,35 @@ public final class TerminalColorScheme {
         System.arraycopy(DEFAULT_COLORSCHEME, 0, mDefaultColors, 0, TextStyle.NUM_INDEXED_COLORS);
     }
 
+    /** Returns a fresh copy of the built-in default colors. */
+    public static int[] defaultColors() {
+        int[] colors = new int[TextStyle.NUM_INDEXED_COLORS];
+        System.arraycopy(DEFAULT_COLORSCHEME, 0, colors, 0, colors.length);
+        return colors;
+    }
+
     public void updateWith(Properties props) {
-        reset();
+        try {
+            setDefaultColors(parseColors(props));
+        } catch (IllegalArgumentException e) {
+            reset();
+            throw e;
+        }
+    }
+
+    /** Replace the default colors with an already validated 259-entry array. */
+    public void setDefaultColors(int[] colors) {
+        if (colors == null || colors.length != TextStyle.NUM_INDEXED_COLORS)
+            throw new IllegalArgumentException("colors must have " + TextStyle.NUM_INDEXED_COLORS + " entries");
+        System.arraycopy(colors, 0, mDefaultColors, 0, colors.length);
+    }
+
+    /**
+     * Parse a Termux colors.properties file into a fresh default color array without mutating
+     * the current scheme, so invalid files leave the previous palette intact.
+     */
+    public static int[] parseColors(Properties props) {
+        int[] colors = defaultColors();
         boolean cursorPropExists = false;
         for (Map.Entry<Object, Object> entries : props.entrySet()) {
             String key = (String) entries.getKey();
@@ -84,12 +111,19 @@ public final class TerminalColorScheme {
             } else if (key.equals("cursor")) {
                 colorIndex = TextStyle.COLOR_INDEX_CURSOR;
                 cursorPropExists = true;
+            } else if (key.equals("selection")) {
+                // Optional Termux extension: validate the color but the view has no selection color yet.
+                if (TerminalColors.parse(value) == 0)
+                    throw new IllegalArgumentException("Property '" + key + "' has invalid color: '" + value + "'");
+                continue;
             } else if (key.startsWith("color")) {
                 try {
                     colorIndex = Integer.parseInt(key.substring(5));
                 } catch (NumberFormatException e) {
                     throw new IllegalArgumentException("Invalid property: '" + key + "'");
                 }
+                if (colorIndex < 0 || colorIndex > 15)
+                    throw new IllegalArgumentException("Invalid property: '" + key + "'");
             } else {
                 throw new IllegalArgumentException("Invalid property: '" + key + "'");
             }
@@ -98,11 +132,12 @@ public final class TerminalColorScheme {
             if (colorValue == 0)
                 throw new IllegalArgumentException("Property '" + key + "' has invalid color: '" + value + "'");
 
-            mDefaultColors[colorIndex] = colorValue;
+            colors[colorIndex] = colorValue;
         }
 
         if (!cursorPropExists)
-            setCursorColorForBackground();
+            setCursorColorForBackground(colors);
+        return colors;
     }
 
     /**
@@ -113,13 +148,17 @@ public final class TerminalColorScheme {
      * above (too bright), we use black cursor.
      */
     public void setCursorColorForBackground() {
-        int backgroundColor = mDefaultColors[TextStyle.COLOR_INDEX_BACKGROUND];
+        setCursorColorForBackground(mDefaultColors);
+    }
+
+    private static void setCursorColorForBackground(int[] colors) {
+        int backgroundColor = colors[TextStyle.COLOR_INDEX_BACKGROUND];
         int brightness = TerminalColors.getPerceivedBrightnessOfColor(backgroundColor);
         if (brightness > 0) {
             if (brightness < 130)
-                mDefaultColors[TextStyle.COLOR_INDEX_CURSOR] = 0xffffffff;
+                colors[TextStyle.COLOR_INDEX_CURSOR] = 0xffffffff;
             else
-                mDefaultColors[TextStyle.COLOR_INDEX_CURSOR] = 0xff000000;
+                colors[TextStyle.COLOR_INDEX_CURSOR] = 0xff000000;
         }
     }
 

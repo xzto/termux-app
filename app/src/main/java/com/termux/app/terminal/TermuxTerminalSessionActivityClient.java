@@ -22,6 +22,7 @@ import com.termux.app.TermuxActivity;
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
 import com.termux.shared.termux.TermuxConstants;
 import com.termux.app.TermuxService;
+import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.io.BellHandler;
 import com.termux.shared.logger.Logger;
@@ -35,11 +36,8 @@ import com.termux.terminal.TextStyle;
 import com.termux.view.TerminalView;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Properties;
 
 /** The {@link TerminalSessionClient} implementation that may require an {@link Activity} for its interface methods. */
 public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionClientBase {
@@ -85,6 +83,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
      * Should be called when mActivity.onStart() is called
      */
     public void onStart() {
+        // Reload the selected light/dark theme in case system night mode changed while stopped.
+        checkForFontAndColors();
         // The service has connected, but data may have changed since we were last in the foreground.
         // Get the session stored in shared preferences stored by {@link #onStop} if its valid,
         // otherwise get the last session currently running.
@@ -722,17 +722,11 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     public void checkForFontAndColors() {
         try {
-            File colorsFile = TermuxConstants.TERMUX_COLOR_PROPERTIES_FILE;
             File fontFile = TermuxConstants.TERMUX_FONT_FILE;
+            TermuxAppSharedProperties properties = mActivity.getProperties();
+            TerminalThemes.Result theme = TerminalThemes.apply(mActivity,
+                properties != null ? properties.getProperties(true) : null);
 
-            final Properties props = new Properties();
-            if (colorsFile.isFile()) {
-                try (InputStream in = new FileInputStream(colorsFile)) {
-                    props.load(in);
-                }
-            }
-
-            TerminalColors.COLOR_SCHEME.updateWith(props);
             TerminalSession session = mActivity.getCurrentSession();
             TerminalViewport viewport = session != null ? session.getViewport() : null;
             TerminalColors colors = viewport != null ? viewport.getColors() : null;
@@ -740,7 +734,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 colors.reset();
             }
             TermuxService service = mActivity.getTermuxService();
-            if (service != null) service.refreshTerminalColorScheme();
+            if (service != null) service.refreshTerminalColorScheme(theme);
             updateBackgroundColor();
 
             final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;

@@ -8,6 +8,7 @@ import com.termux.shared.termux.extrakeys.ExtraKeysConstants;
 import com.termux.shared.termux.extrakeys.ExtraKeysInfo;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
+import com.termux.terminal.TerminalTheme;
 
 import java.io.File;
 import java.util.Arrays;
@@ -34,7 +35,8 @@ public final class TermuxPropertySpec {
         CHOICE,
         EXTRA_KEYS,
         SHORTCUT,
-        DIRECTORY
+        DIRECTORY,
+        THEME_NAME
     }
 
     private static final Map<String, TermuxPropertySpec> SPECS = buildSpecs();
@@ -162,6 +164,10 @@ public final class TermuxPropertySpec {
                 }
                 return null;
             }
+
+            case THEME_NAME:
+                if (trimmed.isEmpty() || TerminalTheme.isValidThemeName(trimmed)) return null;
+                return "Value for \"" + key + "\" must be a theme file name under ~/.termux/themes/.";
         }
 
         return null;
@@ -281,6 +287,11 @@ public final class TermuxPropertySpec {
             TermuxPropertyConstants.IVALUE_NIGHT_MODE_FALSE,
             TermuxPropertyConstants.IVALUE_NIGHT_MODE_SYSTEM);
 
+        addThemeName(specs, TermuxPropertyConstants.KEY_THEME_LIGHT,
+            TermuxPropertyConstants.DEFAULT_IVALUE_THEME_LIGHT);
+        addThemeName(specs, TermuxPropertyConstants.KEY_THEME_DARK,
+            TermuxPropertyConstants.DEFAULT_IVALUE_THEME_DARK);
+
         addChoice(specs, TermuxPropertyConstants.KEY_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR,
             TermuxPropertyConstants.DEFAULT_IVALUE_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR,
             TermuxPropertyConstants.IVALUE_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR_SHOW_HIDE,
@@ -339,6 +350,12 @@ public final class TermuxPropertySpec {
     private static void addDirectory(@NonNull Map<String, TermuxPropertySpec> specs,
                                      @NonNull String key, @NonNull String defaultValue) {
         specs.put(key, new TermuxPropertySpec(key, ValueType.DIRECTORY,
+            defaultValue, null, 0, 0));
+    }
+
+    private static void addThemeName(@NonNull Map<String, TermuxPropertySpec> specs,
+                                     @NonNull String key, @NonNull String defaultValue) {
+        specs.put(key, new TermuxPropertySpec(key, ValueType.THEME_NAME,
             defaultValue, null, 0, 0));
     }
 

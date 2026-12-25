@@ -32,7 +32,7 @@ public class TermuxPropertySpecTest {
 
     @Test
     public void coversEveryUserEditableTermuxProperty() {
-        Assert.assertEquals(49, TermuxPropertySpec.getSpecs().size());
+        Assert.assertEquals(51, TermuxPropertySpec.getSpecs().size());
         Assert.assertEquals(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.size(),
             TermuxPropertySpec.getSpecs().size());
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
@@ -127,6 +127,10 @@ public class TermuxPropertySpecTest {
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE).defaultValue);
         Assert.assertEquals("system",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_NIGHT_MODE).defaultValue);
+        Assert.assertEquals("",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_THEME_LIGHT).defaultValue);
+        Assert.assertEquals("",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_THEME_DARK).defaultValue);
         Assert.assertEquals(TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS,
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_EXTRA_KEYS).defaultValue);
         Assert.assertEquals(TermuxConstants.TERMUX_HOME_DIR_PATH,
@@ -243,6 +247,17 @@ public class TermuxPropertySpecTest {
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_DEFAULT_WORKING_DIRECTORY, ""));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_DEFAULT_WORKING_DIRECTORY,
             new File(dir, "missing").getAbsolutePath()));
+    }
+
+    @Test
+    public void validatesThemeNames() {
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_THEME_LIGHT, ""));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_THEME_LIGHT, "catppuccin-latte"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, "catppuccin-mocha.properties"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, "../escape"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, "file:mocha"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, "dir/theme"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, ".hidden"));
     }
 
     @Test

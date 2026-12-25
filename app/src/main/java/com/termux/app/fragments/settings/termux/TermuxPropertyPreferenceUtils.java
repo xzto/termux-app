@@ -129,6 +129,7 @@ final class TermuxPropertyPreferenceUtils {
                     : spec.defaultValue + " / " + TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED);
                 break;
             case DIRECTORY:
+            case THEME_NAME:
                 editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
                 editText.setHint(spec.defaultValue);
                 break;

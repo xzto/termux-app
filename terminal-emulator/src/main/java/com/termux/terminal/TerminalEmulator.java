@@ -3581,6 +3581,14 @@ public final class TerminalEmulator implements TerminalViewport {
         return mColors;
     }
 
+    /** Replace the live palette/fg/bg/cursor and notify the host without resetting screen state. */
+    void setDefaultColors(int[] colors) {
+        if (colors == null || colors.length != TextStyle.NUM_INDEXED_COLORS)
+            throw new IllegalArgumentException("colors must have " + TextStyle.NUM_INDEXED_COLORS + " entries");
+        System.arraycopy(colors, 0, mColors.mCurrentColors, 0, colors.length);
+        mSession.onColorsChanged();
+    }
+
     @Override
     public boolean isBracketedPasteMode() {
         return isDecsetInternalBitSet(DECSET_BIT_BRACKETED_PASTE_MODE);

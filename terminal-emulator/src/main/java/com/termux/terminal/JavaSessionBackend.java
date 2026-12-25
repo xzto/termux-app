@@ -25,6 +25,10 @@ final class JavaSessionBackend implements SessionBackend {
         emulator.reset();
     }
 
+    @Override public void setColors(int[] colors) {
+        emulator.setDefaultColors(colors);
+    }
+
     @Override public void updateTerminalSessionClient(TerminalSessionClient client) {
         emulator.updateTerminalSessionClient(client);
     }

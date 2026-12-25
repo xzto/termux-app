@@ -838,7 +838,7 @@ public final class TerminalSession extends TerminalOutput {
 
     /**
      * Push Termux default colors: 256 palette entries followed by foreground, background
-     * and cursor. The default Java backend ignores them.
+     * and cursor. The default Java backend updates its live emulator palette.
      */
     public void setTerminalColors(int[] colors) {
         if (colors == null || colors.length != TextStyle.NUM_INDEXED_COLORS)
@@ -846,7 +846,7 @@ public final class TerminalSession extends TerminalOutput {
         if (mTerminalColorsKnown && Arrays.equals(mTerminalColors, colors)) return;
         System.arraycopy(colors, 0, mTerminalColors, 0, TextStyle.NUM_INDEXED_COLORS);
         mTerminalColorsKnown = true;
-        if (mLegacyJava || mBackend == null || mBackendClosed || mProcessExitHandled) return;
+        if (mBackend == null || mBackendClosed || (!mLegacyJava && mProcessExitHandled)) return;
         int[] copy = mTerminalColors.clone();
         mutateBackend(() -> mBackend.setColors(copy));
     }

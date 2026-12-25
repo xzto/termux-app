@@ -341,6 +341,12 @@
             <string name="termux_night_mode_title">Night Mode</string>
             <string name="termux_night_mode_summary">Dark, light, or follow the system setting. Default: Follow system.</string>
 
+            <string name="termux_theme_light_title">Light Terminal Theme</string>
+            <string name="termux_theme_light_summary">Theme name under ~/.termux/themes/ used in light mode. Default: none.</string>
+
+            <string name="termux_theme_dark_title">Dark Terminal Theme</string>
+            <string name="termux_theme_dark_summary">Theme name under ~/.termux/themes/ used in dark mode. Default: none.</string>
+
 
         <!-- Extra Keys Preferences -->
         <string name="termux_extra_keys_preferences_title">Extra Keys</string>

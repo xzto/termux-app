@@ -18,9 +18,11 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 
+import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -247,10 +249,13 @@ public class SessionFocusColorLifecycleTest {
     public void serviceRefreshPushesPaletteAndReportsDarkLightChanges() throws Exception {
         String previousNightMode = NightMode.getAppNightMode().getName();
         int[] originalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
+        File fallback = File.createTempFile("termux-focus-colors", ".properties");
+        Assert.assertTrue(fallback.delete());
         try {
             OpenSession open = new OpenSession();
             TermuxActivity activity = buildActivity(open.session);
             TermuxService service = attachService(activity, open.session);
+            setField(TermuxService.class, service, "mFallbackColorsFile", fallback);
 
             NightMode.setAppNightMode(NightMode.TRUE.getName());
             service.refreshTerminalColorScheme();
@@ -258,7 +263,7 @@ public class SessionFocusColorLifecycleTest {
             Assert.assertTrue(Arrays.equals(TerminalColors.COLOR_SCHEME.mDefaultColors, open.backend.lastColors));
             Assert.assertTrue(open.writes.isEmpty());
 
-            TerminalColors.COLOR_SCHEME.mDefaultColors[1] = 0xff123456;
+            Files.write(fallback.toPath(), "color1=#123456\n".getBytes(StandardCharsets.US_ASCII));
             open.backend.colorSchemeEnabled = true;
             NightMode.setAppNightMode(NightMode.FALSE.getName());
             service.refreshTerminalColorScheme();
@@ -270,6 +275,7 @@ public class SessionFocusColorLifecycleTest {
             Assert.assertEquals(Arrays.asList(true, false), open.backend.colorSchemeUpdates);
             Assert.assertEquals("\033[?997;2n", new String(open.outbound(), StandardCharsets.UTF_8));
         } finally {
+            fallback.delete();
             System.arraycopy(originalDefaults, 0, TerminalColors.COLOR_SCHEME.mDefaultColors, 0,
                 originalDefaults.length);
             NightMode.setAppNightMode(previousNightMode);

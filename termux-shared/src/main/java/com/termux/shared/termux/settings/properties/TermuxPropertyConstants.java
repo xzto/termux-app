@@ -425,6 +425,14 @@ public final class TermuxPropertyConstants {
             .put(IVALUE_NIGHT_MODE_SYSTEM, IVALUE_NIGHT_MODE_SYSTEM)
             .build();
 
+    /** Defines the key for the light mode terminal theme name under ~/.termux/themes/ */
+    public static final String KEY_THEME_LIGHT = "theme-light";
+    public static final String DEFAULT_IVALUE_THEME_LIGHT = "";
+
+    /** Defines the key for the dark mode terminal theme name under ~/.termux/themes/ */
+    public static final String KEY_THEME_DARK = "theme-dark";
+    public static final String DEFAULT_IVALUE_THEME_DARK = "";
+
 
 
     /** Defines the key for whether toggle soft keyboard request will show/hide or enable/disable keyboard */
@@ -521,6 +529,8 @@ public final class TermuxPropertyConstants {
         KEY_EXTRA_KEYS,
         KEY_EXTRA_KEYS_STYLE,
         KEY_NIGHT_MODE,
+        KEY_THEME_LIGHT,
+        KEY_THEME_DARK,
         KEY_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR,
         KEY_VOLUME_KEYS_BEHAVIOUR
     ));

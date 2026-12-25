@@ -67,7 +67,8 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
             normalized = TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED;
         }
 
-        if (spec.type == TermuxPropertySpec.ValueType.DIRECTORY && normalized.isEmpty()) {
+        if ((spec.type == TermuxPropertySpec.ValueType.DIRECTORY
+            || spec.type == TermuxPropertySpec.ValueType.THEME_NAME) && normalized.isEmpty()) {
             removeProperty(key);
             return;
         }
@@ -138,6 +139,7 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
                 return spec.defaultValue;
             }
             case SHORTCUT:
+            case THEME_NAME:
                 return rawValue != null ? rawValue.trim() : spec.defaultValue;
             default:
                 return rawValue != null ? rawValue : spec.defaultValue;

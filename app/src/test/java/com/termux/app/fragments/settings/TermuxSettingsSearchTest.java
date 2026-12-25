@@ -230,6 +230,15 @@ public class TermuxSettingsSearchTest {
     }
 
     @Test
+    public void searchFindsTerminalThemeSettings() {
+        setQuery("theme-light");
+        Assert.assertTrue(hasResultContaining("Light Terminal Theme"));
+
+        setQuery("dark theme");
+        Assert.assertTrue(hasResultContaining("Dark Terminal Theme"));
+    }
+
+    @Test
     public void searchFindsCategoryHeadings() {
         setQuery("sharing");
         Assert.assertTrue(hasResultContaining("Disable File Share Receiver"));

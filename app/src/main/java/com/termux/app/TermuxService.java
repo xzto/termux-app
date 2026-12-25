@@ -24,6 +24,7 @@ import com.termux.app.event.SystemEventReceiver;
 import com.termux.app.terminal.TerminalClipboard;
 import com.termux.app.terminal.TerminalNotifications;
 import com.termux.app.terminal.TerminalResizeWindow;
+import com.termux.app.terminal.TerminalThemes;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.TermuxTerminalSessionServiceClient;
 import com.termux.shared.termux.plugins.TermuxPluginUtils;
@@ -43,8 +44,6 @@ import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
 import com.termux.shared.logger.Logger;
-import com.termux.shared.theme.NightMode;
-import com.termux.shared.theme.ThemeUtils;
 import com.termux.shared.notification.NotificationUtils;
 import com.termux.shared.android.PermissionUtils;
 import com.termux.shared.data.DataUtils;
@@ -52,11 +51,11 @@ import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.shared.shell.command.ExecutionCommand.Runner;
 import com.termux.shared.shell.command.ExecutionCommand.ShellCreateMode;
 import com.termux.terminal.SessionBackendFactory;
-import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -114,6 +113,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     /** If the user has executed the {@link TERMUX_SERVICE#ACTION_STOP_SERVICE} intent. */
     boolean mWantsToStop = false;
 
+    private File mThemesDir = TermuxConstants.TERMUX_THEMES_DIR;
+    private File mFallbackColorsFile = TermuxConstants.TERMUX_COLOR_PROPERTIES_FILE;
+
     private static final String LOG_TAG = "TermuxService";
 
     @Override
@@ -126,6 +128,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         mShellManager = TermuxShellManager.getShellManager();
 
+        applyTerminalTheme();
         runStartForeground();
 
         SystemEventReceiver.registerPackageUpdateEvents(this);
@@ -620,6 +623,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         executionCommand.setShellCommandShellEnvironment = true;
         executionCommand.terminalTranscriptRows = mProperties.getTerminalTranscriptRows();
 
+        TerminalThemes.Result terminalTheme = applyTerminalTheme();
+
         if (Logger.getLogLevel() >= Logger.LOG_LEVEL_VERBOSE)
             Logger.logVerboseExtended(LOG_TAG, executionCommand.toString());
 
@@ -664,7 +669,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         applyTerminalNotificationPolicy(newTermuxSession.getTerminalSession());
         applyTerminalClipboardPolicy(newTermuxSession.getTerminalSession());
         applyTerminalResizeWindowPolicy(newTermuxSession.getTerminalSession());
-        applyTerminalColorScheme(newTermuxSession.getTerminalSession());
+        applyTerminalColorScheme(newTermuxSession.getTerminalSession(), terminalTheme);
         applyTerminalCursorDefaults(newTermuxSession.getTerminalSession());
 
         // Remove the execution command from the pending plugin execution commands list since it has
@@ -882,10 +887,15 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             applyTerminalResizeWindowPolicy(mShellManager.mTermuxSessions.get(i).getTerminalSession());
     }
 
-    /** Push the current app dark/light scheme and Termux palette to every live session. */
+    /** Reload the configured theme and push it to every live session. */
     public synchronized void refreshTerminalColorScheme() {
+        refreshTerminalColorScheme(applyTerminalTheme());
+    }
+
+    /** Push a single theme selection to every live session so palette and color scheme agree. */
+    public synchronized void refreshTerminalColorScheme(TerminalThemes.Result theme) {
         for (int i = 0; i < mShellManager.mTermuxSessions.size(); i++)
-            applyTerminalColorScheme(mShellManager.mTermuxSessions.get(i).getTerminalSession());
+            applyTerminalColorScheme(mShellManager.mTermuxSessions.get(i).getTerminalSession(), theme);
     }
 
     /** Push the configured default cursor style and blink state to every live session. */
@@ -894,10 +904,16 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             applyTerminalCursorDefaults(mShellManager.mTermuxSessions.get(i).getTerminalSession());
     }
 
-    private void applyTerminalColorScheme(TerminalSession session) {
-        if (session == null) return;
-        session.setTerminalColors(TerminalColors.COLOR_SCHEME.mDefaultColors);
-        session.setColorScheme(ThemeUtils.shouldEnableDarkTheme(this, NightMode.getAppNightMode().getName()));
+    private TerminalThemes.Result applyTerminalTheme() {
+        TermuxAppSharedProperties properties = mProperties != null ? mProperties
+            : TermuxAppSharedProperties.init(this);
+        return TerminalThemes.apply(this, properties.getProperties(true), mThemesDir, mFallbackColorsFile);
+    }
+
+    private void applyTerminalColorScheme(TerminalSession session, TerminalThemes.Result theme) {
+        if (session == null || theme == null) return;
+        session.setTerminalColors(theme.colors);
+        session.setColorScheme(theme.dark);
     }
 
     private void applyTerminalCursorDefaults(TerminalSession session) {

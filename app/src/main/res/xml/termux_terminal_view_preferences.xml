@@ -79,6 +79,16 @@
             app:summary="@string/termux_night_mode_summary"
             app:title="@string/termux_night_mode_title" />
 
+        <EditTextPreference
+            app:key="theme-light"
+            app:summary="@string/termux_theme_light_summary"
+            app:title="@string/termux_theme_light_title" />
+
+        <EditTextPreference
+            app:key="theme-dark"
+            app:summary="@string/termux_theme_dark_summary"
+            app:title="@string/termux_theme_dark_title" />
+
     </PreferenceCategory>
 
     <Preference
