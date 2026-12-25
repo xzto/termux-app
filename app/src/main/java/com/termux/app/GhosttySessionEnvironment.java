@@ -1,10 +1,17 @@
 package com.termux.app;
 
+import android.content.Context;
+
 import androidx.annotation.NonNull;
 
+import com.termux.shared.logger.Logger;
 import com.termux.shared.shell.command.environment.UnixShellEnvironment;
+import com.termux.shared.termux.TermuxConstants;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.HashMap;
 
 /**
@@ -21,9 +28,68 @@ final class GhosttySessionEnvironment {
     static final String XTVERSION_PRODUCT = "Termux";
     static final int XTVERSION_LIMIT = 128;
 
+    private static final String LOG_TAG = "GhosttySessionEnvironment";
     private static final String TERMINFO_ENTRY = "x/xterm-termux-ghostty";
+    private static final String TERMINFO_ASSET = "terminfo/" + TERMINFO_ENTRY;
+    private static final int MAX_TERMINFO_BYTES = 64 * 1024;
 
     private GhosttySessionEnvironment() { }
+
+    /** Installs the bundled terminfo entry into $HOME/.terminfo if no entry resolves yet. */
+    static synchronized boolean ensureTerminfoInstalled(@NonNull Context context) {
+        return ensureTerminfoInstalled(context, TermuxConstants.TERMUX_PREFIX_DIR_PATH,
+            TermuxConstants.TERMUX_HOME_DIR_PATH);
+    }
+
+    static synchronized boolean ensureTerminfoInstalled(@NonNull Context context,
+                                                        @NonNull String prefixPath,
+                                                        @NonNull String homePath) {
+        if (hasTerminfoEntry(prefixPath, homePath)) return true;
+
+        File directory = new File(homePath, ".terminfo/x");
+        File entry = new File(directory, "xterm-termux-ghostty");
+        File tempFile = null;
+        try {
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+                Logger.logError(LOG_TAG, "Failed to create terminfo directory \"" + directory + "\"");
+                return false;
+            }
+            try (InputStream in = context.getAssets().open(TERMINFO_ASSET)) {
+                tempFile = File.createTempFile("xterm-termux-ghostty", ".tmp", directory);
+                try (FileOutputStream out = new FileOutputStream(tempFile)) {
+                    byte[] buffer = new byte[8192];
+                    int total = 0;
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        total += read;
+                        if (total > MAX_TERMINFO_BYTES) {
+                            throw new IOException("Bundled terminfo entry exceeds " + MAX_TERMINFO_BYTES + " bytes");
+                        }
+                        out.write(buffer, 0, read);
+                    }
+                    if (total == 0) throw new IOException("Bundled terminfo entry is empty");
+                }
+            }
+            // Re-check before the rename so a concurrently created entry is never replaced.
+            if (hasTerminfoEntry(prefixPath, homePath)) return true;
+            if (!tempFile.renameTo(entry)) {
+                if (hasTerminfoEntry(prefixPath, homePath)) return true;
+                Logger.logError(LOG_TAG, "Failed to install bundled terminfo entry to \"" + entry + "\"");
+                return false;
+            }
+            tempFile = null;
+            return true;
+        } catch (IOException | RuntimeException e) {
+            Logger.logErrorExtended(LOG_TAG, "Failed to install bundled terminfo entry to \""
+                + entry + "\": " + e);
+            return false;
+        } finally {
+            if (tempFile != null) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+            }
+        }
+    }
 
     static boolean hasTerminfoEntry(@NonNull String prefixPath, @NonNull String homePath) {
         return hasTerminfoUnder(prefixPath + "/share/terminfo")

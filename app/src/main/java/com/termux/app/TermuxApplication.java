@@ -64,6 +64,8 @@ public class TermuxApplication extends Application {
 
             migrateLegacyTerminalFeaturePreferences(context, properties);
 
+            GhosttySessionEnvironment.ensureTerminfoInstalled(context);
+
             error = TermuxFileUtils.isAppsTermuxAppDirectoryAccessible(true, true);
             if (error != null) {
                 Logger.logErrorExtended(LOG_TAG, "Create apps/termux-app directory failed\n" + error);

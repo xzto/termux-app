@@ -53,7 +53,7 @@ scripts/build-ghostty-vt.sh android
 
 This is libghostty-vt inside Termux, not the Ghostty application, so Ghostty sessions use honest Termux-specific environment values: `TERM=xterm-termux-ghostty`, `COLORTERM=truecolor`, `TERM_PROGRAM=termux-ghostty` and `TERM_PROGRAM_VERSION` set to the Termux app version. These values are always applied for new sessions. Each session gets a new environment map; no shared environment array or map is mutated.
 
-**Terminfo setup:** `xterm-termux-ghostty` is a custom entry and is not shipped by Termux packages. If `$PREFIX/share/terminfo/x/xterm-termux-ghostty` (or `$PREFIX/lib/terminfo` / `$HOME/.terminfo`, optionally `.gz`) is absent when the session starts, the app logs a warning and falls back to `TERM=xterm-256color` instead of setting an unresolvable name. To enable the custom TERM, compile a renamed copy of an existing entry on the device, for example:
+**Terminfo setup:** `xterm-termux-ghostty` is a custom entry and is not shipped by Termux packages. The app bundles a compiled copy in the APK and installs it automatically to `$HOME/.terminfo/x/xterm-termux-ghostty` on startup (and before session creation) when no entry resolves. Existing entries, including `.gz` files, are never overwritten, and the bounded copy is written via a temporary file and rename. If installation fails because `$HOME/.terminfo` is unwritable, or no entry exists at `$PREFIX/share/terminfo`, `$PREFIX/lib/terminfo` or `$HOME/.terminfo` (optionally `.gz`) when the session starts, the app logs the failure and falls back to `TERM=xterm-256color` instead of setting an unresolvable name. Manual compilation remains useful for installing into another location or overriding the bundled entry, for example:
 
 ```sh
 mkdir -p "$PREFIX/share/terminfo"
@@ -61,7 +61,7 @@ infocmp -x xterm-256color | sed 's/^xterm-256color/xterm-termux-ghostty/' \
   | tic -x -o "$PREFIX/share/terminfo" -
 ```
 
-If a newer ncurses ships `xterm-ghostty`, you can instead copy and rename that richer definition, but do not set `TERM=xterm-ghostty` directly. Restart new sessions after installing the entry.
+If a newer ncurses ships `xterm-ghostty`, you can instead copy and rename that richer definition, but do not set `TERM=xterm-ghostty` directly. Restart new sessions after installing or replacing an entry.
 
 Known limitations: Sixel/iTerm2 inline images are not supported (the old image hooks were removed with the Java backend), and the native parser/session lifecycle still follows the session backend contract described below. These limits were already true of the debug path and are not changed by promotion. Device-runtime verification is the x86_64 API 33 lab pass on a targetSdk 28 build (see [terminal-protocols.md](terminal-protocols.md)); ARM64 runtime remains unverified.
 

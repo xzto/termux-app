@@ -615,6 +615,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             return null;
         }
 
+        GhosttySessionEnvironment.ensureTerminfoInstalled(this);
         boolean terminfoAvailable = GhosttySessionEnvironment.hasTerminfoEntry(
             TermuxConstants.TERMUX_PREFIX_DIR_PATH, TermuxConstants.TERMUX_HOME_DIR_PATH);
         if (!terminfoAvailable) {
