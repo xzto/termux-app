@@ -443,6 +443,8 @@ static void osc52_escape_byte(GhosttyVt *vt, uint8_t byte) {
 // are skipped until their terminator. Other control strings are ignored so an
 // embedded ESC ] 52 does not create false requests.
 static void scan_osc52(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
+    // With a clipboard host installed Ghostty's own parser owns OSC 52/5522.
+    if (vt->clipboard_host_set) return;
     for (size_t i = 0; i < len; i++) {
         uint8_t byte = bytes[i];
         switch (vt->osc52_scan_state) {
@@ -644,6 +646,204 @@ static void resize_window_callback(GhosttyTerminal terminal, void *userdata,
     vt->resize_request_valid = true;
 }
 
+static GhosttyClipboardWriteResult write_result_from_host(VtClipboardResult result) {
+    switch (result) {
+    case VT_CLIPBOARD_RESULT_SUCCESS: return GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
+    case VT_CLIPBOARD_RESULT_DENIED: return GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
+    case VT_CLIPBOARD_RESULT_UNSUPPORTED: return GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED;
+    case VT_CLIPBOARD_RESULT_BUSY: return GHOSTTY_CLIPBOARD_WRITE_RESULT_BUSY;
+    case VT_CLIPBOARD_RESULT_INVALID_DATA: return GHOSTTY_CLIPBOARD_WRITE_RESULT_INVALID_DATA;
+    default: return GHOSTTY_CLIPBOARD_WRITE_RESULT_IO_ERROR;
+    }
+}
+
+static GhosttyClipboardReadResult read_result_from_host(VtClipboardResult result) {
+    switch (result) {
+    case VT_CLIPBOARD_RESULT_SUCCESS: return GHOSTTY_CLIPBOARD_READ_RESULT_SUCCESS;
+    case VT_CLIPBOARD_RESULT_DENIED: return GHOSTTY_CLIPBOARD_READ_RESULT_DENIED;
+    case VT_CLIPBOARD_RESULT_UNSUPPORTED: return GHOSTTY_CLIPBOARD_READ_RESULT_UNSUPPORTED;
+    case VT_CLIPBOARD_RESULT_BUSY: return GHOSTTY_CLIPBOARD_READ_RESULT_BUSY;
+    default: return GHOSTTY_CLIPBOARD_READ_RESULT_IO_ERROR;
+    }
+}
+
+VtClipboardResult vt_copy_clipboard_contents(const GhosttyClipboardContent *source,
+                                             size_t count,
+                                             VtClipboardContent *stack,
+                                             size_t stack_capacity,
+                                             VtClipboardContent **out) {
+    if (!out) return VT_CLIPBOARD_RESULT_IO_ERROR;
+    *out = NULL;
+    if (count && !source) return VT_CLIPBOARD_RESULT_IO_ERROR;
+    if (count > SIZE_MAX / sizeof(VtClipboardContent)) return VT_CLIPBOARD_RESULT_IO_ERROR;
+    if (count > VT_CLIPBOARD_WRITE_MAX_CONTENTS) return VT_CLIPBOARD_RESULT_UNSUPPORTED;
+    VtClipboardContent *contents = stack;
+    if (count > stack_capacity) {
+        contents = malloc(count * sizeof(*contents));
+        if (!contents) return VT_CLIPBOARD_RESULT_IO_ERROR;
+    }
+    for (size_t i = 0; i < count; i++) {
+        contents[i].mime = source[i].mime.ptr;
+        contents[i].mime_length = source[i].mime.len;
+        contents[i].data = source[i].data.ptr;
+        contents[i].data_length = source[i].data.len;
+    }
+    *out = contents;
+    return VT_CLIPBOARD_RESULT_SUCCESS;
+}
+
+static void clipboard_write_callback(GhosttyTerminal terminal, void *userdata,
+                                     const GhosttyClipboardWrite *write) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    if (!write || !write->reply) return;
+    GhosttyClipboardWriteReply response = GHOSTTY_INIT_SIZED(GhosttyClipboardWriteReply);
+    response.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
+    if (!vt || !vt->clipboard_host_set || !vt->clipboard_host.write) {
+        write->reply(write, &response);
+        return;
+    }
+    VtClipboardContent stack_contents[8];
+    VtClipboardContent *contents = NULL;
+    VtClipboardResult prepared = vt_copy_clipboard_contents(
+        write->contents, write->contents_len, stack_contents,
+        sizeof(stack_contents) / sizeof(stack_contents[0]), &contents);
+    if (prepared != VT_CLIPBOARD_RESULT_SUCCESS) {
+        response.result = write_result_from_host(prepared);
+        write->reply(write, &response);
+        return;
+    }
+    bool remember = false;
+    VtClipboardResult result = vt->clipboard_host.write(
+        vt->clipboard_host.userdata, (VtClipboardLocation)write->location,
+        contents, write->contents_len, (const char *)write->name.ptr,
+        write->name.len, write->granted, write->can_remember, &remember);
+    if (contents != stack_contents) free(contents);
+    response.result = write_result_from_host(result);
+    response.remember = response.result == GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS &&
+                        write->can_remember && remember;
+    write->reply(write, &response);
+}
+
+// Mirrors TerminalKittyClipboard.isTextMime so requested text aliases can be
+// echoed back verbatim; upstream only serves exact requested MIME matches.
+static bool is_text_mime(const uint8_t *mime, size_t len) {
+    if (!mime) return false;
+    size_t start = 0, end = len;
+    while (start < end && mime[start] <= 0x20) start++;
+    while (end > start && mime[end - 1] <= 0x20) end--;
+    const uint8_t *value = mime + start;
+    size_t value_len = end - start;
+    if ((value_len == 11 && memcmp(value, "UTF8_STRING", 11) == 0) ||
+        (value_len == 4 && memcmp(value, "TEXT", 4) == 0) ||
+        (value_len == 6 && memcmp(value, "STRING", 6) == 0))
+        return true;
+    size_t base_len = value_len;
+    for (size_t i = 0; i < value_len; i++) {
+        if (value[i] == ';') {
+            base_len = i;
+            break;
+        }
+    }
+    while (base_len && value[base_len - 1] <= 0x20) base_len--;
+    if (base_len != 10) return false;
+    static const char text_plain[] = "text/plain";
+    for (size_t i = 0; i < 10; i++) {
+        uint8_t c = value[i];
+        if (c >= 'A' && c <= 'Z') c = (uint8_t)(c - 'A' + 'a');
+        if (c != (uint8_t)text_plain[i]) return false;
+    }
+    return true;
+}
+
+static void clipboard_read_callback(GhosttyTerminal terminal, void *userdata,
+                                    const GhosttyClipboardRead *read) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    if (!read || !read->reply) return;
+    GhosttyClipboardReadReply response = GHOSTTY_INIT_SIZED(GhosttyClipboardReadReply);
+    response.result = GHOSTTY_CLIPBOARD_READ_RESULT_DENIED;
+    static const char text_mime[] = "text/plain";
+    GhosttyClipboardContent contents[8];
+    size_t contents_len = 0;
+    GhosttyString available_mime = {
+        .ptr = (const uint8_t *)text_mime,
+        .len = sizeof(text_mime) - 1,
+    };
+    size_t text_length = 0;
+    bool available = false;
+    bool remember = false;
+    if (vt && vt->clipboard_host_set && vt->clipboard_host.read) {
+        const char *mimes[8];
+        size_t mime_lengths[8];
+        size_t mimes_len = read->mimes_len;
+        if (mimes_len > 8) mimes_len = 8;
+        for (size_t i = 0; i < mimes_len; i++) {
+            mimes[i] = (const char *)read->mimes[i].ptr;
+            mime_lengths[i] = read->mimes[i].len;
+        }
+        VtClipboardResult result = vt->clipboard_host.read(
+            vt->clipboard_host.userdata, (VtClipboardLocation)read->location,
+            mimes, mime_lengths, mimes_len, read->list,
+            (const char *)read->name.ptr, read->name.len, read->granted,
+            read->can_remember, vt->clipboard_read_text, VT_CLIPBOARD_TEXT_LIMIT,
+            &text_length, &available, &remember);
+        if (text_length > VT_CLIPBOARD_TEXT_LIMIT) result = VT_CLIPBOARD_RESULT_IO_ERROR;
+        response.result = read_result_from_host(result);
+        if (response.result == GHOSTTY_CLIPBOARD_READ_RESULT_SUCCESS) {
+            for (size_t i = 0; i < mimes_len; i++) {
+                const uint8_t *mime = read->mimes[i].ptr;
+                size_t mime_len = read->mimes[i].len;
+                if (!is_text_mime(mime, mime_len)) continue;
+                bool duplicate = false;
+                for (size_t j = 0; j < contents_len; j++) {
+                    if (contents[j].mime.len == mime_len &&
+                        memcmp(contents[j].mime.ptr, mime, mime_len) == 0) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (duplicate) continue;
+                contents[contents_len++] = (GhosttyClipboardContent){
+                    .mime = { .ptr = mime, .len = mime_len },
+                    .data = { .ptr = vt->clipboard_read_text, .len = text_length },
+                };
+            }
+            if (contents_len == 0 && (text_length > 0 || available)) {
+                contents[contents_len++] = (GhosttyClipboardContent){
+                    .mime = { .ptr = (const uint8_t *)text_mime, .len = sizeof(text_mime) - 1 },
+                    .data = { .ptr = vt->clipboard_read_text, .len = text_length },
+                };
+            }
+            if (contents_len > 0) {
+                response.contents = contents;
+                response.contents_len = contents_len;
+            }
+            if (read->list && available) {
+                response.available = &available_mime;
+                response.available_len = 1;
+            }
+            response.remember = read->can_remember && remember;
+        }
+    }
+    read->reply(read, &response);
+}
+
+static bool apply_clipboard_options(GhosttyTerminal terminal, GhosttyVt *vt) {
+    size_t max_bytes = VT_CLIPBOARD_WRITE_MAX_BYTES;
+    if (ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE_MAX_BYTES,
+                             &max_bytes) != GHOSTTY_SUCCESS)
+        return false;
+    if (!vt->clipboard_host_set) {
+        return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, NULL) == GHOSTTY_SUCCESS &&
+               ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ, NULL) == GHOSTTY_SUCCESS;
+    }
+    return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE,
+                                clipboard_write_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ,
+                                clipboard_read_callback) == GHOSTTY_SUCCESS;
+}
+
 static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
     uint64_t image_limit = VT_KITTY_IMAGE_STORAGE_LIMIT;
     size_t apc_limit = VT_KITTY_APC_MAX_BYTES;
@@ -679,7 +879,8 @@ static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
                                 NULL) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM,
-                                NULL) == GHOSTTY_SUCCESS;
+                                NULL) == GHOSTTY_SUCCESS &&
+           apply_clipboard_options(terminal, vt);
 }
 
 static bool finish_batch(GhosttyVt *vt) {
@@ -869,21 +1070,31 @@ GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height)
     return vt;
 }
 
+static bool ensure_stream_mode(GhosttyVt *vt);
+
 void vt_destroy(GhosttyVt *vt) {
     if (!vt) return;
     ghostty_mouse_event_free(vt->mouse_event);
     ghostty_mouse_encoder_free(vt->mouse_encoder);
     ghostty_key_event_free(vt->key_event);
     ghostty_key_encoder_free(vt->key_encoder);
+    // Free userdata only after the terminal so any teardown callback still sees it.
     ghostty_terminal_free(vt->terminal);
     ghostty_render_state_image_iterator_free(vt->image_iterator);
     ghostty_render_state_free(vt->render_state);
+    if (vt->clipboard_host_set && vt->clipboard_host.free_userdata)
+        vt->clipboard_host.free_userdata(vt->clipboard_host.userdata);
     free(vt->stream_replies);
     free(vt);
 }
 
 bool vt_feed(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
     if (!vt || (!bytes && len)) return false;
+    if (vt->clipboard_host_set) {
+        if (!ensure_stream_mode(vt) || vt->stream_fatal) return false;
+        if (VT_STREAM_REPLY_LIMIT - vt->stream_used < VT_STREAM_REPLY_RESERVE)
+            return false;
+    }
     if (len) ghostty_terminal_vt_write(vt->terminal, bytes, len);
     if (len) scan_osc99(vt, bytes, len);
     if (len) scan_osc52(vt, bytes, len);
@@ -976,6 +1187,74 @@ VtFeedStatus vt_feed_chunked(GhosttyVt *vt, const uint8_t *bytes, size_t len,
     *consumed = written;
     if (vt->stream_fatal) return VT_FEED_STATUS_FATAL;
     return written == len ? VT_FEED_STATUS_OK : VT_FEED_STATUS_PAUSED;
+}
+
+bool vt_set_clipboard_host(GhosttyVt *vt, const VtClipboardHost *host) {
+    if (!vt) {
+        if (host && host->free_userdata) host->free_userdata(host->userdata);
+        return false;
+    }
+    if (vt->clipboard_host_set && vt->clipboard_host.free_userdata)
+        vt->clipboard_host.free_userdata(vt->clipboard_host.userdata);
+    memset(&vt->clipboard_host, 0, sizeof(vt->clipboard_host));
+    vt->clipboard_host_set = host != NULL;
+    if (host) vt->clipboard_host = *host;
+    if (!apply_clipboard_options(vt->terminal, vt)) {
+        if (vt->clipboard_host.free_userdata)
+            vt->clipboard_host.free_userdata(vt->clipboard_host.userdata);
+        memset(&vt->clipboard_host, 0, sizeof(vt->clipboard_host));
+        vt->clipboard_host_set = false;
+        (void)apply_clipboard_options(vt->terminal, vt);
+        return false;
+    }
+    return true;
+}
+
+struct PasteTextSource {
+    const uint8_t *text;
+    size_t length;
+};
+
+static bool paste_text_read(void *userdata, GhosttyString mime, GhosttyWriter writer) {
+    struct PasteTextSource *source = userdata;
+    if (!source || !writer.write) return false;
+    if (mime.len != 10 || memcmp(mime.ptr, "text/plain", 10) != 0) return false;
+    return writer.write(writer.userdata, source->text, source->length);
+}
+
+int vt_paste_text(GhosttyVt *vt, const uint8_t *text, size_t len, bool allow_unsafe,
+                  bool *pasted) {
+    if (pasted) *pasted = false;
+    if (!vt || (!text && len) || len > VT_PASTE_TEXT_LIMIT) return -1;
+    static const uint8_t empty_text[] = {0};
+    if (!text) text = empty_text;
+    if (!ensure_stream_mode(vt) || vt->stream_fatal) return -1;
+    // Reserve enough stream space for pasted text plus framing/event overhead.
+    if (vt->stream_used > VT_STREAM_REPLY_LIMIT - 1024 ||
+        len > VT_STREAM_REPLY_LIMIT - vt->stream_used - 1024)
+        return -1;
+    static const char text_mime[] = "text/plain";
+    GhosttyString mimes[1] = {{ .ptr = (const uint8_t *)text_mime, .len = sizeof(text_mime) - 1 }};
+    struct PasteTextSource source = { .text = text, .length = len };
+    GhosttyPaste request = GHOSTTY_INIT_SIZED(GhosttyPaste);
+    request.location = GHOSTTY_CLIPBOARD_LOCATION_STANDARD;
+    request.source = GHOSTTY_PASTE_SOURCE_CLIPBOARD;
+    request.mimes = mimes;
+    request.mimes_len = 1;
+    request.reader.read = paste_text_read;
+    request.reader.userdata = &source;
+    request.allow_unsafe = allow_unsafe;
+    bool wrote = false;
+    GhosttyResult result = ghostty_terminal_paste(vt->terminal, &request, &wrote);
+    if (vt->stream_fatal) return -1;
+    if (pasted) *pasted = wrote;
+    switch (result) {
+    case GHOSTTY_SUCCESS: return 0;
+    case GHOSTTY_REJECTED: return 2;
+    case GHOSTTY_OUT_OF_MEMORY:
+    case GHOSTTY_IO_ERROR: return -1;
+    default: return -1;
+    }
 }
 
 bool vt_resize(GhosttyVt *vt, int cols, int rows) {
@@ -1348,11 +1627,13 @@ uint8_t *vt_copy_hyperlink(GhosttyVt *vt, int x, int y, size_t *length) {
 }
 
 size_t vt_reply_count(const GhosttyVt *vt) {
-    return vt ? vt->used : 0;
+    if (!vt) return 0;
+    return vt->stream_mode ? vt->stream_used : vt->used;
 }
 
 size_t vt_drain(GhosttyVt *vt, uint8_t out[VT_REPLY_LIMIT]) {
     if (!vt || !out) return 0;
+    if (vt->stream_mode) return vt_stream_drain(vt, out, VT_REPLY_LIMIT);
     size_t len = vt->used;
     memcpy(out, vt->replies, len);
     vt->used = 0;

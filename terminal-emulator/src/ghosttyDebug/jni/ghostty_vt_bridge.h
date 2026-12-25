@@ -8,10 +8,11 @@
 #define VT_REPLY_LIMIT 4096
 
 // Chunked feed keeps each parser call bounded and reserves reply space before
-// consuming input that can generate replies.
+// consuming input that can generate replies. The reserve covers the worst-case
+// encoded 64 KiB Kitty read reply with maximal id/password/MIME metadata (~107 KiB).
 #define VT_FEED_CHUNK_LIMIT 4096u
 #define VT_STREAM_REPLY_LIMIT (256u * 1024u)
-#define VT_STREAM_REPLY_RESERVE (32u * 1024u)
+#define VT_STREAM_REPLY_RESERVE (128u * 1024u)
 #define VT_KEY_TEXT_LIMIT 256
 #define VT_KEY_OUTPUT_LIMIT 128
 
@@ -88,6 +89,12 @@ typedef enum {
 // overhead plus 87384-byte encoded payload cap.
 #define VT_CLIPBOARD_OSC52_MAX 4u
 #define VT_CLIPBOARD_OSC52_MAX_BYTES 87389u
+// Kitty OSC 5522 write transactions are capped well below upstream's 64 MiB default.
+#define VT_CLIPBOARD_WRITE_MAX_BYTES 65536u
+#define VT_CLIPBOARD_WRITE_MAX_CONTENTS 128u
+#define VT_CLIPBOARD_TEXT_LIMIT 65536u
+#define VT_PASTE_TEXT_LIMIT 65536u
+#define VT_MODE_KITTY_PASTE_EVENTS 5522u
 #define VT_FOCUS_OUTPUT_LIMIT 8u
 #define VT_COLOR_SCHEME_OUTPUT_LIMIT 16u
 #define VT_MOUSE_OUTPUT_LIMIT 128u
@@ -96,8 +103,63 @@ typedef enum {
 #define VT_MODE_REPORT_COLOR_SCHEME 2031u
 #define VT_MODE_IN_BAND_SIZE_REPORTS 2048u
 
+// Clipboard decisions made synchronously by the embedder. The native parser
+// only forwards decoded requests; host callbacks must copy any data they want
+// to retain because request buffers are borrowed for the call only.
+typedef enum {
+    VT_CLIPBOARD_LOCATION_STANDARD = 0,
+    VT_CLIPBOARD_LOCATION_SELECTION = 1,
+    VT_CLIPBOARD_LOCATION_PRIMARY = 2,
+} VtClipboardLocation;
+
+typedef enum {
+    VT_CLIPBOARD_RESULT_SUCCESS = 0,
+    VT_CLIPBOARD_RESULT_DENIED = 1,
+    VT_CLIPBOARD_RESULT_UNSUPPORTED = 2,
+    VT_CLIPBOARD_RESULT_BUSY = 3,
+    VT_CLIPBOARD_RESULT_INVALID_DATA = 4,
+    VT_CLIPBOARD_RESULT_IO_ERROR = 5,
+} VtClipboardResult;
+
+typedef struct {
+    const uint8_t *mime;
+    size_t mime_length;
+    const uint8_t *data;
+    size_t data_length;
+} VtClipboardContent;
+
+typedef struct {
+    void *userdata;
+    void (*free_userdata)(void *userdata);
+    // Synchronous read decision. On success fill text_out/text_length and the
+    // available/remember flags. text_length may be zero for list-only replies.
+    VtClipboardResult (*read)(void *userdata, VtClipboardLocation location,
+                              const char *const *mimes, const size_t *mime_lengths,
+                              size_t mimes_len, bool list, const char *name,
+                              size_t name_length, bool granted, bool can_remember,
+                              uint8_t *text_out, size_t text_capacity,
+                              size_t *text_length, bool *available, bool *remember);
+    // Synchronous write decision. contents_len == 0 clears the destination.
+    VtClipboardResult (*write)(void *userdata, VtClipboardLocation location,
+                               const VtClipboardContent *contents, size_t contents_len,
+                               const char *name, size_t name_length, bool granted,
+                               bool can_remember, bool *remember);
+} VtClipboardHost;
+
 // One serialized owner. No callback crosses into Java or writes to a PTY.
 typedef struct GhosttyVt GhosttyVt;
+
+// Installs synchronous clipboard/read-write policy handlers and enables Kitty
+// mode 5522 paste events. Passing NULL clears the handlers. On both success and
+// failure the previous and new host userdata are released via free_userdata
+// exactly once before returning; callers must not free userdata after a call.
+bool vt_set_clipboard_host(GhosttyVt *vt, const VtClipboardHost *host);
+// Paste text as the user clipboard action. Returns 0 pasted/nothing, 2 unsafe
+// rejected when allow_unsafe is false, or -1 invalid/io error. The Android JNI
+// path passes allow_unsafe=true (legacy policy); libghostty-vt still sanitizes
+// unsafe bytes and applies mode 5522 events or mode 2004 framing.
+int vt_paste_text(GhosttyVt *vt, const uint8_t *text, size_t len, bool allow_unsafe,
+                  bool *pasted);
 
 GhosttyVt *vt_create(int cols, int rows);
 GhosttyVt *vt_create_pixels(int cols, int rows, int cell_width, int cell_height);
@@ -179,8 +241,11 @@ uint8_t *vt_copy_hyperlink(GhosttyVt *vt, int x, int y, size_t *length);
 
 // Feed/resize overflow discards the whole pending batch after mutation;
 // never replay it. Drain after create and each mutation, including reset.
+// With a clipboard host installed vt_feed uses the bounded stream reply queue
+// and returns false without consuming input when its reserve is already used.
 bool vt_feed(GhosttyVt *vt, const uint8_t *bytes, size_t len);
 size_t vt_reply_count(const GhosttyVt *vt);
+// Drains at most VT_REPLY_LIMIT bytes; in stream mode call in a loop until zero.
 size_t vt_drain(GhosttyVt *vt, uint8_t out[VT_REPLY_LIMIT]);
 
 typedef enum {

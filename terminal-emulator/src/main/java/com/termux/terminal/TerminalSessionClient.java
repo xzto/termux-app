@@ -38,18 +38,21 @@ public interface TerminalSessionClient {
     /** Whether this client can show an explicit main-thread confirmation dialog for a clipboard write. */
     default boolean canConfirmClipboardWrites(@NonNull TerminalSession session) { return false; }
 
-    /** Ask the user to confirm a pending OSC 52 write or clear; cancel it on dismissal. */
+    /** Ask the user to confirm a pending OSC 52/Kitty clipboard write or clear; cancel it on dismissal. */
     default void onClipboardWriteRequested(@NonNull TerminalSession session, long pendingRequestId,
                                            @NonNull TerminalClipboardRequest request) { }
 
-    /** Called on the main thread only after explicit confirmation; performs the actual clipboard write. */
-    default void onClipboardWrite(@NonNull TerminalSession session,
-                                  @NonNull TerminalClipboardRequest request) { }
+    /**
+     * Called on the main thread only after explicit confirmation; performs the actual clipboard
+     * write. Returns true only when Android accepted the write.
+     */
+    default boolean onClipboardWrite(@NonNull TerminalSession session,
+                                     @NonNull TerminalClipboardRequest request) { return false; }
 
     /** Called when pending clipboard requests are cancelled or cleared by reset, close or policy changes. */
     default void onClipboardRequestsCleared(@NonNull TerminalSession session) { }
 
-    /** Clipboard text for an explicitly enabled read on the main thread; null replies empty. */
+    /** Clipboard text for an explicitly enabled OSC 52/Kitty read on the main thread; null replies empty. */
     @Nullable
     default String readClipboardForOsc52(@NonNull TerminalSession session, @NonNull String selection) { return null; }
 

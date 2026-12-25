@@ -25,6 +25,9 @@ public class TerminalSessionClipboardTest extends TestCase {
     private static final class FakeBackend implements SessionBackend {
         final List<TerminalClipboardCapture> pendingClipboard = new ArrayList<>();
         boolean clipboardResetEvent;
+        boolean pasteSupported;
+        String pastedText;
+        int pasteCalls;
         int closes;
 
         void enqueue(String content, GhosttyOscProtocol.Terminator terminator) {
@@ -56,6 +59,11 @@ public class TerminalSessionClipboardTest extends TestCase {
             clipboardResetEvent = false;
             return value;
         }
+        @Override public boolean pasteText(String text) {
+            pasteCalls++;
+            pastedText = text;
+            return pasteSupported;
+        }
         @Override public void complete(int exitStatus) { }
         @Override public void close() { closes++; }
     }
@@ -80,6 +88,8 @@ public class TerminalSessionClipboardTest extends TestCase {
         final AtomicInteger finishes = new AtomicInteger();
         final List<byte[]> writes = new ArrayList<>();
         boolean canConfirm = true;
+        boolean writeSucceeds = true;
+        RuntimeException writeFailure;
         String clipboardText;
         int clipboardReads;
         final FakeBackend backend;
@@ -99,7 +109,8 @@ public class TerminalSessionClipboardTest extends TestCase {
                         case "onClipboardWrite":
                             clipboardWrites.add((TerminalClipboardRequest) args[1]);
                             order.add("write");
-                            break;
+                            if (writeFailure != null) throw writeFailure;
+                            return writeSucceeds;
                         case "onClipboardRequestsCleared":
                             clears.incrementAndGet();
                             order.add("cleared");
@@ -464,6 +475,215 @@ public class TerminalSessionClipboardTest extends TestCase {
             backend.close();
         }
         assertTrue(backend.takeClipboardRequests().isEmpty());
+    }
+
+
+    public void testKittyReadUsesExistingPolicyAndStrictMimes() {
+        OpenSession denied = new OpenSession();
+        denied.clipboardText = "Hello";
+        TerminalKittyClipboard.ReadResult result = denied.session.readClipboardForKitty(
+            0, new String[]{"text/plain"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_DENIED, result.status);
+        assertEquals(0, denied.clipboardReads);
+
+        OpenSession open = new OpenSession();
+        open.session.setClipboardReadsEnabled(true);
+        open.clipboardText = "Hello";
+        result = open.session.readClipboardForKitty(0, new String[]{"text/plain"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertEquals("Hello", result.text);
+        assertTrue(result.available);
+        assertEquals(1, open.clipboardReads);
+
+        result = open.session.readClipboardForKitty(0, new String[]{"image/png"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_UNSUPPORTED, result.status);
+        assertEquals(1, open.clipboardReads);
+
+        result = open.session.readClipboardForKitty(0, new String[0], true, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertTrue(result.available);
+        assertNull(result.text);
+
+        OpenSession granted = new OpenSession();
+        granted.clipboardText = "Pasted";
+        result = granted.session.readClipboardForKitty(0, new String[]{"text/plain"}, false, "app", true, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertEquals("Pasted", result.text);
+        assertEquals(1, granted.clipboardReads);
+
+        OpenSession rateLimited = new OpenSession();
+        rateLimited.session.setClipboardReadsEnabled(true);
+        rateLimited.clipboardText = "Hello";
+        int requests = TerminalProtocolPolicy.CLIPBOARD_READ_BURST + 1;
+        TerminalKittyClipboard.ReadResult last = null;
+        for (int i = 0; i < requests; i++) {
+            last = rateLimited.session.readClipboardForKitty(
+                0, new String[]{"text/plain"}, false, "app", false, false);
+        }
+        assertEquals(TerminalKittyClipboard.RESULT_BUSY, last.status);
+        assertEquals(TerminalProtocolPolicy.CLIPBOARD_READ_BURST, rateLimited.clipboardReads);
+
+        OpenSession selection = new OpenSession();
+        selection.session.setClipboardReadsEnabled(true);
+        selection.session.setClipboardAllowedSelections("c");
+        selection.clipboardText = "Hello";
+        result = selection.session.readClipboardForKitty(1, new String[]{"text/plain"}, false, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_DENIED, result.status);
+    }
+
+    public void testKittyWriteConfirmationAndMimeValidation() {
+        OpenSession disabled = new OpenSession();
+        TerminalKittyClipboard.WriteResult result = disabled.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("Hello")}, "app", false, true);
+        assertEquals(TerminalKittyClipboard.RESULT_DENIED, result.status);
+        assertTrue(disabled.prompts.isEmpty());
+
+        OpenSession open = new OpenSession();
+        open.session.setClipboardWritesEnabled(true);
+        result = open.session.writeClipboardForKitty(
+            0, new String[]{"text/plain", "TEXT", "UTF8_STRING"},
+            new byte[][]{bytes("Hello"), bytes("Hello"), bytes("Hello")}, "app", false, true);
+        assertEquals(TerminalKittyClipboard.RESULT_BUSY, result.status);
+        assertEquals(1, open.prompts.size());
+        assertEquals(TerminalClipboardRequest.Kind.WRITE, open.prompts.get(0).request.kind);
+        assertEquals("Hello", open.prompts.get(0).request.text);
+        assertTrue(open.clipboardWrites.isEmpty());
+        assertTrue(open.session.confirmClipboardWrite(open.prompts.get(0).id));
+        assertEquals(1, open.clipboardWrites.size());
+        assertEquals("Hello", open.clipboardWrites.get(0).text);
+
+        result = open.session.writeClipboardForKitty(
+            0, new String[0], new byte[0][], "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_BUSY, result.status);
+        assertEquals(TerminalClipboardRequest.Kind.CLEAR, open.prompts.get(1).request.kind);
+
+        int prompts = open.prompts.size();
+        result = open.session.writeClipboardForKitty(
+            0, new String[]{"image/png"}, new byte[][]{bytes("PNG")}, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_UNSUPPORTED, result.status);
+        assertEquals(prompts, open.prompts.size());
+
+        result = open.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{{(byte) 0xff}}, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_INVALID_DATA, result.status);
+
+        result = open.session.writeClipboardForKitty(
+            0, new String[]{"text/plain", "text/html"},
+            new byte[][]{bytes("a"), bytes("b")}, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_UNSUPPORTED, result.status);
+
+        OpenSession granted = new OpenSession();
+        granted.session.setClipboardWritesEnabled(true);
+        result = granted.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("Direct")}, "app", true, true);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertFalse(result.remember);
+        assertTrue(granted.prompts.isEmpty());
+        assertEquals(1, granted.clipboardWrites.size());
+        assertEquals("Direct", granted.clipboardWrites.get(0).text);
+    }
+
+    public void testKittyGrantedWriteRequiresSuccessAndMainThread() throws Exception {
+        OpenSession failed = new OpenSession();
+        failed.session.setClipboardWritesEnabled(true);
+        failed.writeSucceeds = false;
+        TerminalKittyClipboard.WriteResult result = failed.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("Direct")}, "app", true, true);
+        assertEquals(TerminalKittyClipboard.RESULT_DENIED, result.status);
+        assertFalse(result.remember);
+        assertEquals(1, failed.clipboardWrites.size());
+
+        OpenSession throwing = new OpenSession();
+        throwing.session.setClipboardWritesEnabled(true);
+        throwing.writeFailure = new IllegalStateException("clipboard failure");
+        result = throwing.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("Direct")}, "app", true, true);
+        assertEquals(TerminalKittyClipboard.RESULT_IO_ERROR, result.status);
+        assertFalse(result.remember);
+
+        OpenSession worker = new OpenSession();
+        worker.session.setClipboardWritesEnabled(true);
+        java.util.concurrent.atomic.AtomicReference<TerminalKittyClipboard.WriteResult> workerResult =
+            new java.util.concurrent.atomic.AtomicReference<>();
+        Thread thread = new Thread(() -> workerResult.set(worker.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("Direct")}, "app", true, true)));
+        thread.start();
+        thread.join();
+        assertEquals(TerminalKittyClipboard.RESULT_DENIED, workerResult.get().status);
+        assertFalse(workerResult.get().remember);
+        assertTrue(worker.clipboardWrites.isEmpty());
+    }
+
+    public void testKittyDeferredWriteCoalescesRetries() {
+        OpenSession open = new OpenSession();
+        open.session.setClipboardWritesEnabled(true);
+        TerminalKittyClipboard.WriteResult first = open.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("first")}, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_BUSY, first.status);
+        long firstId = open.prompts.get(0).id;
+        TerminalKittyClipboard.WriteResult second = open.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("second")}, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_BUSY, second.status);
+        assertEquals(1, open.clears.get());
+        assertEquals(2, open.prompts.size());
+        long secondId = open.prompts.get(1).id;
+        assertTrue(secondId > firstId);
+        assertFalse(open.session.confirmClipboardWrite(firstId));
+        assertTrue(open.clipboardWrites.isEmpty());
+        assertTrue(open.session.confirmClipboardWrite(secondId));
+        assertEquals(1, open.clipboardWrites.size());
+        assertEquals("second", open.clipboardWrites.get(0).text);
+    }
+
+    public void testAlwaysAllowBypassesPromptsAndRespectsEnableToggle() {
+        OpenSession open = new OpenSession();
+        open.session.setClipboardWritesEnabled(true);
+        open.session.setClipboardWritesAlwaysAllowed(true);
+        TerminalKittyClipboard.WriteResult result = open.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("Direct")}, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertTrue(open.prompts.isEmpty());
+        assertEquals(1, open.clipboardWrites.size());
+
+        result = open.session.writeClipboardForKitty(
+            0, new String[0], new byte[0][], "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_SUCCESS, result.status);
+        assertTrue(open.prompts.isEmpty());
+        assertEquals(2, open.clipboardWrites.size());
+
+        open.session.setClipboardWritesEnabled(false);
+        result = open.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("Denied")}, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_DENIED, result.status);
+        open.session.setClipboardWritesEnabled(true);
+        open.session.setClipboardWritesAlwaysAllowed(false);
+        result = open.session.writeClipboardForKitty(
+            0, new String[]{"text/plain"}, new byte[][]{bytes("Prompt")}, "app", false, false);
+        assertEquals(TerminalKittyClipboard.RESULT_BUSY, result.status);
+        assertEquals(1, open.prompts.size());
+        assertEquals(2, open.clipboardWrites.size());
+    }
+
+    public void testAlwaysAllowWritesOsc52WithoutPrompt() {
+        OpenSession open = new OpenSession();
+        open.session.setClipboardWritesEnabled(true);
+        open.session.setClipboardWritesAlwaysAllowed(true);
+        open.backend.enqueue("52;c;SGVsbG8=", true);
+        open.sync();
+        assertTrue(open.prompts.isEmpty());
+        assertEquals(1, open.clipboardWrites.size());
+        assertEquals("Hello", open.clipboardWrites.get(0).text);
+    }
+
+    public void testNativePasteDelegatesToBackend() {
+        OpenSession open = new OpenSession();
+        open.backend.pasteSupported = false;
+        assertFalse(open.session.pasteText("line\ncontrol\033"));
+        assertEquals(1, open.backend.pasteCalls);
+        open.backend.pasteSupported = true;
+        assertTrue(open.session.pasteText("line\ncontrol\033"));
+        assertEquals("line\ncontrol\033", open.backend.pastedText);
+        assertFalse(open.session.pasteText(null));
     }
 
 }

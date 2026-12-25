@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.DialogInterface;
 import android.os.Looper;
 
@@ -272,19 +273,129 @@ public class TermuxTerminalSessionActivityClientClipboardTest {
 
         Assert.assertFalse(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertFalse(mProperties.areTerminalClipboardWritesEnabled());
+        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(activity);
+        Assert.assertNotNull(preferences);
+        Assert.assertFalse(preferences.areTerminalClipboardWritesAlwaysAllowed());
         TerminalClipboard.applyPolicy(activity, session);
         Assert.assertFalse(policyBoolean(session, "clipboardReadsEnabled"));
         Assert.assertFalse(policyBoolean(session, "clipboardWritesEnabled"));
+        Assert.assertFalse(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
 
         TerminalTestProperties.setProperty(mProperties,
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_READS, "true");
         TerminalTestProperties.setProperty(mProperties,
             TermuxPropertyConstants.KEY_TERMINAL_CLIPBOARD_WRITES, "true");
+        preferences.setTerminalClipboardWritesAlwaysAllowed(true);
         Assert.assertTrue(mProperties.areTerminalClipboardReadsEnabled());
         Assert.assertTrue(mProperties.areTerminalClipboardWritesEnabled());
+        Assert.assertTrue(TermuxAppSharedPreferences.build(activity)
+            .areTerminalClipboardWritesAlwaysAllowed());
         TerminalClipboard.applyPolicy(activity, session);
         Assert.assertTrue(policyBoolean(session, "clipboardReadsEnabled"));
         Assert.assertTrue(policyBoolean(session, "clipboardWritesEnabled"));
+        Assert.assertTrue(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
+    }
+
+
+    @Test
+    public void kittyWriteReportsBusyThenWritesAfterConfirmation() throws Exception {
+        TermuxActivity activity = buildVisibleActivity();
+        TermuxTerminalSessionActivityClient client = new TermuxTerminalSessionActivityClient(activity);
+        TerminalSession session = newSession(client);
+        ClipboardManager manager = clipboard(activity);
+        manager.setPrimaryClip(ClipData.newPlainText("before", "before"));
+
+        Field policyField = TerminalSession.class.getDeclaredField("mProtocolPolicy");
+        policyField.setAccessible(true);
+        Object policy = policyField.get(session);
+        Method setWrites = policy.getClass().getDeclaredMethod("setClipboardWritesEnabled", boolean.class);
+        setWrites.setAccessible(true);
+        setWrites.invoke(policy, true);
+
+        Method write = TerminalSession.class.getDeclaredMethod("writeClipboardForKitty",
+            int.class, String[].class, byte[][].class, String.class, boolean.class, boolean.class);
+        write.setAccessible(true);
+        Object result = write.invoke(session, 0, new String[]{"text/plain"},
+            new byte[][]{new byte[]{'H', 'i'}}, "app", false, false);
+        Field statusField = result.getClass().getDeclaredField("status");
+        statusField.setAccessible(true);
+        Assert.assertEquals(3, statusField.getInt(result));
+
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(dialog);
+        String message = Shadows.shadowOf(dialog).getMessage().toString();
+        Assert.assertTrue(message.contains("Hi"));
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertEquals("Hi", manager.getPrimaryClip().getItemAt(0).getText().toString());
+    }
+
+    @Test
+    public void alwaysAllowButtonPersistsAndSkipsFuturePrompts() throws Exception {
+        TermuxActivity activity = buildVisibleActivity();
+        TermuxTerminalSessionActivityClient client = new TermuxTerminalSessionActivityClient(activity);
+        TerminalSession session = newSession(client);
+        ClipboardManager manager = clipboard(activity);
+        manager.setPrimaryClip(ClipData.newPlainText("before", "before"));
+
+        TerminalClipboardRequest request = new TerminalClipboardRequest("c",
+            TerminalClipboardRequest.Kind.WRITE, "First");
+        long id = enqueuePendingWrite(session, request);
+        client.onClipboardWriteRequested(session, id, request);
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(dialog);
+        Assert.assertEquals("Always allow",
+            dialog.getButton(DialogInterface.BUTTON_NEUTRAL).getText().toString());
+        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertEquals("First", manager.getPrimaryClip().getItemAt(0).getText().toString());
+        Assert.assertTrue(TermuxAppSharedPreferences.build(activity)
+            .areTerminalClipboardWritesAlwaysAllowed());
+        Assert.assertTrue(policyBoolean(session, "clipboardWritesAlwaysAllowed"));
+
+        Method write = TerminalSession.class.getDeclaredMethod("writeClipboardForKitty",
+            int.class, String[].class, byte[][].class, String.class, boolean.class, boolean.class);
+        write.setAccessible(true);
+        Object result = write.invoke(session, 0, new String[]{"text/plain"},
+            new byte[][]{new byte[]{'S', 'e', 'c', 'o', 'n', 'd'}}, "app", false, false);
+        Field status = result.getClass().getDeclaredField("status");
+        status.setAccessible(true);
+        Assert.assertEquals(0, status.getInt(result));
+        Assert.assertEquals("Second", manager.getPrimaryClip().getItemAt(0).getText().toString());
+    }
+
+    @Test
+    public void backgroundAndUnavailableClipboardWritesFail() throws Exception {
+        TermuxActivity activity = buildVisibleActivity();
+        TermuxTerminalSessionActivityClient client = new TermuxTerminalSessionActivityClient(activity);
+        TerminalSession session = newSession(client);
+        ClipboardManager manager = clipboard(activity);
+        manager.setPrimaryClip(ClipData.newPlainText("before", "before"));
+        TerminalClipboardRequest request = new TerminalClipboardRequest("c",
+            TerminalClipboardRequest.Kind.WRITE, "Background");
+
+        Field visible = TermuxActivity.class.getDeclaredField("mIsVisible");
+        visible.setAccessible(true);
+        visible.setBoolean(activity, false);
+        Assert.assertFalse(client.onClipboardWrite(session, request));
+        Assert.assertEquals("before", manager.getPrimaryClip().getItemAt(0).getText().toString());
+
+        Context noClipboard = new ContextWrapper(activity) {
+            @Override
+            public Object getSystemService(String name) {
+                if (Context.CLIPBOARD_SERVICE.equals(name)) return null;
+                return super.getSystemService(name);
+            }
+        };
+        Assert.assertFalse(TerminalClipboard.apply(noClipboard, request));
+
+        boolean[] offMainResult = new boolean[1];
+        Thread worker = new Thread(() ->
+            offMainResult[0] = TerminalClipboard.apply(activity, request));
+        worker.start();
+        worker.join();
+        Assert.assertFalse(offMainResult[0]);
+        Assert.assertEquals("before", manager.getPrimaryClip().getItemAt(0).getText().toString());
     }
 
 }

@@ -219,7 +219,8 @@
             <string name="termux_terminal_clipboard_prompt_bytes">Size: %1$d bytes</string>
             <string name="termux_terminal_clipboard_prompt_clear">The terminal program asks to clear this clipboard selection.</string>
             <string name="termux_terminal_clipboard_prompt_truncated">[truncated: showing first %1$d of %2$d characters]</string>
-            <string name="action_clipboard_allow">Allow</string>
+            <string name="action_clipboard_allow">Allow once</string>
+            <string name="action_clipboard_always_allow">Always allow</string>
 
             <!-- Keyboard Category -->
             <string name="termux_keyboard_header">Keyboard</string>

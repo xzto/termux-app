@@ -58,6 +58,7 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     static final int MODE_SYNCHRONIZED_OUTPUT = 2026;
     static final int MODE_REPORT_COLOR_SCHEME = 2031;
     static final int MODE_IN_BAND_SIZE_REPORTS = 2048;
+    static final int MODE_KITTY_PASTE_EVENTS = 5522;
 
     static final int MOUSE_ACTION_PRESS = 0;
     static final int MOUSE_ACTION_RELEASE = 1;
@@ -98,8 +99,18 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     static final int FEED_STATUS_PAUSED = 1;
     static final int FEED_STATUS_FATAL = 2;
 
+    interface ClipboardHost {
+        TerminalKittyClipboard.ReadResult readClipboard(int location, String[] mimes, boolean list,
+                                                        String name, boolean granted,
+                                                        boolean canRemember);
+        TerminalKittyClipboard.WriteResult writeClipboard(int location, String[] mimes,
+                                                          byte[][] contents, String name,
+                                                          boolean granted, boolean canRemember);
+    }
+
     private long handle;
     private boolean streamMode;
+    private ClipboardHost clipboardHost;
 
     GhosttyVt(int cols, int rows) {
         this(cols, rows, 8, 16);
@@ -240,6 +251,73 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     /** True once after an in-stream RIS cleared notifications or partial OSC 99 state. */
     synchronized boolean consumeNotificationReset() {
         return nativeConsumeNotificationReset(requireOpen());
+    }
+
+    /** Install the synchronous clipboard policy host used by OSC 52 and 5522. */
+    synchronized void setClipboardHost(ClipboardHost host) {
+        if (host == null) throw new IllegalArgumentException("host == null");
+        long vt = requireOpen();
+        clipboardHost = host;
+        if (!nativeSetClipboardHost(vt, this)) {
+            clipboardHost = null;
+            throw new IllegalStateException("VT clipboard host installation failed");
+        }
+    }
+
+    /** Paste UTF-8 clipboard text; replies are queued for the session to drain. */
+    synchronized boolean pasteText(String text) {
+        long vt = requireOpen();
+        if (text == null) return false;
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > 65536) return false;
+        // Native paste always ensures stream reply mode before emitting anything.
+        streamMode = true;
+        int result = nativePaste(vt, bytes, bytes.length);
+        return result == 0 || result == 1;
+    }
+
+    private byte[] onNativeClipboardRead(int location, byte[][] rawMimes, boolean list,
+                                         byte[] name, boolean granted, boolean canRemember) {
+        String[] mimes = new String[rawMimes == null ? 0 : rawMimes.length];
+        for (int i = 0; i < mimes.length; i++) {
+            String mime = TerminalKittyClipboard.decodeMime(rawMimes[i]);
+            mimes[i] = mime == null ? "" : mime;
+        }
+        String programName = name == null ? "" : new String(name, StandardCharsets.UTF_8);
+        TerminalKittyClipboard.ReadResult result = clipboardHost == null
+            ? TerminalKittyClipboard.ReadResult.denied()
+            : clipboardHost.readClipboard(location, mimes, list, programName, granted, canRemember);
+        byte[] text = result.text == null ? new byte[0] : result.text.getBytes(StandardCharsets.UTF_8);
+        if (text.length > 65536) return encodeReadReply(TerminalKittyClipboard.ReadResult.denied());
+        return encodeReadReply(result, text);
+    }
+
+    private static byte[] encodeReadReply(TerminalKittyClipboard.ReadResult result) {
+        return encodeReadReply(result, result.text == null ? new byte[0]
+            : result.text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] encodeReadReply(TerminalKittyClipboard.ReadResult result, byte[] text) {
+        byte[] reply = new byte[2 + text.length];
+        reply[0] = (byte) result.status;
+        reply[1] = (byte) ((result.remember ? 1 : 0) | (result.available ? 2 : 0));
+        System.arraycopy(text, 0, reply, 2, text.length);
+        return reply;
+    }
+
+    private int onNativeClipboardWrite(int location, byte[][] rawMimes, byte[][] contents,
+                                       byte[] name, boolean granted, boolean canRemember) {
+        String[] mimes = new String[rawMimes == null ? 0 : rawMimes.length];
+        for (int i = 0; i < mimes.length; i++) {
+            String mime = TerminalKittyClipboard.decodeMime(rawMimes[i]);
+            mimes[i] = mime == null ? "" : mime;
+        }
+        String programName = name == null ? "" : new String(name, StandardCharsets.UTF_8);
+        TerminalKittyClipboard.WriteResult result = clipboardHost == null
+            ? TerminalKittyClipboard.WriteResult.denied()
+            : clipboardHost.writeClipboard(location, mimes, contents, programName, granted,
+                canRemember);
+        return (result.status & 0xff) | (result.remember ? 0x100 : 0);
     }
 
     synchronized int clipboardRequestCount() {
@@ -545,6 +623,7 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
             nativeDestroy(handle);
             handle = 0;
         }
+        clipboardHost = null;
     }
 
     private static native long nativeCreate(int cols, int rows, int cellWidth, int cellHeight);
@@ -594,6 +673,8 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     private static native int nativeClipboardRequestBel(long handle, int index);
     private static native void nativeClearClipboardRequests(long handle);
     private static native boolean nativeConsumeClipboardReset(long handle);
+    private static native boolean nativeSetClipboardHost(long handle, Object host);
+    private static native int nativePaste(long handle, byte[] text, int length);
     private static native int[] nativeProgress(long handle);
     private static native boolean nativeRenderHeld(long handle);
     private static native int nativeMode(long handle, int mode);

@@ -16,6 +16,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     private final GhosttyVt vt;
     private final boolean keyboardSupported;
     private final TerminalOutput output;
+    private final TerminalSession session;
     private final GhosttyViewport viewport;
     private static final int PENDING_NOTIFICATION_LIMIT = 8;
     private static final int PENDING_CLIPBOARD_LIMIT = 4;
@@ -46,8 +47,24 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         vt = new GhosttyVt(columns, rows, cellWidth, cellHeight);
         keyboardSupported = vt.keyboardSupported();
         this.output = output;
+        this.session = output instanceof TerminalSession ? (TerminalSession) output : null;
         viewport = new GhosttyViewport(vt, this::writeMouseEvent);
         try {
+            vt.setClipboardHost(new GhosttyVt.ClipboardHost() {
+                @Override
+                public TerminalKittyClipboard.ReadResult readClipboard(int location, String[] mimes,
+                        boolean list, String name, boolean granted, boolean canRemember) {
+                    if (session == null) return TerminalKittyClipboard.ReadResult.denied();
+                    return session.readClipboardForKitty(location, mimes, list, name, granted, canRemember);
+                }
+
+                @Override
+                public TerminalKittyClipboard.WriteResult writeClipboard(int location, String[] mimes,
+                        byte[][] contents, String name, boolean granted, boolean canRemember) {
+                    if (session == null) return TerminalKittyClipboard.WriteResult.denied();
+                    return session.writeClipboardForKitty(location, mimes, contents, name, granted, canRemember);
+                }
+            });
             capture();
         } catch (RuntimeException | Error failure) {
             vt.close();
@@ -306,6 +323,10 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         output.write(data, offset, count);
     }
 
+    @Override public boolean pasteText(String text) {
+        if (completed || closed || text == null) return false;
+        return vt.pasteText(text);
+    }
     @Override public TerminalViewport getViewport() { return viewport; }
     @Override public SessionFrame getFrame() { return frame; }
     @Override public TerminalGraphics getGraphics() { return this; }

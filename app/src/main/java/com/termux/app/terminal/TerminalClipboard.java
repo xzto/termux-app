@@ -10,6 +10,7 @@ import androidx.annotation.Nullable;
 
 import com.termux.R;
 import com.termux.shared.logger.Logger;
+import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
@@ -19,7 +20,7 @@ import com.termux.terminal.TerminalSession;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
-/** Opt-in OSC 52 clipboard policy, prompts and main-thread clipboard access. */
+/** Opt-in terminal clipboard policy (OSC 52 and Kitty OSC 5522), prompts and main-thread access. */
 public final class TerminalClipboard {
 
     static final int MAX_PREVIEW_CHARS = 4096;
@@ -36,6 +37,16 @@ public final class TerminalClipboard {
         TermuxAppSharedProperties properties = TermuxAppSharedProperties.init(context);
         session.setClipboardReadsEnabled(properties.areTerminalClipboardReadsEnabled());
         session.setClipboardWritesEnabled(properties.areTerminalClipboardWritesEnabled());
+        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(context);
+        session.setClipboardWritesAlwaysAllowed(preferences != null
+            && preferences.areTerminalClipboardWritesAlwaysAllowed());
+    }
+
+    static boolean setWritesAlwaysAllowed(@NonNull Context context, boolean value) {
+        TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(context);
+        if (preferences == null) return false;
+        preferences.setTerminalClipboardWritesAlwaysAllowed(value);
+        return true;
     }
 
     /** Reapply the opt-in clipboard settings to live sessions and cancel pending prompts when disabled. */
@@ -114,18 +125,26 @@ public final class TerminalClipboard {
             || (codePoint >= 0x2066 && codePoint <= 0x2069);
     }
 
-    static void apply(@Nullable Context context, @NonNull TerminalClipboardRequest request) {
-        if (context == null || request == null) return;
+    static boolean apply(@Nullable Context context, @NonNull TerminalClipboardRequest request) {
+        if (context == null || request == null) return false;
         if (!isMainThread()) {
-            Logger.logWarn(LOG_TAG, "Ignored OSC 52 clipboard write off the main thread");
-            return;
+            Logger.logWarn(LOG_TAG, "Ignored terminal clipboard write off the main thread");
+            return false;
         }
-        ClipboardManager manager = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (manager == null) return;
-        if (request.kind == TerminalClipboardRequest.Kind.CLEAR) {
-            manager.setPrimaryClip(ClipData.newPlainText("", ""));
-        } else if (request.kind == TerminalClipboardRequest.Kind.WRITE && request.text != null) {
-            manager.setPrimaryClip(ClipData.newPlainText("OSC 52", request.text));
+        try {
+            ClipboardManager manager = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null) return false;
+            if (request.kind == TerminalClipboardRequest.Kind.CLEAR) {
+                manager.setPrimaryClip(ClipData.newPlainText("", ""));
+            } else if (request.kind == TerminalClipboardRequest.Kind.WRITE && request.text != null) {
+                manager.setPrimaryClip(ClipData.newPlainText("Terminal clipboard", request.text));
+            } else {
+                return false;
+            }
+            return true;
+        } catch (RuntimeException e) {
+            Logger.logStackTraceWithMessage(LOG_TAG, "Failed terminal clipboard write", e);
+            return false;
         }
     }
 

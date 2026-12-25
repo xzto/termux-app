@@ -26,6 +26,7 @@ final class TerminalProtocolPolicy {
 	enum ClipboardAction {
 		READ_ALLOWED,
 		EMPTY_READ_REPLY,
+		WRITE_ALLOWED,
 		WRITE_DENIED_DISABLED,
 		WRITE_DENIED_QUEUE_FULL,
 		WRITE_REQUIRES_CONFIRMATION
@@ -35,17 +36,25 @@ final class TerminalProtocolPolicy {
 		final ClipboardAction action;
 		final long pendingRequestId;
 		final byte[] replyBytes;
+		final boolean rateLimited;
 
 		ClipboardDecision(ClipboardAction action, long pendingRequestId, byte[] replyBytes) {
+			this(action, pendingRequestId, replyBytes, false);
+		}
+
+		ClipboardDecision(ClipboardAction action, long pendingRequestId, byte[] replyBytes,
+				boolean rateLimited) {
 			this.action = action;
 			this.pendingRequestId = pendingRequestId;
 			this.replyBytes = replyBytes;
+			this.rateLimited = rateLimited;
 		}
 	}
 
 	private boolean notificationsEnabled;
 	private boolean clipboardReadsEnabled;
 	private boolean clipboardWritesEnabled;
+	private boolean clipboardWritesAlwaysAllowed;
 	private String allowedClipboardSelections = GhosttyOscProtocol.DEFAULT_CLIPBOARD_SELECTION;
 
 	private int notificationTokens = NOTIFICATION_BURST;
@@ -75,6 +84,27 @@ final class TerminalProtocolPolicy {
 	void setClipboardWritesEnabled(boolean enabled) {
 		clipboardWritesEnabled = enabled;
 		if (!enabled) cancelAllPendingClipboardRequests();
+	}
+
+	boolean isClipboardReadsEnabled() {
+		return clipboardReadsEnabled;
+	}
+
+	boolean isClipboardWritesEnabled() {
+		return clipboardWritesEnabled;
+	}
+
+	boolean isClipboardWritesAlwaysAllowed() {
+		return clipboardWritesAlwaysAllowed;
+	}
+
+	void setClipboardWritesAlwaysAllowed(boolean alwaysAllowed) {
+		clipboardWritesAlwaysAllowed = alwaysAllowed;
+	}
+
+	boolean isClipboardSelectionAllowed(String selection) {
+		return selection != null && selection.length() == 1
+			&& allowedClipboardSelections.indexOf(selection.charAt(0)) >= 0;
 	}
 
 	void setClipboardAllowedSelections(String allowedSelections) {
@@ -122,13 +152,19 @@ final class TerminalProtocolPolicy {
 		if (request == null) throw new IllegalArgumentException("request");
 		switch (request.kind) {
 			case READ:
-				if (clipboardReadsEnabled && takeClipboardReadToken(nowMillis))
-					return new ClipboardDecision(ClipboardAction.READ_ALLOWED, -1L, null);
-				return new ClipboardDecision(ClipboardAction.EMPTY_READ_REPLY, -1L, request.emptyReadReply());
+				if (!clipboardReadsEnabled)
+					return new ClipboardDecision(ClipboardAction.EMPTY_READ_REPLY, -1L,
+						request.emptyReadReply());
+				if (!takeClipboardReadToken(nowMillis))
+					return new ClipboardDecision(ClipboardAction.EMPTY_READ_REPLY, -1L,
+						request.emptyReadReply(), true);
+				return new ClipboardDecision(ClipboardAction.READ_ALLOWED, -1L, null);
 			case CLEAR:
 			case WRITE:
 				if (!clipboardWritesEnabled)
 					return new ClipboardDecision(ClipboardAction.WRITE_DENIED_DISABLED, -1L, null);
+				if (clipboardWritesAlwaysAllowed)
+					return new ClipboardDecision(ClipboardAction.WRITE_ALLOWED, -1L, null);
 				if (pendingClipboardRequests.size() >= MAX_PENDING_CLIPBOARD_REQUESTS
 						|| (long) pendingClipboardBytes + request.decodedByteLength > MAX_PENDING_CLIPBOARD_BYTES)
 					return new ClipboardDecision(ClipboardAction.WRITE_DENIED_QUEUE_FULL, -1L, null);

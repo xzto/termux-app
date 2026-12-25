@@ -243,21 +243,9 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             pasteText(targetSession, text);
     }
 
-    /** Mirrors the existing emulator paste policy until the session exposes a backend-neutral paste. */
+    /** Paste through the session so native backends can emit Kitty mode 5522 events. */
     static void pasteText(@NonNull TerminalSession session, @NonNull String text) {
-        TerminalViewport viewport = session.getViewport();
-        if (viewport == null) return;
-
-        // First: Always remove escape key and C1 control characters [0x80,0x9F]:
-        text = text.replaceAll("(\u001B|[\u0080-\u009F])", "");
-        // Second: Replace all newlines (\n) or CRLF (\r\n) with carriage returns (\r).
-        text = text.replaceAll("\r?\n", "\r");
-
-        // Then: Implement bracketed paste mode if enabled:
-        boolean bracketed = viewport.isBracketedPasteMode();
-        if (bracketed) session.write("\033[200~");
-        session.write(text);
-        if (bracketed) session.write("\033[201~");
+        session.pasteText(text);
     }
 
     @Override
@@ -302,6 +290,14 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 if (resolveClipboardPrompt(pending))
                     pending.session.confirmClipboardWrite(pending.requestId);
             })
+            .setNeutralButton(R.string.action_clipboard_always_allow, (d, which) -> {
+                if (!resolveClipboardPrompt(pending)) return;
+                if (!pending.session.confirmClipboardWrite(pending.requestId)) return;
+                if (TerminalClipboard.setWritesAlwaysAllowed(mActivity, true)) {
+                    pending.session.setClipboardWritesAlwaysAllowed(true);
+                    TerminalClipboard.onPreferenceChanged(mActivity);
+                }
+            })
             .setNegativeButton(android.R.string.cancel, (d, which) -> {
                 if (resolveClipboardPrompt(pending))
                     pending.session.cancelClipboardWrite(pending.requestId);
@@ -317,13 +313,17 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     }
 
     @Override
-    public void onClipboardWrite(@NonNull TerminalSession session,
-                                 @NonNull TerminalClipboardRequest request) {
+    public boolean onClipboardWrite(@NonNull TerminalSession session,
+                                    @NonNull TerminalClipboardRequest request) {
         if (!mActivity.isVisible() || !TerminalClipboard.isMainThread()) {
-            Logger.logWarn(LOG_TAG, "Ignored OSC 52 clipboard write while activity is not foreground");
-            return;
+            Logger.logWarn(LOG_TAG, "Ignored terminal clipboard write while activity is not foreground");
+            return false;
         }
-        TerminalClipboard.apply(mActivity, request);
+        if (!TerminalClipboard.apply(mActivity, request)) {
+            Logger.logWarn(LOG_TAG, "Terminal clipboard write failed");
+            return false;
+        }
+        return true;
     }
 
     @Override

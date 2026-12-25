@@ -443,6 +443,11 @@ public final class TerminalSession extends TerminalOutput {
             mClient.onClipboardRequestsCleared(this);
     }
 
+    /** Bypass clipboard write/clear prompts after the user chose "Always allow". */
+    public void setClipboardWritesAlwaysAllowed(boolean alwaysAllowed) {
+        mProtocolPolicy.setClipboardWritesAlwaysAllowed(alwaysAllowed);
+    }
+
     public void setClipboardAllowedSelections(String selections) {
         mProtocolPolicy.setClipboardAllowedSelections(selections);
     }
@@ -467,12 +472,47 @@ public final class TerminalSession extends TerminalOutput {
         }
         TerminalClipboardRequest request = mProtocolPolicy.confirmPendingClipboardWrite(pendingRequestId);
         if (request == null || mClient == null) return false;
-        mClient.onClipboardWrite(this, request);
-        return true;
+        return performClipboardWrite(request);
+    }
+
+    private boolean performClipboardWrite(TerminalClipboardRequest request) {
+        if (mClient == null) return false;
+        try {
+            return mClient.onClipboardWrite(this, request);
+        } catch (RuntimeException e) {
+            Logger.logStackTraceWithMessage(mClient, LOG_TAG, "Failed clipboard write", e);
+            return false;
+        }
     }
 
     public boolean cancelClipboardWrite(long pendingRequestId) {
         return mProtocolPolicy.cancelPendingClipboardWrite(pendingRequestId);
+    }
+
+    /**
+     * Paste user clipboard text. Native backends apply mode 2004/5522 framing;
+     * the default Java backend preserves the legacy input rewrite.
+     */
+    public boolean pasteText(String text) {
+        if (text == null || mBackend == null || mBackendClosed || mProcessExitHandled || mShellPid <= 0)
+            return false;
+        if (!mLegacyJava) {
+            try {
+                if (!mBackend.pasteText(text)) return false;
+            } finally {
+                drainRepliesAndState();
+            }
+            return true;
+        }
+        TerminalViewport viewport = getViewport();
+        if (viewport == null) return false;
+        String sanitized = text.replaceAll("(\u001B|[\u0080-\u009F])", "")
+            .replaceAll("\r?\n", "\r");
+        boolean bracketed = viewport.isBracketedPasteMode();
+        if (bracketed) write("\033[200~");
+        write(sanitized);
+        if (bracketed) write("\033[201~");
+        return true;
     }
 
     /** Backend-neutral viewport; null before initialization. */
@@ -773,6 +813,11 @@ public final class TerminalSession extends TerminalOutput {
             case EMPTY_READ_REPLY:
                 sendClipboardReply(decision.replyBytes);
                 break;
+            case WRITE_ALLOWED:
+                if (!mBackendClosed && !mProcessExitHandled
+                        && Thread.currentThread() == mMainThread)
+                    performClipboardWrite(request);
+                break;
             case WRITE_REQUIRES_CONFIRMATION:
                 if (mBackendClosed || mProcessExitHandled || mClient == null
                         || !mClient.canConfirmClipboardWrites(this)) {
@@ -784,6 +829,93 @@ public final class TerminalSession extends TerminalOutput {
             default:
                 break;
         }
+    }
+
+    /** Synchronous Kitty clipboard (OSC 5522) read decision for the native bridge. */
+    TerminalKittyClipboard.ReadResult readClipboardForKitty(int location, String[] mimes, boolean list,
+                                                            String name, boolean granted,
+                                                            boolean canRemember) {
+        String selection = TerminalKittyClipboard.selectionForLocation(location);
+        if (selection == null || !mProtocolPolicy.isClipboardSelectionAllowed(selection))
+            return TerminalKittyClipboard.ReadResult.denied();
+        boolean wantsText = TerminalKittyClipboard.requestsText(mimes);
+        if ((mimes == null || mimes.length == 0) && !list)
+            return TerminalKittyClipboard.ReadResult.unsupported();
+        if (mimes != null && mimes.length > 0 && !wantsText)
+            return TerminalKittyClipboard.ReadResult.unsupported();
+        if (!granted) {
+            TerminalProtocolPolicy.ClipboardDecision decision =
+                mProtocolPolicy.evaluateClipboardRequest(new TerminalClipboardRequest(
+                    selection, TerminalClipboardRequest.Kind.READ, null),
+                    System.nanoTime() / 1_000_000L);
+            if (decision.action != TerminalProtocolPolicy.ClipboardAction.READ_ALLOWED) {
+                return decision.rateLimited
+                    ? TerminalKittyClipboard.ReadResult.busy()
+                    : TerminalKittyClipboard.ReadResult.denied();
+            }
+        }
+        if (mBackendClosed || mProcessExitHandled || mClient == null)
+            return TerminalKittyClipboard.ReadResult.denied();
+        String text = mClient.readClipboardForOsc52(this, selection);
+        if (text != null
+                && (text.length() > TerminalClipboardRequest.MAX_READ_REPLY_TEXT_BYTES
+                    || text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                       > TerminalClipboardRequest.MAX_READ_REPLY_TEXT_BYTES))
+            text = null;
+        boolean available = text != null;
+        return TerminalKittyClipboard.ReadResult.success(wantsText ? text : null, available, false);
+    }
+
+    /** Synchronous Kitty clipboard (OSC 5522) write decision for the native bridge. */
+    TerminalKittyClipboard.WriteResult writeClipboardForKitty(int location, String[] mimes,
+                                                              byte[][] contents, String name,
+                                                              boolean granted, boolean canRemember) {
+        String selection = TerminalKittyClipboard.selectionForLocation(location);
+        if (selection == null || !mProtocolPolicy.isClipboardSelectionAllowed(selection))
+            return TerminalKittyClipboard.WriteResult.denied();
+        TerminalKittyClipboard.ParsedWrite parsed =
+            TerminalKittyClipboard.parseWrite(selection, mimes, contents);
+        if (parsed.status != TerminalKittyClipboard.RESULT_SUCCESS)
+            return new TerminalKittyClipboard.WriteResult(parsed.status, false);
+        TerminalClipboardRequest request = parsed.request;
+        if (!mProtocolPolicy.isClipboardWritesEnabled())
+            return TerminalKittyClipboard.WriteResult.denied();
+        if (granted || mProtocolPolicy.isClipboardWritesAlwaysAllowed())
+            return writeClipboardForKittyDirect(request);
+        if (mBackendClosed || mProcessExitHandled || mClient == null
+                || !mClient.canConfirmClipboardWrites(this))
+            return TerminalKittyClipboard.WriteResult.denied();
+        // Coalesce retries so confirmation cannot stack or overwrite out of order.
+        if (mProtocolPolicy.pendingClipboardRequestCount() > 0) cancelPendingClipboardRequests();
+        TerminalProtocolPolicy.ClipboardDecision decision = mProtocolPolicy.evaluateClipboardRequest(
+            request, System.nanoTime() / 1_000_000L);
+        switch (decision.action) {
+            case WRITE_REQUIRES_CONFIRMATION:
+                mClient.onClipboardWriteRequested(this, decision.pendingRequestId, request);
+                return TerminalKittyClipboard.WriteResult.busy();
+            case WRITE_DENIED_QUEUE_FULL:
+                return TerminalKittyClipboard.WriteResult.busy();
+            default:
+                return TerminalKittyClipboard.WriteResult.denied();
+        }
+    }
+
+    private TerminalKittyClipboard.WriteResult writeClipboardForKittyDirect(
+            TerminalClipboardRequest request) {
+        if (Thread.currentThread() != mMainThread || mBackendClosed || mProcessExitHandled
+                || mClient == null)
+            return TerminalKittyClipboard.WriteResult.denied();
+        try {
+            if (!mClient.onClipboardWrite(this, request))
+                return TerminalKittyClipboard.WriteResult.denied();
+        } catch (RuntimeException e) {
+            Logger.logStackTraceWithMessage(mClient, LOG_TAG,
+                "Failed native clipboard write", e);
+            return TerminalKittyClipboard.WriteResult.ioError();
+        }
+        // Deferred confirmation never sends a positive reply back to the pinned
+        // parser, so the Android host does not record persisted password grants.
+        return TerminalKittyClipboard.WriteResult.success(false);
     }
 
     private void sendClipboardReply(byte[] reply) {

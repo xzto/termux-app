@@ -7,9 +7,223 @@
 #include "ghostty_vt_bridge.h"
 #include "ghostty_vt_graphics.h"
 
+static JavaVM *g_vm;
 static JavaVM *g_png_vm;
 static jclass g_png_class;
 static jmethodID g_png_decode;
+
+typedef struct {
+    JavaVM *vm;
+    jobject target;
+    jmethodID read_method;
+    jmethodID write_method;
+    jclass byte_array_class;
+} JniClipboardHost;
+
+static bool jni_make_byte_array(JNIEnv *env, const uint8_t *data, size_t len, jbyteArray *out) {
+    if (!out) return false;
+    *out = NULL;
+    if (len > INT_MAX) return false;
+    jbyteArray array = (*env)->NewByteArray(env, (jsize)len);
+    if (!array) return false;
+    if (len) (*env)->SetByteArrayRegion(env, array, 0, (jsize)len, (const jbyte *)data);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->DeleteLocalRef(env, array);
+        return false;
+    }
+    *out = array;
+    return true;
+}
+
+static jobjectArray jni_make_byte_arrays(JNIEnv *env, jclass byte_array_class,
+                                         const uint8_t *const *items, const size_t *lengths,
+                                         size_t count) {
+    if (!byte_array_class || count > INT_MAX) return NULL;
+    jobjectArray array = (*env)->NewObjectArray(env, (jsize)count, byte_array_class, NULL);
+    if (!array) return NULL;
+    for (size_t i = 0; i < count; i++) {
+        jbyteArray item = NULL;
+        if (!jni_make_byte_array(env, items[i], lengths[i], &item)) {
+            (*env)->DeleteLocalRef(env, array);
+            return NULL;
+        }
+        (*env)->SetObjectArrayElement(env, array, (jsize)i, item);
+        (*env)->DeleteLocalRef(env, item);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->DeleteLocalRef(env, array);
+            return NULL;
+        }
+    }
+    return array;
+}
+
+static VtClipboardResult jni_clipboard_read(void *userdata, VtClipboardLocation location,
+                                            const char *const *mimes, const size_t *mime_lengths,
+                                            size_t mimes_len, bool list, const char *name,
+                                            size_t name_length, bool granted, bool can_remember,
+                                            uint8_t *text_out, size_t text_capacity,
+                                            size_t *text_length, bool *available, bool *remember) {
+    JniClipboardHost *host = userdata;
+    if (text_length) *text_length = 0;
+    if (available) *available = false;
+    if (remember) *remember = false;
+    if (!host || !host->vm || !host->target || !host->read_method) return VT_CLIPBOARD_RESULT_DENIED;
+    if (mimes_len > 8) mimes_len = 8;
+    JNIEnv *env = NULL;
+    bool attached = false;
+    if ((*host->vm)->GetEnv(host->vm, (void **)&env, JNI_VERSION_1_6) == JNI_EDETACHED) {
+        if ((*host->vm)->AttachCurrentThread(host->vm, &env, NULL) != JNI_OK || !env)
+            return VT_CLIPBOARD_RESULT_DENIED;
+        attached = true;
+    } else if (!env) {
+        return VT_CLIPBOARD_RESULT_DENIED;
+    }
+    VtClipboardResult result = VT_CLIPBOARD_RESULT_DENIED;
+    jobjectArray mime_array = NULL;
+    jbyteArray name_array = NULL;
+    jbyteArray reply = NULL;
+    const uint8_t *mime_ptrs[8];
+    size_t mime_lens[8];
+    for (size_t i = 0; i < mimes_len; i++) {
+        mime_ptrs[i] = (const uint8_t *)mimes[i];
+        mime_lens[i] = mime_lengths[i];
+    }
+    mime_array = jni_make_byte_arrays(env, host->byte_array_class, mime_ptrs, mime_lens, mimes_len);
+    if (!mime_array || !jni_make_byte_array(env, (const uint8_t *)name, name_length, &name_array))
+        goto done;
+    jobject reply_obj = (*env)->CallObjectMethod(
+        env, host->target, host->read_method, (jint)location, mime_array,
+        list ? JNI_TRUE : JNI_FALSE, name_array, granted ? JNI_TRUE : JNI_FALSE,
+        can_remember ? JNI_TRUE : JNI_FALSE);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        goto done;
+    }
+    if (!reply_obj) goto done;
+    reply = (jbyteArray)reply_obj;
+    jsize reply_len = (*env)->GetArrayLength(env, reply);
+    if (reply_len < 2) {
+        (*env)->DeleteLocalRef(env, reply);
+        goto done;
+    }
+    jbyte header[2];
+    (*env)->GetByteArrayRegion(env, reply, 0, 2, header);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        (*env)->DeleteLocalRef(env, reply);
+        goto done;
+    }
+    int status = (uint8_t)header[0];
+    if (status < VT_CLIPBOARD_RESULT_SUCCESS || status > VT_CLIPBOARD_RESULT_IO_ERROR)
+        status = VT_CLIPBOARD_RESULT_DENIED;
+    result = (VtClipboardResult)status;
+    if (result == VT_CLIPBOARD_RESULT_SUCCESS) {
+        size_t length = (size_t)(reply_len - 2);
+        if (length > text_capacity) {
+            result = VT_CLIPBOARD_RESULT_IO_ERROR;
+        } else {
+            if (length) (*env)->GetByteArrayRegion(env, reply, 2, (jsize)length, (jbyte *)text_out);
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env);
+                result = VT_CLIPBOARD_RESULT_IO_ERROR;
+            } else {
+                if (text_length) *text_length = length;
+                if (available) *available = ((uint8_t)header[1] & 2u) != 0;
+                if (remember) *remember = ((uint8_t)header[1] & 1u) != 0;
+            }
+        }
+    }
+    (*env)->DeleteLocalRef(env, reply);
+done:
+    if (mime_array) (*env)->DeleteLocalRef(env, mime_array);
+    if (name_array) (*env)->DeleteLocalRef(env, name_array);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (attached) (*host->vm)->DetachCurrentThread(host->vm);
+    return result;
+}
+
+static VtClipboardResult jni_clipboard_write(void *userdata, VtClipboardLocation location,
+                                             const VtClipboardContent *contents,
+                                             size_t contents_len, const char *name,
+                                             size_t name_length, bool granted,
+                                             bool can_remember, bool *remember) {
+    JniClipboardHost *host = userdata;
+    if (remember) *remember = false;
+    if (!host || !host->vm || !host->target || !host->write_method) return VT_CLIPBOARD_RESULT_DENIED;
+    if (contents_len > VT_CLIPBOARD_WRITE_MAX_CONTENTS) return VT_CLIPBOARD_RESULT_UNSUPPORTED;
+    JNIEnv *env = NULL;
+    bool attached = false;
+    if ((*host->vm)->GetEnv(host->vm, (void **)&env, JNI_VERSION_1_6) == JNI_EDETACHED) {
+        if ((*host->vm)->AttachCurrentThread(host->vm, &env, NULL) != JNI_OK || !env)
+            return VT_CLIPBOARD_RESULT_DENIED;
+        attached = true;
+    } else if (!env) {
+        return VT_CLIPBOARD_RESULT_DENIED;
+    }
+    VtClipboardResult result = VT_CLIPBOARD_RESULT_DENIED;
+    const uint8_t *mime_ptrs[128];
+    size_t mime_lens[128];
+    const uint8_t *data_ptrs[128];
+    size_t data_lens[128];
+    for (size_t i = 0; i < contents_len; i++) {
+        mime_ptrs[i] = contents[i].mime;
+        mime_lens[i] = contents[i].mime_length;
+        data_ptrs[i] = contents[i].data;
+        data_lens[i] = contents[i].data_length;
+    }
+    jobjectArray mime_array = jni_make_byte_arrays(env, host->byte_array_class, mime_ptrs, mime_lens, contents_len);
+    jobjectArray data_array = mime_array
+        ? jni_make_byte_arrays(env, host->byte_array_class, data_ptrs, data_lens, contents_len)
+        : NULL;
+    jbyteArray name_array = NULL;
+    bool have_name = mime_array && data_array &&
+        jni_make_byte_array(env, (const uint8_t *)name, name_length, &name_array);
+    if (have_name) {
+        jint packed = (*env)->CallIntMethod(
+            env, host->target, host->write_method, (jint)location, mime_array, data_array,
+            name_array, granted ? JNI_TRUE : JNI_FALSE, can_remember ? JNI_TRUE : JNI_FALSE);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+        } else {
+            int status = packed & 0xFF;
+            if (status < VT_CLIPBOARD_RESULT_SUCCESS || status > VT_CLIPBOARD_RESULT_IO_ERROR)
+                status = VT_CLIPBOARD_RESULT_DENIED;
+            result = (VtClipboardResult)status;
+            if (remember) *remember = (packed & 0x100) != 0;
+        }
+    }
+    if (mime_array) (*env)->DeleteLocalRef(env, mime_array);
+    if (data_array) (*env)->DeleteLocalRef(env, data_array);
+    if (name_array) (*env)->DeleteLocalRef(env, name_array);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (attached) (*host->vm)->DetachCurrentThread(host->vm);
+    return result;
+}
+
+static void jni_clipboard_free(void *userdata) {
+    JniClipboardHost *host = userdata;
+    if (!host) return;
+    if (host->vm) {
+        JNIEnv *env = NULL;
+        bool attached = false;
+        jint status = (*host->vm)->GetEnv(host->vm, (void **)&env, JNI_VERSION_1_6);
+        if (status == JNI_EDETACHED) {
+            if ((*host->vm)->AttachCurrentThread(host->vm, &env, NULL) == JNI_OK && env)
+                attached = true;
+            else
+                env = NULL;
+        } else if (status != JNI_OK) {
+            env = NULL;
+        }
+        if (env) {
+            if (host->target) (*env)->DeleteGlobalRef(env, host->target);
+            if (host->byte_array_class) (*env)->DeleteGlobalRef(env, host->byte_array_class);
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        }
+        if (attached) (*host->vm)->DetachCurrentThread(host->vm);
+    }
+    free(host);
+}
 
 static bool jni_decode_png(void *userdata, const GhosttyAllocator *allocator,
                            const uint8_t *data, size_t data_len,
@@ -88,6 +302,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     JNIEnv *env = NULL;
     if (!vm || (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK || !env)
         return JNI_ERR;
+    g_vm = vm;
 
     jclass local = (*env)->FindClass(env, "com/termux/terminal/GhosttyPngDecoder");
     if (!local || (*env)->ExceptionCheck(env)) {
@@ -280,11 +495,22 @@ JNIEXPORT jbyteArray JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeDrain(JNIEnv *env, jclass cls, jlong handle) {
     (void)cls;
     uint8_t replies[VT_REPLY_LIMIT];
-    jsize count = (jsize)vt_reply_count(owner(handle));
-    jbyteArray result = (*env)->NewByteArray(env, count);
+    GhosttyVt *vt = owner(handle);
+    size_t pending = vt_reply_count(vt);
+    if (pending > INT_MAX) return NULL;
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)pending);
     if (!result) return NULL;
-    vt_drain(owner(handle), replies);
-    if (count) (*env)->SetByteArrayRegion(env, result, 0, count, (jbyte *)replies);
+    size_t offset = 0;
+    while (offset < pending) {
+        size_t count = vt_drain(vt, replies);
+        if (!count) break;
+        (*env)->SetByteArrayRegion(env, result, (jsize)offset, (jsize)count, (jbyte *)replies);
+        offset += count;
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return NULL;
+    }
     return result;
 }
 
@@ -596,6 +822,95 @@ Java_com_termux_terminal_GhosttyVt_nativeTakeResizeRequest(JNIEnv *env, jclass c
     if (!vt_take_resize_request(owner(handle), &rows, &columns)) return NULL;
     int32_t words[2] = {rows, columns};
     return copy_int_array(env, words, 2);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeSetClipboardHost(JNIEnv *env, jclass cls, jlong handle,
+                                                        jobject target) {
+    (void)cls;
+    GhosttyVt *vt = owner(handle);
+    if (!vt || !target) return JNI_FALSE;
+    jclass local_class = (*env)->GetObjectClass(env, target);
+    if (!local_class) return JNI_FALSE;
+    jmethodID read_method = (*env)->GetMethodID(env, local_class, "onNativeClipboardRead",
+        "(I[[BZ[BZZ)[B");
+    jmethodID write_method = (*env)->GetMethodID(env, local_class, "onNativeClipboardWrite",
+        "(I[[B[[B[BZZ)I");
+    jclass byte_class = (*env)->FindClass(env, "[B");
+    if (!read_method || !write_method || !byte_class || (*env)->ExceptionCheck(env)) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->DeleteLocalRef(env, local_class);
+        if (byte_class) (*env)->DeleteLocalRef(env, byte_class);
+        return JNI_FALSE;
+    }
+    JniClipboardHost *host = calloc(1, sizeof(*host));
+    if (!host) {
+        (*env)->DeleteLocalRef(env, local_class);
+        (*env)->DeleteLocalRef(env, byte_class);
+        return JNI_FALSE;
+    }
+    host->vm = g_vm;
+    if (!host->vm) {
+        free(host);
+        (*env)->DeleteLocalRef(env, local_class);
+        (*env)->DeleteLocalRef(env, byte_class);
+        return JNI_FALSE;
+    }
+    host->target = (*env)->NewGlobalRef(env, target);
+    if (!host->target) {
+        free(host);
+        (*env)->DeleteLocalRef(env, local_class);
+        (*env)->DeleteLocalRef(env, byte_class);
+        return JNI_FALSE;
+    }
+    host->read_method = read_method;
+    host->write_method = write_method;
+    host->byte_array_class = (jclass)(*env)->NewGlobalRef(env, byte_class);
+    (*env)->DeleteLocalRef(env, local_class);
+    (*env)->DeleteLocalRef(env, byte_class);
+    if (!host->byte_array_class) {
+        if (host->vm) {
+            JNIEnv *fenv = NULL;
+            if ((*host->vm)->GetEnv(host->vm, (void **)&fenv, JNI_VERSION_1_6) == JNI_OK && fenv)
+                (*fenv)->DeleteGlobalRef(fenv, host->target);
+        }
+        free(host);
+        return JNI_FALSE;
+    }
+    VtClipboardHost handlers = {
+        .userdata = host,
+        .free_userdata = jni_clipboard_free,
+        .read = jni_clipboard_read,
+        .write = jni_clipboard_write,
+    };
+    if (!vt_set_clipboard_host(vt, &handlers)) {
+        // The bridge consumes and frees userdata on both success and failure.
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_termux_terminal_GhosttyVt_nativePaste(JNIEnv *env, jclass cls, jlong handle,
+                                             jbyteArray text, jint length) {
+    (void)cls;
+    if (!text || length < 0 || (size_t)length > VT_PASTE_TEXT_LIMIT) return -1;
+    uint8_t *copy = length ? malloc((size_t)length) : NULL;
+    if (length && !copy) {
+        jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (error) (*env)->ThrowNew(env, error, "VT paste allocation failed");
+        return -1;
+    }
+    if (length) (*env)->GetByteArrayRegion(env, text, 0, length, (jbyte *)copy);
+    if ((*env)->ExceptionCheck(env)) {
+        free(copy);
+        return -1;
+    }
+    bool pasted = false;
+    int result = vt_paste_text(owner(handle), copy, (size_t)length, true, &pasted);
+    free(copy);
+    if (result == 0 && !pasted) return 1;
+    return result;
 }
 
 JNIEXPORT void JNICALL

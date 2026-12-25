@@ -58,13 +58,22 @@ build_vt() {
 if [[ $mode == host || $mode == all ]]; then
     host="$WORK/host"
     build_vt "$host"
-    cc -std=c11 -Wall -Wextra -Werror -I"$host/include" -I"$ROOT/terminal-emulator/src/ghosttyDebug/jni" \
-        -DVT_KITTY_FIXTURE_DIR="\"$ROOT/terminal-emulator/src/test/native/fixtures\"" \
-        "$ROOT/terminal-emulator/src/ghosttyDebug/jni/ghostty_vt_bridge.c" \
-        "$ROOT/terminal-emulator/src/ghosttyDebug/jni/ghostty_vt_graphics.c" \
-        "$ROOT/terminal-emulator/src/test/native/ghostty_vt_test.c" \
-        "$host/lib/libghostty-vt.a" -lm -lpthread -ldl -o "$host/ghostty_vt_test"
+    build_host_test() {
+        local output=$1
+        shift
+        cc -std=c11 -Wall -Wextra -Werror "$@" \
+            -I"$host/include" -I"$ROOT/terminal-emulator/src/ghosttyDebug/jni" \
+            -DVT_KITTY_FIXTURE_DIR="\"$ROOT/terminal-emulator/src/test/native/fixtures\"" \
+            "$ROOT/terminal-emulator/src/ghosttyDebug/jni/ghostty_vt_bridge.c" \
+            "$ROOT/terminal-emulator/src/ghosttyDebug/jni/ghostty_vt_graphics.c" \
+            "$ROOT/terminal-emulator/src/test/native/ghostty_vt_test.c" \
+            "$host/lib/libghostty-vt.a" -lm -lpthread -ldl -o "$output"
+    }
+    build_host_test "$host/ghostty_vt_test"
     "$host/ghostty_vt_test"
+    # Optimized build catches callback lifetime UB that debug builds hide.
+    build_host_test "$host/ghostty_vt_test_o2" -O2
+    "$host/ghostty_vt_test_o2"
 fi
 
 if [[ $mode == android || $mode == all ]]; then
@@ -122,7 +131,7 @@ if [[ $mode == android || $mode == all ]]; then
     "$readelf" --dyn-syms -W "$tmp/lib/$abi/libtermux-ghostty.so" > "$tmp/symbols"
     awk '$4 == "FUNC" && $5 == "GLOBAL" && $6 == "DEFAULT" && $7 != "UND" { print $8 }' \
         "$tmp/symbols" > "$tmp/exports"
-    for method in Create Feed FeedChunked Resize Reset GraphicsPrepare GraphicsFrameCopy GraphicsFrameFree GraphicsFetchImage GraphicsPixelsInfo GraphicsPixelsCopy GraphicsPixelsFree Metadata ConsumeMetadataChanged Colors Hyperlink Snapshot Drain DrainStream State CopyRow CopyPalette SetPalette ResetPalette SetColor ResetColor ScrollViewport SetViewportRow ClearScrollCounter TakeEvents KeyboardSupported EncodeKey EncodeMouse NotificationCount Notification ClearNotifications Osc99Count Osc99Notification ClearOsc99Notifications ConsumeNotificationReset ClipboardRequestCount ClipboardRequest ClipboardRequestBel ClearClipboardRequests ConsumeClipboardReset Progress RenderHeld Mode SetColorScheme EncodeFocus EncodeColorScheme SetResizeWindowEnabled TakeResizeRequest Destroy; do
+    for method in Create Feed FeedChunked Resize Reset GraphicsPrepare GraphicsFrameCopy GraphicsFrameFree GraphicsFetchImage GraphicsPixelsInfo GraphicsPixelsCopy GraphicsPixelsFree Metadata ConsumeMetadataChanged Colors Hyperlink Snapshot Drain DrainStream State CopyRow CopyPalette SetPalette ResetPalette SetColor ResetColor ScrollViewport SetViewportRow ClearScrollCounter TakeEvents KeyboardSupported EncodeKey EncodeMouse NotificationCount Notification ClearNotifications Osc99Count Osc99Notification ClearOsc99Notifications ConsumeNotificationReset ClipboardRequestCount ClipboardRequest ClipboardRequestBel ClearClipboardRequests ConsumeClipboardReset SetClipboardHost Paste Progress RenderHeld Mode SetColorScheme EncodeFocus EncodeColorScheme SetResizeWindowEnabled TakeResizeRequest Destroy; do
         printf 'Java_com_termux_terminal_GhosttyVt_native%s\n' "$method"
     done | LC_ALL=C sort > "$tmp/expected-jni"
     awk '/^Java_/' "$tmp/exports" | LC_ALL=C sort > "$tmp/actual-jni"

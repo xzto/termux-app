@@ -204,6 +204,12 @@ public final class TermuxPreferenceConstants {
         public static final String KEY_TERMINAL_CLIPBOARD_WRITES = "terminal_clipboard_writes";
         public static final boolean DEFAULT_VALUE_TERMINAL_CLIPBOARD_WRITES = false;
 
+        /**
+         * Defines the key for whether terminal clipboard writes and clears skip confirmation prompts.
+         */
+        public static final String KEY_TERMINAL_CLIPBOARD_WRITES_ALWAYS = "terminal_clipboard_writes_always";
+        public static final boolean DEFAULT_VALUE_TERMINAL_CLIPBOARD_WRITES_ALWAYS = false;
+
     }
 
 

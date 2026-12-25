@@ -103,6 +103,9 @@ interface SessionBackend extends AutoCloseable {
     /** Encodes CSI I/O when focus reporting (mode 1004) is enabled, else null. */
     default byte[] encodeFocus(boolean gained) { return null; }
 
+    /** Paste user clipboard text through the backend; false when unsupported. */
+    default boolean pasteText(String text) { return false; }
+
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 

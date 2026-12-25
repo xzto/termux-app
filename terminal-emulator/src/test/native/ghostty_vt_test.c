@@ -2450,6 +2450,633 @@ static void test_osc52_mixed_reply_ordering(void) {
     vt_destroy(vt);
 }
 
+typedef struct {
+    int writes;
+    int reads;
+    int write_result;
+    bool write_remember;
+    int read_result;
+    bool read_available;
+    bool read_remember;
+    const char *read_text;
+    bool last_write_granted;
+    bool last_write_can_remember;
+    bool last_read_granted;
+    bool last_read_can_remember;
+    bool last_read_list;
+    char last_write_name[64];
+    size_t last_write_name_len;
+    size_t last_contents_len;
+    char last_mimes[4][64];
+    size_t last_mime_lens[4];
+    char last_data[4][256];
+    size_t last_data_lens[4];
+    char last_read_name[64];
+    size_t last_read_name_len;
+    char read_mimes[4][64];
+    size_t read_mime_lens[4];
+    size_t read_mimes_len;
+} TestClipboardHost;
+
+static VtClipboardResult test_clipboard_read(
+    void *userdata, VtClipboardLocation location, const char *const *mimes,
+    const size_t *mime_lengths, size_t mimes_len, bool list, const char *name,
+    size_t name_length, bool granted, bool can_remember, uint8_t *text_out,
+    size_t text_capacity, size_t *text_length, bool *available, bool *remember) {
+    (void)location;
+    TestClipboardHost *h = userdata;
+    h->reads++;
+    h->last_read_granted = granted;
+    h->last_read_can_remember = can_remember;
+    h->last_read_list = list;
+    h->last_read_name_len = name_length < sizeof(h->last_read_name)
+        ? name_length : sizeof(h->last_read_name) - 1;
+    if (name_length) memcpy(h->last_read_name, name, h->last_read_name_len);
+    h->last_read_name[h->last_read_name_len] = 0;
+    h->read_mimes_len = mimes_len < 4 ? mimes_len : 4;
+    for (size_t i = 0; i < h->read_mimes_len; i++) {
+        size_t n = mime_lengths[i] < sizeof(h->read_mimes[i]) - 1
+            ? mime_lengths[i] : sizeof(h->read_mimes[i]) - 1;
+        memcpy(h->read_mimes[i], mimes[i], n);
+        h->read_mimes[i][n] = 0;
+        h->read_mime_lens[i] = n;
+    }
+    if (text_length) *text_length = 0;
+    if (available) *available = false;
+    if (remember) *remember = false;
+    if (h->read_result != VT_CLIPBOARD_RESULT_SUCCESS) return (VtClipboardResult)h->read_result;
+    size_t len = h->read_text ? strlen(h->read_text) : 0;
+    if (len > text_capacity) return VT_CLIPBOARD_RESULT_IO_ERROR;
+    if (len) memcpy(text_out, h->read_text, len);
+    if (text_length) *text_length = len;
+    if (available) *available = h->read_available;
+    if (remember) *remember = h->read_remember;
+    return VT_CLIPBOARD_RESULT_SUCCESS;
+}
+
+static VtClipboardResult test_clipboard_write(
+    void *userdata, VtClipboardLocation location, const VtClipboardContent *contents,
+    size_t contents_len, const char *name, size_t name_length, bool granted,
+    bool can_remember, bool *remember) {
+    (void)location;
+    TestClipboardHost *h = userdata;
+    h->writes++;
+    h->last_write_granted = granted;
+    h->last_write_can_remember = can_remember;
+    h->last_write_name_len = name_length < sizeof(h->last_write_name)
+        ? name_length : sizeof(h->last_write_name) - 1;
+    if (name_length) memcpy(h->last_write_name, name, h->last_write_name_len);
+    h->last_write_name[h->last_write_name_len] = 0;
+    h->last_contents_len = contents_len < 4 ? contents_len : 4;
+    for (size_t i = 0; i < h->last_contents_len; i++) {
+        size_t mn = contents[i].mime_length < sizeof(h->last_mimes[i]) - 1
+            ? contents[i].mime_length : sizeof(h->last_mimes[i]) - 1;
+        memcpy(h->last_mimes[i], contents[i].mime, mn);
+        h->last_mimes[i][mn] = 0;
+        h->last_mime_lens[i] = mn;
+        size_t dn = contents[i].data_length < sizeof(h->last_data[i]) - 1
+            ? contents[i].data_length : sizeof(h->last_data[i]) - 1;
+        memcpy(h->last_data[i], contents[i].data, dn);
+        h->last_data[i][dn] = 0;
+        h->last_data_lens[i] = dn;
+    }
+    if (remember) *remember = h->write_remember;
+    return (VtClipboardResult)h->write_result;
+}
+
+static void install_test_clipboard_host(GhosttyVt *vt, TestClipboardHost *host) {
+    VtClipboardHost handlers = {
+        .userdata = host,
+        .read = test_clipboard_read,
+        .write = test_clipboard_write,
+    };
+    assert(vt_set_clipboard_host(vt, &handlers));
+}
+
+static size_t drain_reply_text(GhosttyVt *vt, char *out, size_t capacity) {
+    size_t total = 0;
+    while (true) {
+        size_t pending = vt_reply_count(vt);
+        if (!pending) break;
+        assert(total + 1 < capacity);
+        size_t got = vt_drain(vt, (uint8_t *)out + total);
+        assert(got > 0 && got <= pending && got <= capacity - total - 1);
+        total += got;
+    }
+    out[total] = 0;
+    return total;
+}
+
+static size_t count_substrings(const char *haystack, const char *needle) {
+    size_t count = 0;
+    const char *at = haystack;
+    while ((at = strstr(at, needle)) != NULL) {
+        count++;
+        at += strlen(needle);
+    }
+    return count;
+}
+
+static size_t drain_stream_text(GhosttyVt *vt, char *out, size_t capacity) {
+    size_t total = 0;
+    while (true) {
+        size_t pending = vt_stream_reply_count(vt);
+        if (!pending) break;
+        assert(pending <= capacity - total - 1);
+        size_t got = vt_stream_drain(vt, (uint8_t *)out + total, pending);
+        assert(got == pending);
+        total += got;
+    }
+    out[total] = 0;
+    return total;
+}
+
+static void test_kitty_clipboard_write_and_status(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    TestClipboardHost host = { .write_result = VT_CLIPBOARD_RESULT_SUCCESS };
+    install_test_clipboard_host(vt, &host);
+
+    // With a host installed the upstream parser owns OSC 52 too, so the raw
+    // capture queue must stay empty while the host receives the request.
+    feed(vt, "\033]52;c;SGVsbG8=\033\\");
+    assert(host.writes == 1);
+    assert(host.last_contents_len == 1);
+    assert(strcmp(host.last_mimes[0], "text/plain") == 0);
+    assert(strcmp(host.last_data[0], "Hello") == 0);
+    assert(vt_clipboard_request_count(vt) == 0);
+    char reply[4096];
+    assert(drain_reply_text(vt, reply, sizeof(reply)) == 0);
+    host.writes = 0;
+
+    // Multi-MIME, chunked and aliased write transaction.
+    host.write_result = VT_CLIPBOARD_RESULT_SUCCESS;
+    feed(vt, "\033]5522;type=write:id=42\033\\");
+    feed(vt, "\033]5522;type=wdata:mime=dGV4dC9wbGFpbg==;R2hvc3Q=\033\\");
+    feed(vt, "\033]5522;type=wdata:mime=dGV4dC9wbGFpbg==;dHk=\033\\");
+    feed(vt, "\033]5522;type=wdata:mime=dGV4dC9odG1s;PGI+aGk8L2I+\033\\");
+    feed(vt, "\033]5522;type=walias:mime=dGV4dC9wbGFpbg==;VEVYVCBVVEY4X1NUUklORw==\033\\");
+    feed(vt, "\033]5522;type=wdata\033\\");
+    assert(host.writes == 1);
+    assert(host.last_contents_len == 4);
+    assert(strcmp(host.last_mimes[0], "text/plain") == 0);
+    assert(strcmp(host.last_data[0], "Ghostty") == 0);
+    assert(strcmp(host.last_mimes[1], "text/html") == 0);
+    assert(strcmp(host.last_data[1], "<b>hi</b>") == 0);
+    assert(strcmp(host.last_mimes[2], "TEXT") == 0);
+    assert(strcmp(host.last_data[2], "Ghostty") == 0);
+    assert(strcmp(host.last_mimes[3], "UTF8_STRING") == 0);
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strcmp(reply, "\033]5522;type=write:status=DONE:id=42\033\\") == 0);
+
+    // Clear is a committed transaction with zero representations.
+    host.writes = 0;
+    feed(vt, "\033]5522;type=write:id=clr\033\\");
+    feed(vt, "\033]5522;type=wdata\033\\");
+    assert(host.writes == 1 && host.last_contents_len == 0);
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strcmp(reply, "\033]5522;type=write:status=DONE:id=clr\033\\") == 0);
+
+    // Every write result maps to the matching Kitty status.
+    struct { int result; const char *status; } cases[] = {
+        { VT_CLIPBOARD_RESULT_DENIED, "EPERM" },
+        { VT_CLIPBOARD_RESULT_UNSUPPORTED, "ENOSYS" },
+        { VT_CLIPBOARD_RESULT_BUSY, "EBUSY" },
+        { VT_CLIPBOARD_RESULT_INVALID_DATA, "EINVAL" },
+        { VT_CLIPBOARD_RESULT_IO_ERROR, "EIO" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        host.write_result = cases[i].result;
+        feed(vt, "\033]5522;type=write:id=s\033\\");
+        feed(vt, "\033]5522;type=wdata\033\\");
+        drain_reply_text(vt, reply, sizeof(reply));
+        char expected[80];
+        snprintf(expected, sizeof(expected),
+                 "\033]5522;type=write:status=%s:id=s\033\\", cases[i].status);
+        assert(strcmp(reply, expected) == 0);
+    }
+
+    // Oversize write transactions fail with EFBIG before the host sees them.
+    host.write_result = VT_CLIPBOARD_RESULT_SUCCESS;
+    host.writes = 0;
+    const size_t decoded = VT_CLIPBOARD_WRITE_MAX_BYTES + 1;
+    const size_t encoded = ((decoded + 2) / 3) * 4;
+    char *b64 = malloc(encoded + 1);
+    assert(b64);
+    memset(b64, 'A', encoded);
+    b64[encoded] = 0;
+    feed(vt, "\033]5522;type=write:id=big\033\\");
+    const char wdata_prefix[] = "\033]5522;type=wdata:mime=dGV4dC9wbGFpbg==;";
+    assert(vt_feed(vt, (const uint8_t *)wdata_prefix, sizeof(wdata_prefix) - 1));
+    assert(vt_feed(vt, (const uint8_t *)b64, encoded));
+    assert(vt_feed(vt, (const uint8_t *)"\033\\", 2));
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strcmp(reply, "\033]5522;type=write:status=EFBIG:id=big\033\\") == 0);
+    assert(host.writes == 0);
+    free(b64);
+    vt_destroy(vt);
+}
+
+static void test_kitty_clipboard_read_list_and_grants(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    TestClipboardHost host = {
+        .read_result = VT_CLIPBOARD_RESULT_SUCCESS,
+        .read_text = "Hello",
+        .read_available = true,
+    };
+    install_test_clipboard_host(vt, &host);
+    char reply[4096];
+
+    // Default host denial yields the protocol status.
+    host.read_result = VT_CLIPBOARD_RESULT_DENIED;
+    feed(vt, "\033]5522;type=read:id=r0;dGV4dC9wbGFpbg==\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strcmp(reply, "\033]5522;type=read:status=EPERM:id=r0\033\\") == 0);
+    host.read_result = VT_CLIPBOARD_RESULT_UNSUPPORTED;
+    feed(vt, "\033]5522;type=read:id=r1;L2ltYWdlL3BuZw==\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strcmp(reply, "\033]5522;type=read:status=ENOSYS:id=r1\033\\") == 0);
+    host.read_result = VT_CLIPBOARD_RESULT_BUSY;
+    feed(vt, "\033]5522;type=read:id=rb;dGV4dC9wbGFpbg==\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strcmp(reply, "\033]5522;type=read:status=EBUSY:id=rb\033\\") == 0);
+    host.read_result = VT_CLIPBOARD_RESULT_IO_ERROR;
+    feed(vt, "\033]5522;type=read:id=re;dGV4dC9wbGFpbg==\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strcmp(reply, "\033]5522;type=read:status=EIO:id=re\033\\") == 0);
+
+    // Success returns data and the available list.
+    host.read_result = VT_CLIPBOARD_RESULT_SUCCESS;
+    feed(vt, "\033]5522;type=read:id=r2;dGV4dC9wbGFpbg==\033\\");
+    assert(host.reads >= 1);
+    assert(host.read_mimes_len == 1 && strcmp(host.read_mimes[0], "text/plain") == 0);
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strcmp(reply,
+        "\033]5522;type=read:status=OK:id=r2\033\\"
+        "\033]5522;type=read:status=DATA:id=r2:mime=dGV4dC9wbGFpbg==;SGVsbG8=\033\\"
+        "\033]5522;type=read:status=DONE:id=r2\033\\") == 0);
+
+    // Listing-only requests receive the available MIME types.
+    feed(vt, "\033]5522;type=read:id=r3;Lg==\033\\");
+    assert(host.last_read_list);
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(strstr(reply, "type=read:status=OK:id=r3") != NULL);
+    assert(strstr(reply, ":mime=Lg==;dGV4dC9wbGFpbgo=\033\\") != NULL);
+
+    // Session password grants round-trip through the write callback.
+    host.write_result = VT_CLIPBOARD_RESULT_SUCCESS;
+    host.write_remember = true;
+    feed(vt, "\033]5522;type=write:id=g1:pw=c2VjcmV0:name=YXBw\033\\");
+    feed(vt, "\033]5522;type=wdata\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(!host.last_write_granted && host.last_write_can_remember);
+    assert(strcmp(host.last_write_name, "app") == 0);
+    feed(vt, "\033]5522;type=write:id=g2:pw=c2VjcmV0:name=YXBw\033\\");
+    feed(vt, "\033]5522;type=wdata\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(host.last_write_granted);
+    // RIS clears session grants.
+    feed(vt, "\033c");
+    drain_reply_text(vt, reply, sizeof(reply));
+    feed(vt, "\033]5522;type=write:id=g3:pw=c2VjcmV0:name=YXBw\033\\");
+    feed(vt, "\033]5522;type=wdata\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(!host.last_write_granted);
+    // Explicit reset also clears grants.
+    feed(vt, "\033]5522;type=write:id=g4:pw=c2VjcmV0:name=YXBw\033\\");
+    feed(vt, "\033]5522;type=wdata\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(host.last_write_granted);
+    assert(vt_reset(vt));
+    feed(vt, "\033]5522;type=write:id=g5:pw=c2VjcmV0:name=YXBw\033\\");
+    feed(vt, "\033]5522;type=wdata\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(!host.last_write_granted);
+    vt_destroy(vt);
+}
+
+static void test_kitty_clipboard_read_mime_aliases(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    TestClipboardHost host = {
+        .read_result = VT_CLIPBOARD_RESULT_SUCCESS,
+        .read_text = "Hello",
+        .read_available = true,
+    };
+    install_test_clipboard_host(vt, &host);
+    char reply[4096];
+    struct {
+        const char *id;
+        const char *payload;
+        const char *mime;
+        const char *mime_b64;
+    } cases[] = {
+        { "a1", "VEVYVA==", "TEXT", "VEVYVA==" },
+        { "a2", "VVRGOF9TVFJJTkc=", "UTF8_STRING", "VVRGOF9TVFJJTkc=" },
+        { "a3", "U1RSSU5H", "STRING", "U1RSSU5H" },
+        { "a4", "dGV4dC9wbGFpbjtjaGFyc2V0PXV0Zi04", "text/plain;charset=utf-8",
+          "dGV4dC9wbGFpbjtjaGFyc2V0PXV0Zi04" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char sequence[256];
+        int n = snprintf(sequence, sizeof(sequence),
+                         "\033]5522;type=read:id=%s;%s\033\\",
+                         cases[i].id, cases[i].payload);
+        assert(n > 0 && (size_t)n < sizeof(sequence));
+        feed(vt, sequence);
+        assert(host.read_mimes_len == 1 &&
+               strcmp(host.read_mimes[0], cases[i].mime) == 0);
+        drain_reply_text(vt, reply, sizeof(reply));
+        char expected[512];
+        int m = snprintf(expected, sizeof(expected),
+            "\033]5522;type=read:status=OK:id=%s\033\\"
+            "\033]5522;type=read:status=DATA:id=%s:mime=%s;SGVsbG8=\033\\"
+            "\033]5522;type=read:status=DONE:id=%s\033\\",
+            cases[i].id, cases[i].id, cases[i].mime_b64, cases[i].id);
+        assert(m > 0 && (size_t)m < sizeof(expected));
+        assert(strcmp(reply, expected) == 0);
+    }
+
+    // Every requested text alias is served in order; non-text requests are ignored.
+    feed(vt, "\033]5522;type=read:id=a5;VEVYVCBVVEY4X1NUUklORw==\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(count_substrings(reply, "status=DATA") == 2);
+    assert(strstr(reply, "mime=VEVYVA==;SGVsbG8=") != NULL);
+    assert(strstr(reply, "mime=VVRGOF9TVFJJTkc=;SGVsbG8=") != NULL);
+    assert(strstr(reply, "status=DONE:id=a5") != NULL);
+
+    feed(vt, "\033]5522;type=read:id=a6;aW1hZ2UvcG5nIFRFWFQ=\033\\");
+    drain_reply_text(vt, reply, sizeof(reply));
+    assert(count_substrings(reply, "status=DATA") == 1);
+    assert(strstr(reply, "mime=VEVYVA==;SGVsbG8=") != NULL);
+    assert(strstr(reply, "aW1hZ2UvcG5n") == NULL);
+    vt_destroy(vt);
+}
+
+static void test_kitty_paste_events(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    TestClipboardHost host = {
+        .read_result = VT_CLIPBOARD_RESULT_SUCCESS,
+        .read_text = "Ghostty",
+        .read_available = true,
+    };
+    install_test_clipboard_host(vt, &host);
+    feed(vt, "\033[?5522h");
+    bool enabled = false;
+    assert(vt_mode(vt, VT_MODE_KITTY_PASTE_EVENTS, &enabled) && enabled);
+    char stream[8192];
+    drain_reply_text(vt, stream, sizeof(stream));
+
+    bool pasted = false;
+    assert(vt_paste_text(vt, (const uint8_t *)"secret", 6, true, &pasted) == 0);
+    assert(pasted);
+    drain_stream_text(vt, stream, sizeof(stream));
+    assert(strstr(stream, "\033]5522;type=read:status=OK:pw=") == stream);
+    assert(strstr(stream, "secret") == NULL);
+    assert(host.reads == 0);
+    const char *pw_start = strstr(stream, "pw=") + 3;
+    const char *pw_end = strstr(pw_start, "\033\\");
+    assert(pw_end && pw_end > pw_start);
+    char pw[64];
+    size_t pw_len = (size_t)(pw_end - pw_start);
+    assert(pw_len < sizeof(pw));
+    memcpy(pw, pw_start, pw_len);
+    pw[pw_len] = 0;
+
+    char sequence[256];
+    int length = snprintf(sequence, sizeof(sequence),
+        "\033]5522;type=read:pw=%s:name=UGFzdGUgZXZlbnQ=;dGV4dC9wbGFpbg==\033\\", pw);
+    assert(length > 0 && (size_t)length < sizeof(sequence));
+    feed(vt, sequence);
+    assert(host.reads == 1 && host.last_read_granted);
+    drain_stream_text(vt, stream, sizeof(stream));
+    assert(strstr(stream, ";R2hvc3R0eQ==\033\\") != NULL);
+    feed(vt, sequence);
+    assert(host.reads == 2 && !host.last_read_granted);
+
+    // A text-only paste with mode 5522 disabled still writes bracketed data.
+    feed(vt, "\033[?5522l");
+    drain_stream_text(vt, stream, sizeof(stream));
+    assert(vt_paste_text(vt, (const uint8_t *)"plain", 5, true, &pasted) == 0);
+    assert(pasted);
+    drain_stream_text(vt, stream, sizeof(stream));
+    assert(strcmp(stream, "plain") == 0);
+    vt_destroy(vt);
+}
+
+typedef struct {
+    int frees;
+} FreeProbe;
+
+static void free_probe(void *userdata) {
+    ((FreeProbe *)userdata)->frees++;
+}
+
+static void test_clipboard_host_failure_and_ownership(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    GhosttyTerminal saved = vt->terminal;
+    FreeProbe first = {0}, second = {0}, failed = {0}, destroyed = {0}, null_vt = {0};
+    VtClipboardHost host = {
+        .userdata = &first,
+        .free_userdata = free_probe,
+    };
+    assert(vt_set_clipboard_host(vt, &host));
+    assert(first.frees == 0);
+
+    host.userdata = &second;
+    assert(vt_set_clipboard_host(vt, &host));
+    assert(first.frees == 1 && second.frees == 0);
+
+    // A failed option install still releases the new userdata exactly once.
+    vt->terminal = NULL;
+    host.userdata = &failed;
+    assert(!vt_set_clipboard_host(vt, &host));
+    assert(failed.frees == 1 && second.frees == 1 && first.frees == 1);
+    assert(!vt->clipboard_host_set);
+    vt->terminal = saved;
+
+    host.userdata = &destroyed;
+    assert(vt_set_clipboard_host(vt, &host));
+    assert(destroyed.frees == 0);
+    vt_destroy(vt);
+    assert(destroyed.frees == 1);
+
+    host.userdata = &null_vt;
+    assert(!vt_set_clipboard_host(NULL, &host));
+    assert(null_vt.frees == 1);
+}
+
+static void test_clipboard_write_contents_bounds(void) {
+    assert(VT_CLIPBOARD_WRITE_MAX_CONTENTS == 128);
+    GhosttyClipboardContent source[128];
+    for (size_t i = 0; i < 128; i++) {
+        source[i].mime = (GhosttyString){ .ptr = (const uint8_t *)"text/plain", .len = 10 };
+        source[i].data = (GhosttyString){ .ptr = (const uint8_t *)"x", .len = 1 };
+    }
+    VtClipboardContent stack[8];
+    VtClipboardContent *out = (VtClipboardContent *)0x1;
+    assert(vt_copy_clipboard_contents(NULL, 0, stack, 8, &out) == VT_CLIPBOARD_RESULT_SUCCESS);
+    assert(out == stack);
+    assert(vt_copy_clipboard_contents(source, 8, stack, 8, &out) == VT_CLIPBOARD_RESULT_SUCCESS);
+    assert(out == stack && out[7].mime_length == 10 && out[7].data_length == 1);
+    assert(vt_copy_clipboard_contents(source, 9, stack, 8, &out) == VT_CLIPBOARD_RESULT_SUCCESS);
+    assert(out != stack && out[8].data == source[8].data.ptr);
+    free(out);
+    out = NULL;
+    assert(vt_copy_clipboard_contents(source, 128, NULL, 0, &out) == VT_CLIPBOARD_RESULT_SUCCESS);
+    assert(out && out[127].mime_length == 10);
+    free(out);
+    out = (VtClipboardContent *)0x1;
+    assert(vt_copy_clipboard_contents(source, 129, stack, 8, &out) == VT_CLIPBOARD_RESULT_UNSUPPORTED);
+    assert(out == NULL);
+    out = (VtClipboardContent *)0x1;
+    assert(vt_copy_clipboard_contents(source, SIZE_MAX, stack, 8, &out) == VT_CLIPBOARD_RESULT_IO_ERROR);
+    assert(out == NULL);
+    out = (VtClipboardContent *)0x1;
+    assert(vt_copy_clipboard_contents(NULL, 1, stack, 8, &out) == VT_CLIPBOARD_RESULT_IO_ERROR);
+    assert(out == NULL);
+}
+
+static void test_clipboard_host_osc52_and_large_read(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    TestClipboardHost host = {
+        .read_result = VT_CLIPBOARD_RESULT_SUCCESS,
+        .read_text = "Hello",
+        .read_available = true,
+    };
+    install_test_clipboard_host(vt, &host);
+    char reply[4096];
+
+    // OSC 52 reads use the host callback and encode the clipboard text.
+    feed(vt, "\033]52;c;?\033\\");
+    assert(host.reads == 1);
+    assert(drain_reply_text(vt, reply, sizeof(reply)) > 0);
+    assert(strcmp(reply, "\033]52;c;SGVsbG8=\033\\") == 0);
+
+    char *big = malloc(VT_CLIPBOARD_TEXT_LIMIT + 1);
+    char *out = malloc(160000);
+    assert(big && out);
+    memset(big, 'A', VT_CLIPBOARD_TEXT_LIMIT);
+    big[VT_CLIPBOARD_TEXT_LIMIT] = 0;
+    host.read_text = big;
+    host.read_available = true;
+
+    feed(vt, "\033]52;c;?\033\\");
+    size_t got = drain_reply_text(vt, out, 160000);
+    assert(got > 87384 && strstr(out, "\033]52;c;") == out);
+
+    const char *kitty_read = "\033]5522;type=read:id=m;dGV4dC9wbGFpbg==\033\\";
+    assert(vt_feed(vt, (const uint8_t *)kitty_read, strlen(kitty_read)));
+    got = drain_reply_text(vt, out, 160000);
+    assert(got > 87384);
+    assert(count_substrings(out, "status=DATA") == 16);
+    assert(strstr(out, "status=DONE") != NULL);
+
+    // Backlog larger than the reserve pauses without FATAL, and legacy feed
+    // refuses without consuming while its stream reserve is occupied.
+    uint8_t queries[4096];
+    for (size_t i = 0; i < sizeof(queries); i += 4)
+        memcpy(queries + i, "\033[6n", 4);
+    while (true) {
+        size_t consumed = 0;
+        VtFeedStatus status = vt_feed_chunked(vt, queries, sizeof(queries), &consumed);
+        assert(status != VT_FEED_STATUS_FATAL);
+        assert(consumed <= sizeof(queries));
+        if (status == VT_FEED_STATUS_PAUSED) break;
+        assert(status == VT_FEED_STATUS_OK && consumed == sizeof(queries));
+    }
+    size_t backlog = vt_stream_reply_count(vt);
+    assert(backlog > VT_STREAM_REPLY_LIMIT - VT_STREAM_REPLY_RESERVE);
+    assert(!vt_feed(vt, (const uint8_t *)kitty_read, strlen(kitty_read)));
+    assert(!vt->stream_fatal && vt_stream_reply_count(vt) == backlog);
+    size_t consumed = 0;
+    VtFeedStatus status = vt_feed_chunked(vt, (const uint8_t *)kitty_read,
+                                          strlen(kitty_read), &consumed);
+    assert(status == VT_FEED_STATUS_PAUSED && consumed == 0);
+    assert(!vt->stream_fatal);
+
+    char *drained = malloc(backlog + 1);
+    assert(drained);
+    size_t drained_total = 0;
+    while (drained_total < backlog) {
+        size_t n = vt_stream_drain(vt, (uint8_t *)drained + drained_total,
+                                   backlog - drained_total);
+        assert(n > 0);
+        drained_total += n;
+    }
+    assert(vt_stream_reply_count(vt) == 0);
+    free(drained);
+
+    status = vt_feed_chunked(vt, (const uint8_t *)kitty_read, strlen(kitty_read), &consumed);
+    assert(status == VT_FEED_STATUS_OK && consumed == strlen(kitty_read));
+    size_t length = 0;
+    while (vt_stream_reply_count(vt) > 0) {
+        size_t n = vt_stream_drain(vt, (uint8_t *)out + length, 160000 - length - 1);
+        assert(n > 0);
+        length += n;
+    }
+    out[length] = 0;
+    assert(length > 87384);
+    assert(count_substrings(out, "status=DATA") == 16);
+    assert(strstr(out, "status=DONE") != NULL);
+    assert(!vt->stream_fatal);
+    free(big);
+    free(out);
+    vt_destroy(vt);
+}
+
+static void test_paste_framing_safety_and_cap(void) {
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    char out[70000];
+    bool pasted = false;
+
+    assert(vt_paste_text(vt, (const uint8_t *)"a\033b\nc\177", 6, true, &pasted) == 0);
+    assert(pasted);
+    assert(drain_stream_text(vt, out, sizeof(out)) == 6);
+    assert(strcmp(out, "a b\rc ") == 0);
+
+    pasted = true;
+    assert(vt_paste_text(vt, (const uint8_t *)"line\n", 5, false, &pasted) == 2);
+    assert(!pasted && vt_stream_reply_count(vt) == 0);
+
+    feed(vt, "\033[?2004h");
+    assert(vt_paste_text(vt, (const uint8_t *)"a\033b\nc", 5, true, &pasted) == 0);
+    assert(pasted);
+    assert(drain_stream_text(vt, out, sizeof(out)) > 0);
+    assert(strcmp(out, "\033[200~a b\nc\033[201~") == 0);
+
+    pasted = true;
+    assert(vt_paste_text(vt, (const uint8_t *)"x\033[201~y", 8, false, &pasted) == 2);
+    assert(!pasted && vt_stream_reply_count(vt) == 0);
+    assert(vt_paste_text(vt, (const uint8_t *)"x\033[201~y", 8, true, &pasted) == 0);
+    assert(pasted);
+    assert(drain_stream_text(vt, out, sizeof(out)) > 0);
+    assert(strcmp(out, "\033[200~x [201~y\033[201~") == 0);
+
+    feed(vt, "\033[?2004l");
+    char *max_text = malloc(VT_PASTE_TEXT_LIMIT + 2);
+    assert(max_text);
+    memset(max_text, 'p', VT_PASTE_TEXT_LIMIT + 1);
+    max_text[VT_PASTE_TEXT_LIMIT + 1] = 0;
+    pasted = true;
+    assert(vt_paste_text(vt, (const uint8_t *)max_text, VT_PASTE_TEXT_LIMIT + 1,
+                         true, &pasted) == -1);
+    assert(!pasted && vt_stream_reply_count(vt) == 0);
+    assert(vt_paste_text(vt, (const uint8_t *)max_text, VT_PASTE_TEXT_LIMIT,
+                         true, &pasted) == 0);
+    assert(pasted);
+    size_t length = drain_stream_text(vt, out, sizeof(out));
+    assert(length == VT_PASTE_TEXT_LIMIT);
+    assert(out[0] == 'p' && out[length - 1] == 'p');
+    free(max_text);
+    vt_destroy(vt);
+}
+
 static void test_progress_state(void) {
     GhosttyVt *vt = vt_create(10, 4);
     assert(vt);
@@ -2912,6 +3539,14 @@ int main(void) {
     test_osc52_embedded_strings();
     test_osc52_ris_in_skipped_strings();
     test_osc52_mixed_reply_ordering();
+    test_kitty_clipboard_write_and_status();
+    test_kitty_clipboard_read_list_and_grants();
+    test_kitty_clipboard_read_mime_aliases();
+    test_kitty_paste_events();
+    test_clipboard_host_failure_and_ownership();
+    test_clipboard_write_contents_bounds();
+    test_clipboard_host_osc52_and_large_read();
+    test_paste_framing_safety_and_cap();
     test_progress_state();
     test_render_hold_and_modes();
     test_focus_and_color_scheme();

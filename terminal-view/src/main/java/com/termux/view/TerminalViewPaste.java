@@ -11,16 +11,12 @@ final class TerminalViewPaste {
 
     /** Strip escape/C1 controls and normalize newlines, matching the Java emulator paste policy. */
     static String sanitize(String text) {
-        // shortcut: mirrors TerminalEmulator.paste until TerminalSession owns the paste policy
+        // Retained legacy helper matching TerminalSession's Java-backend paste transform.
         return text.replaceAll("(\u001B|[\u0080-\u009F])", "").replaceAll("\r?\n", "\r");
     }
 
     static void paste(TerminalSession session, TerminalViewport viewport, String text) {
-        String sanitized = sanitize(text);
-        boolean bracketed = viewport.isBracketedPasteMode();
-        if (bracketed) session.write("\033[200~");
-        session.write(sanitized);
-        if (bracketed) session.write("\033[201~");
+        session.pasteText(text);
     }
 
 }

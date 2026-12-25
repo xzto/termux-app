@@ -81,6 +81,9 @@ struct GhosttyVt {
     bool osc52_capture_overflow;
     size_t osc52_capture_length;
     uint8_t osc52_capture[VT_CLIPBOARD_OSC52_MAX_BYTES];
+    bool clipboard_host_set;
+    VtClipboardHost clipboard_host;
+    uint8_t clipboard_read_text[VT_CLIPBOARD_TEXT_LIMIT];
     int32_t progress_state;
     int32_t progress_percent;
     bool progress_valid;
@@ -94,5 +97,14 @@ struct GhosttyVt {
 };
 
 GhosttyKey vt_ghostty_key(uint8_t id);
+
+// Copies borrowed clipboard write entries into caller stack or malloc-owned
+// storage. Rejects counts above VT_CLIPBOARD_WRITE_MAX_CONTENTS with
+// UNSUPPORTED and size overflow/allocation failure with IO_ERROR.
+VtClipboardResult vt_copy_clipboard_contents(const GhosttyClipboardContent *source,
+                                             size_t count,
+                                             VtClipboardContent *stack,
+                                             size_t stack_capacity,
+                                             VtClipboardContent **out);
 
 #endif
