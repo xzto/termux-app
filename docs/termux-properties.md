@@ -98,7 +98,7 @@ the terminal foreground. Extra-key buttons use the active terminal font
 button height and layout are unchanged. An active `SHIFT` with `TAB`, arrow or other key buttons uses the same
 Ghostty key-encoding path as a physical Shift chord.
 
-## Terminal feature toggles and themes
+## Terminal feature toggles
 
 Terminal features default off and are configured in the same properties file; changing
 them through **Settings -> Termux -> Terminal Features** writes there and refreshes live
@@ -110,15 +110,62 @@ terminal-clipboard-writes=true        # OSC 52 / OSC 5522 writes and clears
 terminal-clipboard-writes-always=true # skip write prompts while writes are enabled
 terminal-clipboard-reads=true         # allow reads (visible activity, rate limited)
 terminal-resize-window=true           # allow CSI 8 t / DECCOLM resize requests
-night-mode=system                     # true/false/system
+night-mode=system                     # UI only: true/false/system
+night-mode-terminal=system            # terminal palette: light/dark/system/follow-ui
+```
+
+`terminal-clipboard-writes-always` defaults off and is inactive while writes are disabled.
+
+`night-mode` remains the UI (appearance, session list, settings) night-mode setting.
+`night-mode-terminal` controls the terminal palette and light/dark reporting
+independently:
+
+- `light` and `dark` select a fixed terminal mode.
+- `system` follows Android system night mode independently of the UI setting.
+- `follow-ui` inherits the resolved value of `night-mode`.
+- Unset or invalid values default to `dark`; `true`/`false` are not accepted.
+
+## Terminal colors and themes
+
+`theme-light` and `theme-dark` are no longer `termux.properties` keys. They are read
+from `~/.termux/colors.properties` and name theme files in `~/.termux/themes/` (with or
+without `.properties`) or the reserved built-in names `builtin-light` and `builtin-dark`.
+The active terminal mode from `night-mode-terminal` selects which theme key applies.
+
+`~/.termux/colors.properties` and the theme files in `~/.termux/themes/` use the
+Termux:Styling `colors.properties` syntax (`color0`..`color255`, `foreground`,
+`background`, `cursor`) plus fork-specific keys:
+
+```properties
+# ~/.termux/colors.properties
 theme-light=catppuccin-latte
 theme-dark=catppuccin-mocha
 ```
 
-`terminal-clipboard-writes-always` defaults off and is inactive while writes are disabled.
-`theme-light` and `theme-dark` name files in `~/.termux/themes/` (for example the lab's
-Catppuccin Latte/Mocha presets); unset or invalid themes fall back to `colors.properties`
-and then the built-in defaults.
+```properties
+# ~/.termux/themes/catppuccin-mocha.properties
+mode=dark
+selection=#4a4a5a
+```
+
+- `mode=light|dark` declares a theme's mode; built-in names and the settings UI's
+  light/dark filtering use it. An unmarked legacy theme is treated as light when
+  referenced by `theme-light` and dark when referenced by `theme-dark`. An invalid
+  value rejects the file.
+- `selection=#...` is the opaque selection background. If absent, a neutral selection
+  color is derived from the theme foreground and background.
+- When either theme key is present, the selected theme wins over loose concrete color
+  entries in `colors.properties`; the loose entries are only a fallback when the theme
+  is missing or invalid. Missing keys are filled from the built-in palette for the same
+  mode, never from the opposite mode.
+- With no theme keys, concrete entries are used and missing keys are filled from the
+  built-in palette; the mode comes from a declared `mode=`, otherwise from the
+  background luminance, otherwise from `night-mode-terminal`. A comment-only file is
+  an explicit reset to the built-in palette for the resolved terminal mode.
+
+The size limit, safe path validation and read-before-replace behavior for theme files
+remain unchanged. See [Termux:Styling compatibility](termux-styling-compatibility.md)
+for the shared file contract and its signing-key caveat.
 
 ## Editing and settings
 

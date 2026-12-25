@@ -2,6 +2,7 @@ package com.termux.app.terminal;
 
 import android.content.Context;
 
+import com.termux.shared.logger.Logger;
 import com.termux.shared.termux.TermuxConstants;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
@@ -13,12 +14,14 @@ import com.termux.terminal.TerminalTheme;
 import java.io.File;
 import java.util.Properties;
 
-/** Loads the configured light/dark Termux theme for the current night mode into the palette. */
+/** Loads the configured terminal palette for the resolved terminal light/dark mode. */
 public final class TerminalThemes {
+
+    private static final String LOG_TAG = "TerminalThemes";
 
     private TerminalThemes() {}
 
-    /** Chosen palette and dark-mode flag, both derived from the same night-mode decision. */
+    /** Chosen palette and dark-mode flag, both derived from the resolved terminal mode. */
     public static final class Result {
         public final int[] colors;
         public final boolean dark;
@@ -36,28 +39,43 @@ public final class TerminalThemes {
 
     public static Result apply(Context context, Properties termuxProperties,
                                File themesDir, File fallbackColorsFile) {
-        String nightMode = termuxProperties == null
-            ? null : termuxProperties.getProperty(TermuxPropertyConstants.KEY_NIGHT_MODE);
-        if (nightMode == null) {
-            nightMode = NightMode.getAppNightMode().getName();
-        } else {
-            nightMode = TermuxSharedProperties.getNightModeInternalPropertyValueFromValue(nightMode.trim());
+        boolean dark = resolveTerminalDark(context, termuxProperties);
+        return apply(themesDir, fallbackColorsFile, dark);
+    }
+
+    public static Result apply(File themesDir, File colorsPropertiesFile, boolean terminalDark) {
+        TerminalTheme.Resolution resolution = TerminalTheme.resolve(
+            themesDir, colorsPropertiesFile, terminalDark);
+        for (String warning : resolution.warnings) {
+            Logger.logWarn(LOG_TAG, warning);
         }
-        boolean dark = ThemeUtils.shouldEnableDarkTheme(context, nightMode);
-        return apply(termuxProperties, themesDir, fallbackColorsFile, dark);
+        TerminalColors.COLOR_SCHEME.setDefaultColors(resolution.colors);
+        return new Result(resolution.colors, terminalDark);
     }
 
-    public static Result apply(Properties termuxProperties, File themesDir,
-                               File fallbackColorsFile, boolean dark) {
-        String lightTheme = getProperty(termuxProperties, TermuxPropertyConstants.KEY_THEME_LIGHT);
-        String darkTheme = getProperty(termuxProperties, TermuxPropertyConstants.KEY_THEME_DARK);
-        int[] colors = TerminalTheme.selectColors(themesDir, lightTheme, darkTheme, dark, fallbackColorsFile);
-        TerminalColors.COLOR_SCHEME.setDefaultColors(colors);
-        return new Result(colors, dark);
+    static boolean resolveTerminalDark(Context context, Properties termuxProperties) {
+        String raw = termuxProperties == null ? null
+            : termuxProperties.getProperty(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL);
+        String mode = TermuxSharedProperties.getNightModeTerminalInternalPropertyValueFromValue(
+            raw == null ? null : raw.trim());
+        switch (mode) {
+            case TermuxPropertyConstants.IVALUE_NIGHT_MODE_TERMINAL_LIGHT:
+                return false;
+            case TermuxPropertyConstants.IVALUE_NIGHT_MODE_TERMINAL_SYSTEM:
+                return ThemeUtils.isNightModeEnabled(context);
+            case TermuxPropertyConstants.IVALUE_NIGHT_MODE_TERMINAL_FOLLOW_UI:
+                return ThemeUtils.shouldEnableDarkTheme(context, resolveUiNightMode(termuxProperties));
+            case TermuxPropertyConstants.IVALUE_NIGHT_MODE_TERMINAL_DARK:
+            default:
+                return true;
+        }
     }
 
-    private static String getProperty(Properties properties, String key) {
-        return properties == null ? null : properties.getProperty(key);
+    private static String resolveUiNightMode(Properties termuxProperties) {
+        String nightMode = termuxProperties == null ? null
+            : termuxProperties.getProperty(TermuxPropertyConstants.KEY_NIGHT_MODE);
+        if (nightMode == null) return NightMode.getAppNightMode().getName();
+        return TermuxSharedProperties.getNightModeInternalPropertyValueFromValue(nightMode.trim());
     }
 
 }

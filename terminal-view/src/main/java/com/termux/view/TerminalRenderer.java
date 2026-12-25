@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 import android.os.Build;
 
 import com.termux.terminal.TerminalCellRow;
+import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalConstants;
 import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.TextStyle;
@@ -211,7 +212,9 @@ public final class TerminalRenderer {
                 final long style = lineObject.getStyle(column);
 
                 final boolean insideCursor = (cursorX == column || (cellWidth == 2 && cursorX == column + 1));
-                final boolean insideSelection = column >= selx1 && column <= selx2;
+                // A block cursor replaces the cell background, so it also overrides selection there.
+                final boolean insideSelection = column >= selx1 && column <= selx2
+                    && !(insideCursor && cursorShape == TerminalConstants.CURSOR_STYLE_BLOCK);
 
                 if (codePoint == KITTY_PLACEHOLDER_CODE_POINT) {
                     if (lastRunStartColumn >= 0 && column != lastRunStartColumn) {
@@ -222,14 +225,14 @@ public final class TerminalRenderer {
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
                             lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
                             cursorColor, cursorShape, lastRunStyle,
-                            reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
+                            reverseVideo || invertCursorTextColor, lastRunInsideSelection, pass);
                     }
                     int cursorColor = insideCursor ? palette[TextStyle.COLOR_INDEX_CURSOR] : 0;
                     boolean invertCursorTextColor = insideCursor && cursorShape == TerminalConstants.CURSOR_STYLE_BLOCK;
                     drawTextRun(canvas, line, palette, heightOffset, column, cellWidth,
                         startIndex, 0, cellWidth * mFontWidth,
                         cursorColor, cursorShape, style,
-                        reverseVideo || invertCursorTextColor || insideSelection, pass);
+                        reverseVideo || invertCursorTextColor, insideSelection, pass);
                     measuredWidthForRun = 0.f;
                     lastRunStyle = 0;
                     lastRunInsideCursor = false;
@@ -268,7 +271,7 @@ public final class TerminalRenderer {
                         drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun,
                             lastRunStartIndex, charsSinceLastRun, measuredWidthForRun,
                             cursorColor, cursorShape, lastRunStyle,
-                            reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
+                            reverseVideo || invertCursorTextColor, lastRunInsideSelection, pass);
                     }
                     measuredWidthForRun = 0.f;
                     lastRunStyle = style;
@@ -293,13 +296,13 @@ public final class TerminalRenderer {
             boolean invertCursorTextColor = lastRunInsideCursor && cursorShape == TerminalConstants.CURSOR_STYLE_BLOCK;
             drawTextRun(canvas, line, palette, heightOffset, lastRunStartColumn, columnWidthSinceLastRun, lastRunStartIndex, charsSinceLastRun,
                 measuredWidthForRun, cursorColor, cursorShape, lastRunStyle,
-                reverseVideo || invertCursorTextColor || lastRunInsideSelection, pass);
+                reverseVideo || invertCursorTextColor, lastRunInsideSelection, pass);
         }
     }
 
     private void drawTextRun(Canvas canvas, char[] text, int[] palette, float y, int startColumn, int runWidthColumns,
                              int startCharIndex, int runWidthChars, float mes, int cursor, int cursorStyle,
-                             long textStyle, boolean reverseVideo, int pass) {
+                             long textStyle, boolean reverseVideo, boolean insideSelection, int pass) {
         int foreColor = TextStyle.decodeForeColor(textStyle);
         final int effect = TextStyle.decodeEffect(textStyle);
         int backColor = TextStyle.decodeBackColor(textStyle);
@@ -327,6 +330,24 @@ public final class TerminalRenderer {
             backColor = tmp;
         }
 
+        if (dim) {
+            int red = (0xFF & (foreColor >> 16)) * 2 / 3;
+            int green = (0xFF & (foreColor >> 8)) * 2 / 3;
+            int blue = (0xFF & foreColor) * 2 / 3;
+            // Dim color handling used by libvte which in turn took it from xterm.
+            foreColor = 0xFF000000 + (red << 16) + (green << 8) + blue;
+        }
+
+        // Selection overrides cell background (including truecolor and inverse) after color decoding.
+        if (insideSelection) {
+            backColor = palette[TextStyle.COLOR_INDEX_SELECTION];
+            if (TerminalColors.getContrastRatio(foreColor, backColor) < 4.5) {
+                foreColor = TerminalColors.getContrastRatio(0xff000000, backColor)
+                    >= TerminalColors.getContrastRatio(0xffffffff, backColor)
+                    ? 0xff000000 : 0xffffffff;
+            }
+        }
+
         float left = startColumn * mFontWidth;
         float right = left + runWidthColumns * mFontWidth;
 
@@ -340,8 +361,9 @@ public final class TerminalRenderer {
             savedMatrix = true;
         }
 
-        if (pass != PASS_TEXT && backColor != palette[TextStyle.COLOR_INDEX_BACKGROUND]) {
-            // Only draw non-default background.
+        if (pass != PASS_TEXT
+            && (insideSelection || backColor != palette[TextStyle.COLOR_INDEX_BACKGROUND])) {
+            // Only draw non-default background, except a selected cell always paints selection.
             mTextPaint.setColor(backColor);
             canvas.drawRect(left, y - mFontLineSpacingAndAscent + mFontAscent, right, y, mTextPaint);
         }
@@ -355,18 +377,6 @@ public final class TerminalRenderer {
         }
 
         if (pass != PASS_BACKGROUND && runWidthChars > 0 && (effect & TextStyle.CHARACTER_ATTRIBUTE_INVISIBLE) == 0) {
-            if (dim) {
-                int red = (0xFF & (foreColor >> 16));
-                int green = (0xFF & (foreColor >> 8));
-                int blue = (0xFF & foreColor);
-                // Dim color handling used by libvte which in turn took it from xterm
-                // (https://bug735245.bugzilla-attachments.gnome.org/attachment.cgi?id=284267):
-                red = red * 2 / 3;
-                green = green * 2 / 3;
-                blue = blue * 2 / 3;
-                foreColor = 0xFF000000 + (red << 16) + (green << 8) + blue;
-            }
-
             mTextPaint.setFakeBoldText(bold);
             mTextPaint.setUnderlineText(underline);
             mTextPaint.setTextSkewX(italic ? -0.35f : 0.f);

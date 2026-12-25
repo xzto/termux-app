@@ -319,6 +319,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             vt.setColor(GhosttyVt.COLOR_FOREGROUND, colors[TextStyle.COLOR_INDEX_FOREGROUND]);
             vt.setColor(GhosttyVt.COLOR_BACKGROUND, colors[TextStyle.COLOR_INDEX_BACKGROUND]);
             vt.setColor(GhosttyVt.COLOR_CURSOR, colors[TextStyle.COLOR_INDEX_CURSOR]);
+            vt.setSelectionColor(colors[TextStyle.COLOR_INDEX_SELECTION]);
         });
     }
 

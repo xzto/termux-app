@@ -246,6 +246,12 @@ public class TermuxSettingsSearchTest {
 
         setQuery("dark theme");
         Assert.assertTrue(hasResultContaining("Dark Terminal Theme"));
+
+        setQuery("terminal mode");
+        Assert.assertTrue(hasResultContaining("Terminal Mode"));
+
+        setQuery("night-mode-terminal");
+        Assert.assertTrue(hasResultContaining("Terminal Mode"));
     }
 
     @Test

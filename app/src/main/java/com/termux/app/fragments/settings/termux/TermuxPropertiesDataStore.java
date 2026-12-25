@@ -79,8 +79,7 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
             normalized = TermuxPropertyConstants.IVALUE_KEY_REMAP_DISABLED;
         }
 
-        if ((spec.type == TermuxPropertySpec.ValueType.DIRECTORY
-            || spec.type == TermuxPropertySpec.ValueType.THEME_NAME) && normalized.isEmpty()) {
+        if (spec.type == TermuxPropertySpec.ValueType.DIRECTORY && normalized.isEmpty()) {
             removeProperty(key);
             return;
         }
@@ -152,7 +151,6 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
             }
             case SHORTCUT:
             case KEY_REMAP:
-            case THEME_NAME:
                 return rawValue != null ? rawValue.trim() : spec.defaultValue;
             default:
                 return rawValue != null ? rawValue : spec.defaultValue;

@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Set;
 
 /*
- * Version: v0.19.0
+ * Version: v0.20.0
  * SPDX-License-Identifier: MIT
  *
  * Changelog
@@ -85,6 +85,9 @@ import java.util.Set;
  *
  * - 0.19.0 (2026-12-24)
  *      - Add `KEY_KEY_REMAP`.
+ *
+ * - 0.20.0 (2026-12-25)
+ *      - Add `KEY_NIGHT_MODE_TERMINAL` and remove `KEY_THEME_LIGHT` and `KEY_THEME_DARK`.
  */
 
 /**
@@ -430,13 +433,23 @@ public final class TermuxPropertyConstants {
             .put(IVALUE_NIGHT_MODE_SYSTEM, IVALUE_NIGHT_MODE_SYSTEM)
             .build();
 
-    /** Defines the key for the light mode terminal theme name under ~/.termux/themes/ */
-    public static final String KEY_THEME_LIGHT = "theme-light";
-    public static final String DEFAULT_IVALUE_THEME_LIGHT = "";
+    /** Defines the key for the terminal light/dark mode. */
+    public static final String KEY_NIGHT_MODE_TERMINAL = "night-mode-terminal"; // Default: "night-mode-terminal"
 
-    /** Defines the key for the dark mode terminal theme name under ~/.termux/themes/ */
-    public static final String KEY_THEME_DARK = "theme-dark";
-    public static final String DEFAULT_IVALUE_THEME_DARK = "";
+    public static final String IVALUE_NIGHT_MODE_TERMINAL_LIGHT = "light";
+    public static final String IVALUE_NIGHT_MODE_TERMINAL_DARK = "dark";
+    public static final String IVALUE_NIGHT_MODE_TERMINAL_SYSTEM = "system";
+    public static final String IVALUE_NIGHT_MODE_TERMINAL_FOLLOW_UI = "follow-ui";
+    public static final String DEFAULT_IVALUE_NIGHT_MODE_TERMINAL = IVALUE_NIGHT_MODE_TERMINAL_DARK;
+
+    /** Defines the bidirectional map for terminal night mode values. */
+    public static final ImmutableBiMap<String, String> MAP_NIGHT_MODE_TERMINAL =
+        new ImmutableBiMap.Builder<String, String>()
+            .put(IVALUE_NIGHT_MODE_TERMINAL_LIGHT, IVALUE_NIGHT_MODE_TERMINAL_LIGHT)
+            .put(IVALUE_NIGHT_MODE_TERMINAL_DARK, IVALUE_NIGHT_MODE_TERMINAL_DARK)
+            .put(IVALUE_NIGHT_MODE_TERMINAL_SYSTEM, IVALUE_NIGHT_MODE_TERMINAL_SYSTEM)
+            .put(IVALUE_NIGHT_MODE_TERMINAL_FOLLOW_UI, IVALUE_NIGHT_MODE_TERMINAL_FOLLOW_UI)
+            .build();
 
 
 
@@ -542,8 +555,7 @@ public final class TermuxPropertyConstants {
         KEY_EXTRA_KEYS_STYLE,
         KEY_KEY_REMAP,
         KEY_NIGHT_MODE,
-        KEY_THEME_LIGHT,
-        KEY_THEME_DARK,
+        KEY_NIGHT_MODE_TERMINAL,
         KEY_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR,
         KEY_VOLUME_KEYS_BEHAVIOUR
     ));

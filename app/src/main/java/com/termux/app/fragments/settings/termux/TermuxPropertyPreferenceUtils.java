@@ -134,7 +134,6 @@ final class TermuxPropertyPreferenceUtils {
                 editText.setHint("ctrl+backspace=alt+backspace, ctrl+shift+c=copy or disabled");
                 break;
             case DIRECTORY:
-            case THEME_NAME:
                 editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
                 editText.setHint(spec.defaultValue);
                 break;

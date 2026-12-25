@@ -6,8 +6,10 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 
 import com.termux.terminal.TerminalCellRow;
+import com.termux.terminal.TerminalColorScheme;
 import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalViewport;
+import com.termux.terminal.TextStyle;
 import com.termux.terminal.WcWidth;
 import com.termux.terminal.graphics.GraphicsFrame;
 import com.termux.terminal.graphics.ImageFormat;
@@ -35,7 +37,13 @@ public class TerminalRendererTest extends TestCase {
 
     private static TerminalViewport viewport(int columns, int rows, boolean cursorVisible,
                                              TerminalCellRow... cellRows) {
-        TerminalColors colors = new TerminalColors();
+        return viewport(columns, rows, cursorVisible, TerminalConstants.CURSOR_STYLE_BLOCK,
+            new TerminalColors(), cellRows);
+    }
+
+    private static TerminalViewport viewport(int columns, int rows, boolean cursorVisible,
+                                             int cursorStyle, TerminalColors colors,
+                                             TerminalCellRow... cellRows) {
         return (TerminalViewport) Proxy.newProxyInstance(
             TerminalViewport.class.getClassLoader(),
             new Class<?>[]{TerminalViewport.class},
@@ -47,7 +55,7 @@ public class TerminalRendererTest extends TestCase {
                         int row = (Integer) args[0];
                         return row >= 0 && row < cellRows.length ? cellRows[row] : null;
                     case "getColors": return colors;
-                    case "getCursorStyle": return TerminalConstants.CURSOR_STYLE_BLOCK;
+                    case "getCursorStyle": return cursorStyle;
                     case "shouldCursorBeVisible": return cursorVisible;
                     default:
                         Class<?> returnType = method.getReturnType();
@@ -114,6 +122,34 @@ public class TerminalRendererTest extends TestCase {
         public void drawTextRun(char[] text, int index, int count, int contextIndex,
                                 int contextCount, float x, float y, boolean isRtl, Paint paint) {
             record(text, index, count, x);
+        }
+    }
+
+    private static final class RecordingPaint extends Paint {
+        int color;
+
+        @Override public void setColor(int color) { this.color = color; }
+        @Override public int getColor() { return color; }
+    }
+
+    private static final class ColorRecordingCanvas extends Canvas {
+        final List<Integer> rectColors = new ArrayList<>();
+        final List<Integer> textColors = new ArrayList<>();
+
+        @Override
+        public void drawRect(float left, float top, float right, float bottom, Paint paint) {
+            rectColors.add(paint.getColor());
+        }
+
+        @Override
+        public void drawText(char[] text, int index, int count, float x, float y, Paint paint) {
+            textColors.add(paint.getColor());
+        }
+
+        @Override
+        public void drawTextRun(char[] text, int index, int count, int contextIndex,
+                                int contextCount, float x, float y, boolean isRtl, Paint paint) {
+            textColors.add(paint.getColor());
         }
     }
 
@@ -358,6 +394,136 @@ public class TerminalRendererTest extends TestCase {
         assertEquals(9, row.getColumnWidthCalls);
         assertTrue("findStartOfColumn calls=" + row.findStartOfColumnCalls,
             row.findStartOfColumnCalls <= 10);
+    }
+
+    private static final int SELECTION_BLUE = 0xff004488;
+
+    private static long truecolorStyle(int foreground, int background, int effect) {
+        long style = effect & 0x1ffL;
+        style |= (1L << 9) | (((long) (foreground & 0xffffff)) << 40);
+        style |= (1L << 10) | (((long) (background & 0xffffff)) << 16);
+        return style;
+    }
+
+    private static TerminalColors colorsWith(int foreground, int background, int cursor,
+                                             int selection) {
+        TerminalColors colors = new TerminalColors();
+        colors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] = foreground;
+        colors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = background;
+        colors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] = cursor;
+        colors.mCurrentColors[TextStyle.COLOR_INDEX_SELECTION] = selection;
+        return colors;
+    }
+
+    private static TerminalRenderer rendererWithRecordingPaint() {
+        TerminalRenderer renderer = rendererWithMetrics(8f, 16, -4);
+        try {
+            setField(renderer, "mTextPaint", new RecordingPaint());
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+        return renderer;
+    }
+
+    private static int selectionForeground(int foreground, int selection) {
+        if (TerminalColors.getContrastRatio(foreground, selection) >= 4.5) return foreground;
+        return TerminalColors.getContrastRatio(0xff000000, selection)
+            >= TerminalColors.getContrastRatio(0xffffffff, selection)
+            ? 0xff000000 : 0xffffffff;
+    }
+
+    private static ColorRecordingCanvas renderSelected(int selection, long style) {
+        TerminalColors colors = colorsWith(0xffffffff, 0xff000000, 0xff00ff00, selection);
+        ColorRecordingCanvas canvas = new ColorRecordingCanvas();
+        rendererWithRecordingPaint().render(
+            viewport(1, 1, false, TerminalConstants.CURSOR_STYLE_BLOCK, colors,
+                row(1, "a", style)),
+            canvas, 0, 0, 0, 0, 0);
+        return canvas;
+    }
+
+    public void testSelectionBackgroundOverridesTruecolorCellBackground() {
+        int cellBackground = 0xff112233;
+        ColorRecordingCanvas canvas = renderSelected(SELECTION_BLUE,
+            truecolorStyle(0xffffffff, cellBackground, 0));
+        assertTrue(canvas.rectColors.contains(SELECTION_BLUE));
+        assertFalse(canvas.rectColors.contains(cellBackground));
+        assertFalse(canvas.textColors.isEmpty());
+        assertEquals(0xffffffff, canvas.textColors.get(0).intValue());
+    }
+
+    public void testSelectionOverridesInverseBackgroundAndUsesSwappedForegroundForContrast() {
+        int cellForeground = 0xffffffff;
+        int cellBackground = 0xff112233;
+        ColorRecordingCanvas canvas = renderSelected(SELECTION_BLUE,
+            truecolorStyle(cellForeground, cellBackground, TextStyle.CHARACTER_ATTRIBUTE_INVERSE));
+        assertTrue(canvas.rectColors.contains(SELECTION_BLUE));
+        assertFalse(canvas.rectColors.contains(cellForeground));
+        assertFalse(canvas.rectColors.contains(cellBackground));
+        assertEquals(selectionForeground(cellBackground, SELECTION_BLUE),
+            canvas.textColors.get(0).intValue());
+    }
+
+    public void testSelectionForegroundContrastFallbackAndPreservation() {
+        // Low contrast on a mid-tone selection falls back to black.
+        ColorRecordingCanvas midTone = renderSelected(0xff808080,
+            truecolorStyle(0xff999999, 0xff000000, 0));
+        assertTrue(TerminalColors.getContrastRatio(0xff999999, 0xff808080) < 4.5);
+        assertEquals(0xff000000, midTone.textColors.get(0).intValue());
+
+        // Low contrast on a dark selection falls back to white.
+        ColorRecordingCanvas dark = renderSelected(0xff101010,
+            truecolorStyle(0xff202020, 0xff000000, 0));
+        assertTrue(TerminalColors.getContrastRatio(0xff202020, 0xff101010) < 4.5);
+        assertEquals(0xffffffff, dark.textColors.get(0).intValue());
+
+        // A foreground with at least 4.5 contrast is preserved, even when not black/white.
+        ColorRecordingCanvas preserved = renderSelected(0xff101010,
+            truecolorStyle(0xff00ff00, 0xff000000, 0));
+        assertTrue(TerminalColors.getContrastRatio(0xff00ff00, 0xff101010) >= 4.5);
+        assertEquals(0xff00ff00, preserved.textColors.get(0).intValue());
+    }
+
+    public void testBlockCursorOverridesSelectionWhileNonBlockCursorKeepsIt() {
+        TerminalColors colors = colorsWith(0xffffffff, 0xff000000, 0xff00ff00, 0xffff0000);
+        colors.mCurrentColors[0] = 0xff000000;
+        colors.mCurrentColors[1] = 0xff0000ff;
+
+        ColorRecordingCanvas block = new ColorRecordingCanvas();
+        rendererWithRecordingPaint().render(
+            viewport(1, 1, true, TerminalConstants.CURSOR_STYLE_BLOCK, colors,
+                row(1, "a", STYLE)),
+            block, 0, 0, 0, 0, 0);
+        assertTrue(block.rectColors.contains(0xff00ff00));
+        assertFalse(block.rectColors.contains(0xffff0000));
+
+        ColorRecordingCanvas underline = new ColorRecordingCanvas();
+        rendererWithRecordingPaint().render(
+            viewport(1, 1, true, TerminalConstants.CURSOR_STYLE_UNDERLINE, colors,
+                row(1, "a", STYLE)),
+            underline, 0, 0, 0, 0, 0);
+        assertTrue(underline.rectColors.contains(0xffff0000));
+        assertTrue(underline.rectColors.contains(0xff00ff00));
+        assertEquals(selectionForeground(0xff0000ff, 0xffff0000),
+            underline.textColors.get(0).intValue());
+    }
+
+    public void testDerivedDefaultSelectionReachesRenderer() {
+        TerminalColors colors = new TerminalColors();
+        int selection = TerminalColorScheme.deriveSelectionColor(
+            colors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND],
+            colors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
+        assertEquals(0xff4d4d4d, selection);
+        assertEquals(selection, colors.mCurrentColors[TextStyle.COLOR_INDEX_SELECTION]);
+
+        ColorRecordingCanvas canvas = new ColorRecordingCanvas();
+        rendererWithRecordingPaint().render(
+            viewport(1, 1, false, TerminalConstants.CURSOR_STYLE_BLOCK, colors,
+                row(1, "a", STYLE)),
+            canvas, 0, 0, 0, 0, 0);
+        assertTrue(canvas.rectColors.contains(selection));
+        assertEquals(selectionForeground(colors.mCurrentColors[1], selection),
+            canvas.textColors.get(0).intValue());
     }
 
     private static long[] filledStyles(int columns) {

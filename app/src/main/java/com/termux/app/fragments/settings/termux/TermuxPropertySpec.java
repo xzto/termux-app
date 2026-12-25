@@ -9,7 +9,6 @@ import com.termux.shared.termux.extrakeys.ExtraKeysInfo;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
 import com.termux.terminal.TerminalKeyRemap;
-import com.termux.terminal.TerminalTheme;
 
 import java.io.File;
 import java.util.Arrays;
@@ -37,8 +36,7 @@ public final class TermuxPropertySpec {
         EXTRA_KEYS,
         SHORTCUT,
         KEY_REMAP,
-        DIRECTORY,
-        THEME_NAME
+        DIRECTORY
     }
 
     private static final Map<String, TermuxPropertySpec> SPECS = buildSpecs();
@@ -175,10 +173,6 @@ public final class TermuxPropertySpec {
                 }
                 return null;
             }
-
-            case THEME_NAME:
-                if (trimmed.isEmpty() || TerminalTheme.isValidThemeName(trimmed)) return null;
-                return "Value for \"" + key + "\" must be a theme file name under ~/.termux/themes/.";
         }
 
         return null;
@@ -301,10 +295,12 @@ public final class TermuxPropertySpec {
             TermuxPropertyConstants.IVALUE_NIGHT_MODE_FALSE,
             TermuxPropertyConstants.IVALUE_NIGHT_MODE_SYSTEM);
 
-        addThemeName(specs, TermuxPropertyConstants.KEY_THEME_LIGHT,
-            TermuxPropertyConstants.DEFAULT_IVALUE_THEME_LIGHT);
-        addThemeName(specs, TermuxPropertyConstants.KEY_THEME_DARK,
-            TermuxPropertyConstants.DEFAULT_IVALUE_THEME_DARK);
+        addChoice(specs, TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL,
+            TermuxPropertyConstants.DEFAULT_IVALUE_NIGHT_MODE_TERMINAL,
+            TermuxPropertyConstants.IVALUE_NIGHT_MODE_TERMINAL_LIGHT,
+            TermuxPropertyConstants.IVALUE_NIGHT_MODE_TERMINAL_DARK,
+            TermuxPropertyConstants.IVALUE_NIGHT_MODE_TERMINAL_SYSTEM,
+            TermuxPropertyConstants.IVALUE_NIGHT_MODE_TERMINAL_FOLLOW_UI);
 
         addChoice(specs, TermuxPropertyConstants.KEY_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR,
             TermuxPropertyConstants.DEFAULT_IVALUE_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR,
@@ -365,12 +361,6 @@ public final class TermuxPropertySpec {
     private static void addDirectory(@NonNull Map<String, TermuxPropertySpec> specs,
                                      @NonNull String key, @NonNull String defaultValue) {
         specs.put(key, new TermuxPropertySpec(key, ValueType.DIRECTORY,
-            defaultValue, null, 0, 0));
-    }
-
-    private static void addThemeName(@NonNull Map<String, TermuxPropertySpec> specs,
-                                     @NonNull String key, @NonNull String defaultValue) {
-        specs.put(key, new TermuxPropertySpec(key, ValueType.THEME_NAME,
             defaultValue, null, 0, 0));
     }
 

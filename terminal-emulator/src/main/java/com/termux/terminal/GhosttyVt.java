@@ -122,6 +122,7 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
     private long handle;
     private boolean streamMode;
     private ClipboardHost clipboardHost;
+    private int selectionColor;
 
     GhosttyVt(int cols, int rows) {
         this(cols, rows, 8, 16);
@@ -475,6 +476,15 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
         int[] colors = nativeColors(requireOpen());
         if (colors == null) throw new IllegalStateException("VT color snapshot failed");
         return colors;
+    }
+
+    @Override
+    synchronized int selectionColor() {
+        return selectionColor;
+    }
+
+    synchronized void setSelectionColor(int argb) {
+        selectionColor = argb;
     }
 
     /** URI at a visible cell, or null when the cell has no link or is out of bounds. */

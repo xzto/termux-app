@@ -1,6 +1,5 @@
 package com.termux.terminal;
 
-import java.util.Map;
 import java.util.Properties;
 
 /**
@@ -56,8 +55,18 @@ public final class TerminalColorScheme {
         0xff080808, 0xff121212, 0xff1c1c1c, 0xff262626, 0xff303030, 0xff3a3a3a, 0xff444444, 0xff4e4e4e, 0xff585858, 0xff626262, 0xff6c6c6c, 0xff767676,
         0xff808080, 0xff8a8a8a, 0xff949494, 0xff9e9e9e, 0xffa8a8a8, 0xffb2b2b2, 0xffbcbcbc, 0xffc6c6c6, 0xffd0d0d0, 0xffdadada, 0xffe4e4e4, 0xffeeeeee,
 
-        // COLOR_INDEX_DEFAULT_FOREGROUND, COLOR_INDEX_DEFAULT_BACKGROUND and COLOR_INDEX_DEFAULT_CURSOR:
-        0xffffffff, 0xff000000, 0xffffffff};
+        // COLOR_INDEX_DEFAULT_FOREGROUND, COLOR_INDEX_DEFAULT_BACKGROUND, COLOR_INDEX_DEFAULT_CURSOR and COLOR_INDEX_SELECTION:
+        0xffffffff, 0xff000000, 0xffffffff, 0xff4d4d4d};
+
+    /** Neutral ANSI 0-15 dark enough to stay readable on the light background. */
+    private static final int[] LIGHT_ANSI_COLORS = {
+        0xff202020, 0xffb40000, 0xff007a00, 0xff806000,
+        0xff0050b0, 0xff8a008a, 0xff007a7a, 0xff595959,
+        0xff6e6e6e, 0xffc81e1e, 0xff007f00, 0xff8a6500,
+        0xff1565c0, 0xff8e24aa, 0xff00838f, 0xff303030
+    };
+
+    private static final int[] LIGHT_COLORSCHEME = buildLightColors();
 
     public final int[] mDefaultColors = new int[TextStyle.NUM_INDEXED_COLORS];
 
@@ -69,10 +78,24 @@ public final class TerminalColorScheme {
         System.arraycopy(DEFAULT_COLORSCHEME, 0, mDefaultColors, 0, TextStyle.NUM_INDEXED_COLORS);
     }
 
-    /** Returns a fresh copy of the built-in default colors. */
+    /** Returns a fresh copy of the built-in dark palette (the upstream default). */
     public static int[] defaultColors() {
-        int[] colors = new int[TextStyle.NUM_INDEXED_COLORS];
-        System.arraycopy(DEFAULT_COLORSCHEME, 0, colors, 0, colors.length);
+        return DEFAULT_COLORSCHEME.clone();
+    }
+
+    /** Returns a fresh copy of the built-in palette for the given mode. */
+    public static int[] builtinColors(boolean dark) {
+        return (dark ? DEFAULT_COLORSCHEME : LIGHT_COLORSCHEME).clone();
+    }
+
+    private static int[] buildLightColors() {
+        int[] colors = DEFAULT_COLORSCHEME.clone();
+        System.arraycopy(LIGHT_ANSI_COLORS, 0, colors, 0, LIGHT_ANSI_COLORS.length);
+        colors[TextStyle.COLOR_INDEX_FOREGROUND] = 0xff1f1f1f;
+        colors[TextStyle.COLOR_INDEX_BACKGROUND] = 0xffffffff;
+        setCursorColorForBackground(colors);
+        colors[TextStyle.COLOR_INDEX_SELECTION] = deriveSelectionColor(
+            colors[TextStyle.COLOR_INDEX_FOREGROUND], colors[TextStyle.COLOR_INDEX_BACKGROUND]);
         return colors;
     }
 
@@ -85,7 +108,7 @@ public final class TerminalColorScheme {
         }
     }
 
-    /** Replace the default colors with an already validated 259-entry array. */
+    /** Replace the default colors with an already validated 260-entry array. */
     public void setDefaultColors(int[] colors) {
         if (colors == null || colors.length != TextStyle.NUM_INDEXED_COLORS)
             throw new IllegalArgumentException("colors must have " + TextStyle.NUM_INDEXED_COLORS + " entries");
@@ -97,47 +120,8 @@ public final class TerminalColorScheme {
      * the current scheme, so invalid files leave the previous palette intact.
      */
     public static int[] parseColors(Properties props) {
-        int[] colors = defaultColors();
-        boolean cursorPropExists = false;
-        for (Map.Entry<Object, Object> entries : props.entrySet()) {
-            String key = (String) entries.getKey();
-            String value = (String) entries.getValue();
-            int colorIndex;
-
-            if (key.equals("foreground")) {
-                colorIndex = TextStyle.COLOR_INDEX_FOREGROUND;
-            } else if (key.equals("background")) {
-                colorIndex = TextStyle.COLOR_INDEX_BACKGROUND;
-            } else if (key.equals("cursor")) {
-                colorIndex = TextStyle.COLOR_INDEX_CURSOR;
-                cursorPropExists = true;
-            } else if (key.equals("selection")) {
-                // Optional Termux extension: validate the color but the view has no selection color yet.
-                if (TerminalColors.parse(value) == 0)
-                    throw new IllegalArgumentException("Property '" + key + "' has invalid color: '" + value + "'");
-                continue;
-            } else if (key.startsWith("color")) {
-                try {
-                    colorIndex = Integer.parseInt(key.substring(5));
-                } catch (NumberFormatException e) {
-                    throw new IllegalArgumentException("Invalid property: '" + key + "'");
-                }
-                if (colorIndex < 0 || colorIndex > 255)
-                    throw new IllegalArgumentException("Invalid property: '" + key + "'");
-            } else {
-                throw new IllegalArgumentException("Invalid property: '" + key + "'");
-            }
-
-            int colorValue = TerminalColors.parse(value);
-            if (colorValue == 0)
-                throw new IllegalArgumentException("Property '" + key + "' has invalid color: '" + value + "'");
-
-            colors[colorIndex] = colorValue;
-        }
-
-        if (!cursorPropExists)
-            setCursorColorForBackground(colors);
-        return colors;
+        TerminalTheme.ParsedFile parsed = TerminalTheme.parseProperties(props);
+        return TerminalTheme.buildConcreteColors(parsed, true);
     }
 
     /**
@@ -151,15 +135,15 @@ public final class TerminalColorScheme {
         setCursorColorForBackground(mDefaultColors);
     }
 
-    private static void setCursorColorForBackground(int[] colors) {
+    static void setCursorColorForBackground(int[] colors) {
         int backgroundColor = colors[TextStyle.COLOR_INDEX_BACKGROUND];
         int brightness = TerminalColors.getPerceivedBrightnessOfColor(backgroundColor);
-        if (brightness > 0) {
-            if (brightness < 130)
-                colors[TextStyle.COLOR_INDEX_CURSOR] = 0xffffffff;
-            else
-                colors[TextStyle.COLOR_INDEX_CURSOR] = 0xff000000;
-        }
+        colors[TextStyle.COLOR_INDEX_CURSOR] = brightness < 130 ? 0xffffffff : 0xff000000;
+    }
+
+    /** Derived neutral selection background: 30% foreground blended over background. */
+    public static int deriveSelectionColor(int foreground, int background) {
+        return TerminalColors.blendSelectionColor(foreground, background);
     }
 
 }

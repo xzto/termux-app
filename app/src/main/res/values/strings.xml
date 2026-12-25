@@ -340,11 +340,17 @@
             <string name="termux_night_mode_title">Night Mode</string>
             <string name="termux_night_mode_summary">Dark, light, or follow the system setting. Default: Follow system.</string>
 
+            <string name="termux_night_mode_terminal_title">Terminal Mode</string>
+            <string name="termux_night_mode_terminal_summary">Light, dark, follow the system setting, or follow the app night mode. Default: Dark.</string>
+
             <string name="termux_theme_light_title">Light Terminal Theme</string>
-            <string name="termux_theme_light_summary">Theme name under ~/.termux/themes/ used in light mode. Default: none.</string>
+            <string name="termux_theme_light_summary">Theme from ~/.termux/themes/ used in light mode. Default: none.</string>
 
             <string name="termux_theme_dark_title">Dark Terminal Theme</string>
-            <string name="termux_theme_dark_summary">Theme name under ~/.termux/themes/ used in dark mode. Default: none.</string>
+            <string name="termux_theme_dark_summary">Theme from ~/.termux/themes/ used in dark mode. Default: none.</string>
+
+            <string name="termux_theme_none">None</string>
+            <string name="termux_theme_coexistence_warning">Warning: colors.properties also contains concrete color entries; theme keys override them.</string>
 
 
         <!-- Extra Keys Preferences -->
@@ -519,6 +525,19 @@
             <item>true</item>
             <item>false</item>
             <item>system</item>
+        </string-array>
+
+        <string-array name="termux_night_mode_terminal_entries">
+            <item>Dark</item>
+            <item>Light</item>
+            <item>Follow system</item>
+            <item>Follow app night mode</item>
+        </string-array>
+        <string-array name="termux_night_mode_terminal_values">
+            <item>dark</item>
+            <item>light</item>
+            <item>system</item>
+            <item>follow-ui</item>
         </string-array>
 
 

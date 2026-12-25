@@ -1,5 +1,6 @@
 package com.termux.terminal;
 
+import com.termux.app.TerminalTestProperties;
 import com.termux.app.TermuxActivity;
 import com.termux.app.TermuxService;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
@@ -8,7 +9,6 @@ import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
 import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
-import com.termux.shared.theme.NightMode;
 import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.view.TerminalView;
 
@@ -246,17 +246,20 @@ public class SessionFocusColorLifecycleTest {
 
     @Test
     public void serviceRefreshPushesPaletteAndReportsDarkLightChanges() throws Exception {
-        String previousNightMode = NightMode.getAppNightMode().getName();
         int[] originalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
         File fallback = File.createTempFile("termux-focus-colors", ".properties");
         Assert.assertTrue(fallback.delete());
+        File termuxProperties = File.createTempFile("termux-focus-props", ".properties");
+        Files.write(termuxProperties.toPath(), "night-mode-terminal=dark\n".getBytes(StandardCharsets.US_ASCII));
+        TermuxAppSharedProperties properties = TerminalTestProperties.install(
+            org.robolectric.RuntimeEnvironment.getApplication(), termuxProperties);
         try {
             OpenSession open = new OpenSession();
             TermuxActivity activity = buildActivity(open.session);
             TermuxService service = attachService(activity, open.session);
             setField(TermuxService.class, service, "mFallbackColorsFile", fallback);
+            setField(TermuxService.class, service, "mProperties", properties);
 
-            NightMode.setAppNightMode(NightMode.TRUE.getName());
             service.refreshTerminalColorScheme();
             Assert.assertEquals(Arrays.asList(true), open.backend.colorSchemeUpdates);
             Assert.assertTrue(Arrays.equals(TerminalColors.COLOR_SCHEME.mDefaultColors, open.backend.lastColors));
@@ -264,7 +267,7 @@ public class SessionFocusColorLifecycleTest {
 
             Files.write(fallback.toPath(), "color1=#123456\n".getBytes(StandardCharsets.US_ASCII));
             open.backend.colorSchemeEnabled = true;
-            NightMode.setAppNightMode(NightMode.FALSE.getName());
+            TerminalTestProperties.setProperty(properties, "night-mode-terminal", "light");
             service.refreshTerminalColorScheme();
             Assert.assertEquals(Arrays.asList(true, false), open.backend.colorSchemeUpdates);
             Assert.assertEquals(0xff123456, open.backend.lastColors[1]);
@@ -274,10 +277,11 @@ public class SessionFocusColorLifecycleTest {
             Assert.assertEquals(Arrays.asList(true, false), open.backend.colorSchemeUpdates);
             Assert.assertEquals("\033[?997;2n", new String(open.outbound(), StandardCharsets.UTF_8));
         } finally {
+            TerminalTestProperties.restore();
             fallback.delete();
+            termuxProperties.delete();
             System.arraycopy(originalDefaults, 0, TerminalColors.COLOR_SCHEME.mDefaultColors, 0,
                 originalDefaults.length);
-            NightMode.setAppNightMode(previousNightMode);
         }
     }
 }

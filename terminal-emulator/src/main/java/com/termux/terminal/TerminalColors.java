@@ -1,7 +1,5 @@
 package com.termux.terminal;
 
-import android.graphics.Color;
-
 /** Current terminal colors (if different from default). */
 public final class TerminalColors {
 
@@ -87,10 +85,53 @@ public final class TerminalColors {
     public static int getPerceivedBrightnessOfColor(int color) {
         return (int)
             Math.floor(Math.sqrt(
-                Math.pow(Color.red(color), 2) * 0.241 +
-                    Math.pow(Color.green(color), 2) * 0.691 +
-                    Math.pow(Color.blue(color), 2) * 0.068
+                Math.pow(red(color), 2) * 0.241 +
+                    Math.pow(green(color), 2) * 0.691 +
+                    Math.pow(blue(color), 2) * 0.068
             ));
+    }
+
+    /** WCAG 2.x relative luminance for an opaque ARGB color. */
+    public static double getRelativeLuminance(int color) {
+        return 0.2126 * linearComponent(red(color))
+            + 0.7152 * linearComponent(green(color))
+            + 0.0722 * linearComponent(blue(color));
+    }
+
+    /** WCAG contrast ratio between two opaque ARGB colors, in [1, 21]. */
+    public static double getContrastRatio(int first, int second) {
+        double firstLuminance = getRelativeLuminance(first);
+        double secondLuminance = getRelativeLuminance(second);
+        double lighter = Math.max(firstLuminance, secondLuminance);
+        double darker = Math.min(firstLuminance, secondLuminance);
+        return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    /** Blend 30% foreground over background, used as the neutral selection background. */
+    public static int blendSelectionColor(int foreground, int background) {
+        int red = (red(foreground) * 3 + red(background) * 7 + 5) / 10;
+        int green = (green(foreground) * 3 + green(background) * 7 + 5) / 10;
+        int blue = (blue(foreground) * 3 + blue(background) * 7 + 5) / 10;
+        return 0xff000000 | red << 16 | green << 8 | blue;
+    }
+
+    private static double linearComponent(int component) {
+        double normalized = component / 255.0;
+        return normalized <= 0.03928
+            ? normalized / 12.92
+            : Math.pow((normalized + 0.055) / 1.055, 2.4);
+    }
+
+    private static int red(int color) {
+        return (color >> 16) & 0xff;
+    }
+
+    private static int green(int color) {
+        return (color >> 8) & 0xff;
+    }
+
+    private static int blue(int color) {
+        return color & 0xff;
     }
 
 }

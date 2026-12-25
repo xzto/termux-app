@@ -8,7 +8,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 public class TerminalThemeTest {
 
@@ -43,11 +45,29 @@ public class TerminalThemeTest {
         return "foreground=" + fg + "\nbackground=" + bg + "\ncursor=" + cursor + "\ncolor0=" + color0 + "\n";
     }
 
+    private static int[] builtinDark() {
+        return TerminalColorScheme.builtinColors(true);
+    }
+
+    private static int[] builtinLight() {
+        return TerminalColorScheme.builtinColors(false);
+    }
+
+    private static boolean containsWarning(TerminalTheme.Resolution resolution, String part) {
+        for (String warning : resolution.warnings) {
+            if (warning.contains(part)) return true;
+        }
+        return false;
+    }
+
     @Test
     public void validatesSafeThemeNames() {
         Assert.assertTrue(TerminalTheme.isValidThemeName("catppuccin-mocha"));
         Assert.assertTrue(TerminalTheme.isValidThemeName("  my_theme.v2  "));
         Assert.assertTrue(TerminalTheme.isValidThemeName("my-theme.properties"));
+        Assert.assertTrue(TerminalTheme.isBuiltinThemeName("builtin-light"));
+        Assert.assertTrue(TerminalTheme.isBuiltinThemeName(" builtin-dark "));
+        Assert.assertFalse(TerminalTheme.isBuiltinThemeName("builtin"));
         Assert.assertFalse(TerminalTheme.isValidThemeName(null));
         Assert.assertFalse(TerminalTheme.isValidThemeName(""));
         Assert.assertFalse(TerminalTheme.isValidThemeName("   "));
@@ -96,6 +116,7 @@ public class TerminalThemeTest {
                 theme("#ffffff", "#000000", "#111111", "#222222"));
             Files.createSymbolicLink(new File(themes, "escape.properties").toPath(),
                 new File(files.dir, "outside.properties").toPath());
+            files.write("themes/builtin-dark.properties", theme("#ffffff", "#000000", "#111111", "#222222"));
 
             Assert.assertNotNull(TerminalTheme.resolveThemeFile(themes, "good"));
             Assert.assertNotNull(TerminalTheme.resolveThemeFile(themes, "good.properties"));
@@ -104,6 +125,8 @@ public class TerminalThemeTest {
             Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "../outside"));
             Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "dir"));
             Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "oversized"));
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "builtin-dark"));
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "builtin-light"));
             try {
                 Assert.assertTrue(unreadable.setReadable(false, false));
                 Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "unreadable"));
@@ -126,12 +149,12 @@ public class TerminalThemeTest {
             themes.mkdirs();
             files.write("themes/valid.properties",
                 theme("#123456", "#abcdef", "#112233", "#445566")
-                    + "selection=#778899\ncolor15=#fedcba\n");
+                    + "selection=#778899\ncolor15=#fedcba\nmode=dark\n");
             files.write("themes/unknown.properties", theme("#112233", "#000000", "#ffffff", "#ff0000")
                 + "unknown=value\n");
             files.write("themes/badcolor.properties", "foreground=notacolor\n");
-            files.write("themes/badindex.properties",
-                "color256=#ffffff\n");
+            files.write("themes/badindex.properties", "color256=#ffffff\n");
+            files.write("themes/badmode.properties", "mode=twilight\n");
 
             int[] colors = TerminalTheme.loadThemeColors(themes, "valid");
             Assert.assertNotNull(colors);
@@ -139,18 +162,20 @@ public class TerminalThemeTest {
             Assert.assertEquals(0xff123456, colors[TextStyle.COLOR_INDEX_FOREGROUND]);
             Assert.assertEquals(0xffabcdef, colors[TextStyle.COLOR_INDEX_BACKGROUND]);
             Assert.assertEquals(0xff112233, colors[TextStyle.COLOR_INDEX_CURSOR]);
+            Assert.assertEquals(0xff778899, colors[TextStyle.COLOR_INDEX_SELECTION]);
             Assert.assertEquals(0xff445566, colors[0]);
             Assert.assertEquals(0xfffedcba, colors[15]);
             Assert.assertNull(TerminalTheme.loadThemeColors(themes, "unknown"));
             Assert.assertNull(TerminalTheme.loadThemeColors(themes, "badcolor"));
             Assert.assertNull(TerminalTheme.loadThemeColors(themes, "badindex"));
+            Assert.assertNull(TerminalTheme.loadThemeColors(themes, "badmode"));
         } finally {
             files.delete();
         }
     }
 
     @Test
-    public void acceptsTermuxStylingExtendedPalette() throws Exception {
+    public void acceptsTermuxStylingExtendedPaletteAndAllIndices() throws Exception {
         TempFiles files = new TempFiles();
         try {
             File themes = new File(files.dir, "themes");
@@ -162,6 +187,13 @@ public class TerminalThemeTest {
                 "color16=#e8bbd0\ncolor17=#cdab53\ncolor18=#3a3432\n"
                     + "color19=#4a4543\ncolor20=#807d7c\ncolor21=#d6d5d4\n");
             files.write("themes/max.properties", "color255=#eeeeee\n");
+
+            StringBuilder all = new StringBuilder();
+            for (int i = 0; i < 256; i++) {
+                all.append("color").append(i).append("=#")
+                    .append(String.format("%02x%02x%02x", i, 255 - i, (i * 7) & 0xff)).append('\n');
+            }
+            files.write("themes/all.properties", all.toString());
 
             int[] mocha = TerminalTheme.loadThemeColors(themes, "catppuccin-mocha");
             Assert.assertNotNull(mocha);
@@ -181,6 +213,13 @@ public class TerminalThemeTest {
             Assert.assertNotNull(max);
             Assert.assertEquals(TextStyle.NUM_INDEXED_COLORS, max.length);
             Assert.assertEquals(0xffeeeeee, max[255]);
+
+            int[] every = TerminalTheme.loadThemeColors(themes, "all");
+            Assert.assertNotNull(every);
+            for (int i = 0; i < 256; i++) {
+                Assert.assertEquals(0xff000000 | (i << 16) | ((255 - i) << 8) | ((i * 7) & 0xff),
+                    every[i]);
+            }
         } finally {
             files.delete();
         }
@@ -214,7 +253,7 @@ public class TerminalThemeTest {
 
             int[] defaults = TerminalTheme.loadThemeColors(themes, "default");
             Assert.assertNotNull(defaults);
-            Assert.assertTrue(Arrays.equals(TerminalColorScheme.defaultColors(), defaults));
+            Assert.assertArrayEquals(TerminalColorScheme.defaultColors(), defaults);
 
             files.write("themes/too-high.properties", "color256=#ffffff\n");
             files.write("themes/too-low.properties", "color-1=#ffffff\n");
@@ -226,58 +265,446 @@ public class TerminalThemeTest {
     }
 
     @Test
-    public void validatesSelectionForCompatibilityAndIgnoresIt() throws Exception {
+    public void selectionColorExplicitAndDerived() throws Exception {
         TempFiles files = new TempFiles();
         try {
-            File themes = new File(files.dir, "themes");
-            themes.mkdirs();
-            files.write("themes/selected.properties",
+            File explicitFile = files.write("colors.properties",
                 "foreground=#111111\nbackground=#eeeeee\ncursor=#123456\nselection=#abcdef\n");
-            files.write("themes/badselection.properties", "selection=notacolor\n");
+            TerminalTheme.Resolution explicit = TerminalTheme.resolve(files.dir, explicitFile, false);
+            Assert.assertEquals(0xffabcdef, explicit.colors[TextStyle.COLOR_INDEX_SELECTION]);
+            Assert.assertEquals(0xff123456, explicit.colors[TextStyle.COLOR_INDEX_CURSOR]);
 
-            int[] colors = TerminalTheme.loadThemeColors(themes, "selected");
-            Assert.assertNotNull(colors);
-            Assert.assertEquals(0xff111111, colors[TextStyle.COLOR_INDEX_FOREGROUND]);
-            Assert.assertEquals(0xffeeeeee, colors[TextStyle.COLOR_INDEX_BACKGROUND]);
-            Assert.assertEquals(0xff123456, colors[TextStyle.COLOR_INDEX_CURSOR]);
-            Assert.assertNull(TerminalTheme.loadThemeColors(themes, "badselection"));
+            File derivedFile = files.write("derived.properties",
+                "foreground=#ff0000\nbackground=#ffffff\n");
+            TerminalTheme.Resolution derived = TerminalTheme.resolve(files.dir, derivedFile, false);
+            int expected = TerminalColorScheme.deriveSelectionColor(0xffff0000, 0xffffffff);
+            Assert.assertEquals(expected, derived.colors[TextStyle.COLOR_INDEX_SELECTION]);
+            Assert.assertEquals(0xffffb3b3, expected);
+            Assert.assertEquals(0xff000000, derived.colors[TextStyle.COLOR_INDEX_CURSOR]);
+
+            File badFile = files.write("bad-selection.properties",
+                "foreground=#111111\nbackground=#eeeeee\nselection=notacolor\n");
+            Assert.assertNull(TerminalTheme.loadColorsFile(badFile));
+            TerminalTheme.Resolution bad = TerminalTheme.resolve(files.dir, badFile, true);
+            Assert.assertArrayEquals(builtinDark(), bad.colors);
         } finally {
             files.delete();
         }
     }
 
     @Test
-    public void selectsLightDarkWithSafeFallbacks() throws Exception {
+    public void explicitModeAndMismatchWarningsUseThemeOwnMode() throws Exception {
         TempFiles files = new TempFiles();
         try {
             File themes = new File(files.dir, "themes");
             themes.mkdirs();
-            files.write("themes/light.properties", theme("#111111", "#eeeeee", "#333333", "#444444"));
-            files.write("themes/dark.properties", theme("#eeeeee", "#111111", "#cccccc", "#222222"));
-            files.write("themes/invalid.properties", "foreground=broken\n");
-            File legacy = files.write("colors.properties", theme("#aaaaaa", "#bbbbbb", "#cccccc", "#dddddd"));
+            files.write("themes/declared-light.properties",
+                "mode=light\nforeground=#101010\nbackground=#fafafa\n");
+            files.write("themes/declared-dark.properties",
+                "mode=dark\nforeground=#eeeeee\nbackground=#101010\n");
 
-            int[] dark = TerminalTheme.selectColors(themes, "light", "dark", true, legacy);
-            Assert.assertEquals(0xff111111, dark[TextStyle.COLOR_INDEX_BACKGROUND]);
-            Assert.assertEquals(0xff222222, dark[0]);
+            File colors = files.write("colors.properties", "theme-light=declared-light\ntheme-dark=declared-dark\n");
+            TerminalTheme.Resolution light = TerminalTheme.resolve(themes, colors, false);
+            Assert.assertFalse(light.modeMismatch);
+            Assert.assertFalse(light.hasWarnings());
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, light.mode);
+            Assert.assertEquals(0xfffafafa, light.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(builtinLight()[1], light.colors[1]);
 
-            int[] light = TerminalTheme.selectColors(themes, "light", "dark", false, legacy);
-            Assert.assertEquals(0xffeeeeee, light[TextStyle.COLOR_INDEX_BACKGROUND]);
-            Assert.assertEquals(0xff444444, light[0]);
+            TerminalTheme.Resolution dark = TerminalTheme.resolve(themes, colors, true);
+            Assert.assertFalse(dark.modeMismatch);
+            Assert.assertFalse(dark.hasWarnings());
+            Assert.assertEquals(TerminalTheme.Mode.DARK, dark.mode);
+            Assert.assertEquals(0xff101010, dark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(builtinDark()[1], dark.colors[1]);
 
-            int[] fallback = TerminalTheme.selectColors(themes, "invalid", "missing", false, legacy);
-            Assert.assertEquals(0xffbbbbbb, fallback[TextStyle.COLOR_INDEX_BACKGROUND]);
-            Assert.assertEquals(0xffdddddd, fallback[0]);
+            files.write("colors.properties",
+                "theme-dark=declared-light\ntheme-light=declared-dark\n");
+            TerminalTheme.Resolution mismatch = TerminalTheme.resolve(themes, colors, true);
+            Assert.assertTrue(mismatch.modeMismatch);
+            Assert.assertTrue(mismatch.hasWarnings());
+            Assert.assertTrue(containsWarning(mismatch, "light"));
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, mismatch.mode);
+            Assert.assertEquals(0xfffafafa, mismatch.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            // Missing keys use the file's declared light base, not the dark slot base.
+            Assert.assertEquals(builtinLight()[1], mismatch.colors[1]);
 
-            int[] legacyFallback = TerminalTheme.selectColors(themes, "missing", "missing", true,
-                new File(files.dir, "missing-colors.properties"));
-            Assert.assertTrue(Arrays.equals(TerminalColorScheme.defaultColors(), legacyFallback));
+            File builtinColors = files.write("builtin-colors.properties",
+                "theme-dark=builtin-light\ntheme-light=builtin-dark\n");
+            TerminalTheme.Resolution builtinMismatch = TerminalTheme.resolve(themes, builtinColors, true);
+            Assert.assertTrue(builtinMismatch.modeMismatch);
+            Assert.assertTrue(builtinMismatch.hasWarnings());
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, builtinMismatch.mode);
+            Assert.assertArrayEquals(builtinLight(), builtinMismatch.colors);
 
-            int[] unset = TerminalTheme.selectColors(themes, null, null, false, legacy);
-            Assert.assertEquals(0xffbbbbbb, unset[TextStyle.COLOR_INDEX_BACKGROUND]);
+            TerminalTheme.Resolution builtinLightSlot = TerminalTheme.resolve(themes, builtinColors, false);
+            Assert.assertTrue(builtinLightSlot.modeMismatch);
+            Assert.assertEquals(TerminalTheme.Mode.DARK, builtinLightSlot.mode);
+            Assert.assertArrayEquals(builtinDark(), builtinLightSlot.colors);
         } finally {
             files.delete();
         }
+    }
+
+    @Test
+    public void invalidModeRejectsFile() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File themes = new File(files.dir, "themes");
+            themes.mkdirs();
+            files.write("themes/bad-mode.properties",
+                "mode=lightish\nforeground=#111111\nbackground=#eeeeee\n");
+            File colors = files.write("colors.properties", "theme-dark=bad-mode\n");
+            TerminalTheme.Resolution resolution = TerminalTheme.resolve(themes, colors, true);
+            Assert.assertArrayEquals(builtinDark(), resolution.colors);
+            Assert.assertFalse(resolution.modeMismatch);
+            Assert.assertFalse(resolution.hasWarnings());
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void unmarkedLegacyThemeInfersSlotModeAndKeepsSameModeBase() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File themes = new File(files.dir, "themes");
+            themes.mkdirs();
+            files.write("themes/legacy.properties", "color1=#123456\n");
+            File colors = files.write("colors.properties", "theme-light=legacy\ntheme-dark=legacy\n");
+
+            TerminalTheme.Resolution light = TerminalTheme.resolve(themes, colors, false);
+            Assert.assertFalse(light.modeMismatch);
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, light.mode);
+            Assert.assertEquals(0xff123456, light.colors[1]);
+            Assert.assertEquals(0xffffffff, light.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xff1f1f1f, light.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+
+            TerminalTheme.Resolution dark = TerminalTheme.resolve(themes, colors, true);
+            Assert.assertFalse(dark.modeMismatch);
+            Assert.assertEquals(TerminalTheme.Mode.DARK, dark.mode);
+            Assert.assertEquals(0xff123456, dark.colors[1]);
+            Assert.assertEquals(0xff000000, dark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xffffffff, dark.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void missingThemeKeysFillFromDeclaredModeBuiltinNeverOppositeMode() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File themes = new File(files.dir, "themes");
+            themes.mkdirs();
+            files.write("themes/partial-light.properties", "mode=light\ncolor0=#010203\n");
+            files.write("themes/partial-dark.properties", "mode=dark\ncolor0=#040506\n");
+            File colors = files.write("colors.properties", "theme-light=partial-light\ntheme-dark=partial-dark\n");
+
+            TerminalTheme.Resolution light = TerminalTheme.resolve(themes, colors, false);
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, light.mode);
+            Assert.assertEquals(0xff010203, light.colors[0]);
+            Assert.assertEquals(0xffffffff, light.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xff1f1f1f, light.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(builtinLight()[1], light.colors[1]);
+            Assert.assertNotEquals(builtinDark()[1], light.colors[1]);
+
+            TerminalTheme.Resolution dark = TerminalTheme.resolve(themes, colors, true);
+            Assert.assertEquals(TerminalTheme.Mode.DARK, dark.mode);
+            Assert.assertEquals(0xff040506, dark.colors[0]);
+            Assert.assertEquals(0xff000000, dark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xffffffff, dark.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(builtinDark()[16], dark.colors[16]);
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void themeKeysWinOverLooseEntriesButFallBackWhenThemeMissingOrInvalid() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File themes = new File(files.dir, "themes");
+            themes.mkdirs();
+            files.write("themes/active-dark.properties",
+                "mode=dark\nforeground=#dddddd\nbackground=#222222\ncolor1=#0000ff\n");
+            files.write("themes/broken.properties", "foreground=broken\n");
+
+            File colors = files.write("colors.properties",
+                "theme-light=missing\ntheme-dark=active-dark\n"
+                    + "background=#111111\nforeground=#eeeeee\ncolor0=#ff0000\n"
+                    + "selection=#00ff00\n");
+            TerminalTheme.Resolution active = TerminalTheme.resolve(themes, colors, true);
+            Assert.assertTrue(active.themeKeysWithLooseColors);
+            Assert.assertTrue(active.hasWarnings());
+            Assert.assertTrue(containsWarning(active, "loose"));
+            Assert.assertEquals(0xff222222, active.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xffdddddd, active.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(0xff0000ff, active.colors[1]);
+            // Loose color0 and selection are ignored while the selected theme resolves.
+            Assert.assertEquals(builtinDark()[0], active.colors[0]);
+            Assert.assertEquals(
+                TerminalColorScheme.deriveSelectionColor(0xffdddddd, 0xff222222),
+                active.colors[TextStyle.COLOR_INDEX_SELECTION]);
+
+            // Invalid selected theme falls back to loose entries, then builtin.
+            File invalidFallback = files.write("invalid-fallback.properties",
+                "theme-dark=broken\nbackground=#101010\ncolor0=#abcdef\n");
+            TerminalTheme.Resolution fallback = TerminalTheme.resolve(themes, invalidFallback, true);
+            Assert.assertTrue(fallback.themeKeysWithLooseColors);
+            Assert.assertTrue(fallback.hasWarnings());
+            Assert.assertEquals(0xff101010, fallback.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xffabcdef, fallback.colors[0]);
+            Assert.assertEquals(TerminalTheme.Mode.DARK, fallback.mode);
+
+            File missingFallback = files.write("missing-fallback.properties",
+                "theme-light=missing\nbackground=#ffffff\ncolor0=#abcdef\n");
+            TerminalTheme.Resolution missing = TerminalTheme.resolve(themes, missingFallback, true);
+            Assert.assertTrue(missing.themeKeysWithLooseColors);
+            Assert.assertEquals(0xffffffff, missing.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xff1f1f1f, missing.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, missing.mode);
+
+            File noLoose = files.write("no-loose.properties", "theme-dark=broken\n");
+            TerminalTheme.Resolution builtin = TerminalTheme.resolve(themes, noLoose, true);
+            Assert.assertArrayEquals(builtinDark(), builtin.colors);
+            Assert.assertFalse(builtin.themeKeysWithLooseColors);
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void concreteColorsMissingKeysUseDeclaredModeBackgroundLuminanceThenTerminalMode()
+        throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File declared = files.write("declared.properties", "mode=light\ncolor0=#010101\n");
+            TerminalTheme.Resolution declaredLight = TerminalTheme.resolve(files.dir, declared, true);
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, declaredLight.mode);
+            Assert.assertEquals(0xff010101, declaredLight.colors[0]);
+            Assert.assertEquals(0xffffffff, declaredLight.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xff1f1f1f, declaredLight.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(builtinLight()[1], declaredLight.colors[1]);
+
+            File declaredDarkOverridesLuminance = files.write("declared-dark.properties",
+                "mode=dark\nbackground=#ffffff\ncolor0=#010101\n");
+            TerminalTheme.Resolution darkOverride = TerminalTheme.resolve(files.dir,
+                declaredDarkOverridesLuminance, false);
+            Assert.assertEquals(TerminalTheme.Mode.DARK, darkOverride.mode);
+            Assert.assertEquals(builtinDark()[TextStyle.COLOR_INDEX_FOREGROUND],
+                darkOverride.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(builtinDark()[1], darkOverride.colors[1]);
+
+            File bright = files.write("bright.properties", "background=#ffffff\ncolor0=#020202\n");
+            TerminalTheme.Resolution brightResolution = TerminalTheme.resolve(files.dir, bright, true);
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, brightResolution.mode);
+            Assert.assertEquals(0xff1f1f1f, brightResolution.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(builtinLight()[2], brightResolution.colors[2]);
+
+            File darkBg = files.write("dark-bg.properties", "background=#000000\ncolor0=#020202\n");
+            TerminalTheme.Resolution darkResolution = TerminalTheme.resolve(files.dir, darkBg, false);
+            Assert.assertEquals(TerminalTheme.Mode.DARK, darkResolution.mode);
+            Assert.assertEquals(0xffffffff, darkResolution.colors[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(builtinDark()[2], darkResolution.colors[2]);
+
+            File terminalOnly = files.write("terminal-only.properties", "color0=#030303\n");
+            TerminalTheme.Resolution terminalLight = TerminalTheme.resolve(files.dir, terminalOnly, false);
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, terminalLight.mode);
+            Assert.assertEquals(0xffffffff, terminalLight.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(builtinLight()[3], terminalLight.colors[3]);
+            TerminalTheme.Resolution terminalDark = TerminalTheme.resolve(files.dir, terminalOnly, true);
+            Assert.assertEquals(TerminalTheme.Mode.DARK, terminalDark.mode);
+            Assert.assertEquals(0xff000000, terminalDark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(builtinDark()[3], terminalDark.colors[3]);
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void commentOnlyEmptyAndMissingColorsPropertiesResetToBuiltinTerminalMode()
+        throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File commentOnly = files.write("comment.properties", "# Using default color theme.\n");
+            File empty = files.write("empty.properties", "");
+            File invalid = files.write("invalid.properties", "foreground=broken\n");
+            File missing = new File(files.dir, "missing.properties");
+
+            for (File file : new File[]{commentOnly, empty, invalid, missing}) {
+                TerminalTheme.Resolution light = TerminalTheme.resolve(files.dir, file, false);
+                Assert.assertArrayEquals(builtinLight(), light.colors);
+                Assert.assertFalse(light.hasWarnings());
+                TerminalTheme.Resolution dark = TerminalTheme.resolve(files.dir, file, true);
+                Assert.assertArrayEquals(builtinDark(), dark.colors);
+                Assert.assertFalse(dark.hasWarnings());
+            }
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void builtinThemesAreReservedAndHaveExpectedPalettes() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            int[] dark = builtinDark();
+            Assert.assertArrayEquals(TerminalColorScheme.defaultColors(), dark);
+            Assert.assertEquals(0xff000000, dark[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xffffffff, dark[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(0xffffffff, dark[TextStyle.COLOR_INDEX_CURSOR]);
+            Assert.assertEquals(0xff000000, dark[0]);
+            Assert.assertEquals(0xffcd0000, dark[1]);
+            Assert.assertEquals(0xffffffff, dark[15]);
+            Assert.assertEquals(0xff000000, dark[16]);
+            Assert.assertEquals(0xffeeeeee, dark[255]);
+            Assert.assertEquals(0xff4d4d4d, dark[TextStyle.COLOR_INDEX_SELECTION]);
+
+            int[] light = builtinLight();
+            Assert.assertEquals(0xffffffff, light[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xff1f1f1f, light[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(0xff000000, light[TextStyle.COLOR_INDEX_CURSOR]);
+            Assert.assertEquals(0xff202020, light[0]);
+            Assert.assertEquals(builtinLight()[TextStyle.COLOR_INDEX_SELECTION],
+                light[TextStyle.COLOR_INDEX_SELECTION]);
+            Assert.assertEquals(TerminalColorScheme.deriveSelectionColor(0xff1f1f1f, 0xffffffff),
+                light[TextStyle.COLOR_INDEX_SELECTION]);
+            Assert.assertArrayEquals(
+                Arrays.copyOfRange(dark, 16, 256),
+                Arrays.copyOfRange(light, 16, 256));
+            for (int i = 0; i < 16; i++) {
+                Assert.assertTrue("ANSI " + i + " contrast against light background",
+                    TerminalColors.getContrastRatio(light[i], light[TextStyle.COLOR_INDEX_BACKGROUND])
+                        >= 4.5);
+            }
+
+            File themes = new File(files.dir, "themes");
+            themes.mkdirs();
+            files.write("themes/builtin-dark.properties", "background=#123456\n");
+            File builtinFile = files.write("builtin.properties",
+                "theme-light=builtin-light\ntheme-dark=builtin-dark\n");
+            Assert.assertArrayEquals(builtinLight(), TerminalTheme.resolve(themes, builtinFile, false).colors);
+            Assert.assertArrayEquals(builtinDark(), TerminalTheme.resolve(themes, builtinFile, true).colors);
+
+            List<String> listed = new ArrayList<>();
+            for (TerminalTheme.ThemeInfo info : TerminalTheme.listThemes(themes)) {
+                listed.add(info.name);
+            }
+            Assert.assertEquals(Arrays.asList("builtin-dark", "builtin-light"), listed);
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void listsThemesWithDeclaredModesAndFiltersByMode() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File themes = new File(files.dir, "themes");
+            themes.mkdirs();
+            files.write("themes/light-decl.properties", "mode=light\nforeground=#111111\n");
+            files.write("themes/dark-decl.properties", "mode=dark\nforeground=#eeeeee\n");
+            files.write("themes/legacy.properties", "foreground=#abcdef\n");
+            files.write("themes/comment.properties", "# Default\n");
+            files.write("themes/bad.properties", "foreground=broken\n");
+            files.write("themes/bad name.properties", "foreground=#123456\n");
+            files.write("themes/oversized.properties", repeat('x', TerminalTheme.MAX_THEME_FILE_BYTES + 1));
+            files.write("themes/not-theme.txt", "foreground=#123456\n");
+            new File(themes, "dir.properties").mkdirs();
+            files.write("outside.properties", "foreground=#123456\n");
+            Files.createSymbolicLink(new File(themes, "escape.properties").toPath(),
+                new File(files.dir, "outside.properties").toPath());
+
+            List<String> all = new ArrayList<>();
+            List<TerminalTheme.ThemeInfo> infoList = TerminalTheme.listThemes(themes);
+            for (TerminalTheme.ThemeInfo info : infoList) all.add(info.name);
+            Assert.assertEquals(Arrays.asList(
+                "builtin-dark", "builtin-light", "comment", "dark-decl", "legacy", "light-decl"),
+                all);
+
+            for (TerminalTheme.ThemeInfo info : infoList) {
+                if ("light-decl".equals(info.name)) {
+                    Assert.assertEquals(TerminalTheme.Mode.LIGHT, info.declaredMode);
+                    Assert.assertFalse(info.builtin);
+                } else if ("dark-decl".equals(info.name)) {
+                    Assert.assertEquals(TerminalTheme.Mode.DARK, info.declaredMode);
+                    Assert.assertFalse(info.builtin);
+                } else if ("legacy".equals(info.name) || "comment".equals(info.name)) {
+                    Assert.assertNull(info.declaredMode);
+                    Assert.assertFalse(info.builtin);
+                } else if ("builtin-dark".equals(info.name)) {
+                    Assert.assertEquals(TerminalTheme.Mode.DARK, info.declaredMode);
+                    Assert.assertTrue(info.builtin);
+                } else if ("builtin-light".equals(info.name)) {
+                    Assert.assertEquals(TerminalTheme.Mode.LIGHT, info.declaredMode);
+                    Assert.assertTrue(info.builtin);
+                }
+            }
+
+            List<String> lightNames = names(TerminalTheme.listThemesForMode(themes, TerminalTheme.Mode.LIGHT));
+            Assert.assertEquals(Arrays.asList("builtin-light", "comment", "legacy", "light-decl"),
+                lightNames);
+            List<String> darkNames = names(TerminalTheme.listThemesForMode(themes, TerminalTheme.Mode.DARK));
+            Assert.assertEquals(Arrays.asList("builtin-dark", "comment", "dark-decl", "legacy"),
+                darkNames);
+            Assert.assertTrue(TerminalTheme.listThemesForMode(themes, null).isEmpty());
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void readsColorsPropertiesMetadata() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File mixed = files.write("mixed.properties",
+                "theme-light=latte\ntheme-dark=mocha\nmode=dark\nforeground=#111111\n");
+            TerminalTheme.ColorsPropertiesMetadata mixedMetadata =
+                TerminalTheme.readColorsPropertiesMetadata(mixed);
+            Assert.assertNotNull(mixedMetadata);
+            Assert.assertEquals("latte", mixedMetadata.themeLight);
+            Assert.assertEquals("mocha", mixedMetadata.themeDark);
+            Assert.assertEquals(TerminalTheme.Mode.DARK, mixedMetadata.declaredMode);
+            Assert.assertTrue(mixedMetadata.hasLooseColors);
+            Assert.assertTrue(mixedMetadata.hasThemeKeys);
+            Assert.assertTrue(mixedMetadata.themeKeysWithLooseColors);
+
+            File themeOnly = files.write("theme-only.properties",
+                "theme-light=latte\ntheme-dark=mocha\n");
+            TerminalTheme.ColorsPropertiesMetadata themeOnlyMetadata =
+                TerminalTheme.readColorsPropertiesMetadata(themeOnly);
+            Assert.assertNotNull(themeOnlyMetadata);
+            Assert.assertFalse(themeOnlyMetadata.hasLooseColors);
+            Assert.assertTrue(themeOnlyMetadata.hasThemeKeys);
+            Assert.assertFalse(themeOnlyMetadata.themeKeysWithLooseColors);
+            Assert.assertNull(themeOnlyMetadata.declaredMode);
+
+            File concreteOnly = files.write("concrete-only.properties",
+                "mode=light\nbackground=#ffffff\ncolor0=#000000\n");
+            TerminalTheme.ColorsPropertiesMetadata concreteMetadata =
+                TerminalTheme.readColorsPropertiesMetadata(concreteOnly);
+            Assert.assertNotNull(concreteMetadata);
+            Assert.assertNull(concreteMetadata.themeLight);
+            Assert.assertNull(concreteMetadata.themeDark);
+            Assert.assertEquals(TerminalTheme.Mode.LIGHT, concreteMetadata.declaredMode);
+            Assert.assertTrue(concreteMetadata.hasLooseColors);
+            Assert.assertFalse(concreteMetadata.hasThemeKeys);
+            Assert.assertFalse(concreteMetadata.themeKeysWithLooseColors);
+
+            Assert.assertNull(TerminalTheme.readColorsPropertiesMetadata(
+                new File(files.dir, "missing.properties")));
+            File invalid = files.write("invalid.properties", "foreground=broken\n");
+            Assert.assertNull(TerminalTheme.readColorsPropertiesMetadata(invalid));
+        } finally {
+            files.delete();
+        }
+    }
+
+    private static List<String> names(List<TerminalTheme.ThemeInfo> themes) {
+        List<String> names = new ArrayList<>();
+        for (TerminalTheme.ThemeInfo info : themes) names.add(info.name);
+        return names;
     }
 
     private static String repeat(char c, int count) {

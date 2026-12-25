@@ -81,6 +81,7 @@ public class TerminalThemeSelectionTest {
 
     private final List<File> mTempDirs = new ArrayList<>();
     private int[] mOriginalDefaults;
+    private String mOriginalNightMode;
 
     private File tempDir() throws Exception {
         File dir = Files.createTempDirectory("termux-themes-test").toFile();
@@ -142,12 +143,24 @@ public class TerminalThemeSelectionTest {
         return activity;
     }
 
+    private File writeThemePair(File dir, File themes) throws Exception {
+        write(new File(themes, "latte.properties"), theme("#eff1f5", "#5c5f77"));
+        write(new File(themes, "mocha.properties"), theme("#1e1e2e", "#45475a"));
+        return write(new File(dir, "colors.properties"),
+            "theme-light=latte\ntheme-dark=mocha\n");
+    }
+
     @After
     public void restorePalette() {
         if (mOriginalDefaults != null) {
             TerminalColors.COLOR_SCHEME.setDefaultColors(mOriginalDefaults);
             mOriginalDefaults = null;
         }
+        if (mOriginalNightMode != null) {
+            NightMode.setAppNightMode(mOriginalNightMode);
+            mOriginalNightMode = null;
+        }
+        RuntimeEnvironment.setQualifiers("+notnight");
         for (File dir : mTempDirs) deleteRecursively(dir);
         mTempDirs.clear();
     }
@@ -159,73 +172,158 @@ public class TerminalThemeSelectionTest {
     }
 
     @Test
-    public void selectsLightDarkAndFallsBackWithoutStalePalette() throws Exception {
+    public void resolvesThemeKeysFromColorsPropertiesAndFallsBackWithoutStalePalette() throws Exception {
         mOriginalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
         File dir = tempDir();
         File themes = new File(dir, "themes");
-        write(new File(themes, "latte.properties"), theme("#eff1f5", "#5c5f77"));
-        write(new File(themes, "mocha.properties"), theme("#1e1e2e", "#45475a"));
-        File legacy = write(new File(dir, "colors.properties"), theme("#123456", "#654321"));
+        File colors = writeThemePair(dir, themes);
 
-        Properties props = new Properties();
-        props.setProperty("theme-light", "latte");
-        props.setProperty("theme-dark", "mocha");
-
-        TerminalThemes.Result dark = TerminalThemes.apply(props, themes, legacy, true);
+        TerminalThemes.Result dark = TerminalThemes.apply(themes, colors, true);
         Assert.assertTrue(dark.dark);
+        Assert.assertEquals(TextStyle.NUM_INDEXED_COLORS, dark.colors.length);
         Assert.assertEquals(0xff1e1e2e, dark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
         Assert.assertEquals(0xff45475a, TerminalColors.COLOR_SCHEME.mDefaultColors[0]);
 
-        TerminalThemes.Result light = TerminalThemes.apply(props, themes, legacy, false);
+        TerminalThemes.Result light = TerminalThemes.apply(themes, colors, false);
         Assert.assertFalse(light.dark);
         Assert.assertEquals(0xffeff1f5, light.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
         Assert.assertEquals(0xff5c5f77, TerminalColors.COLOR_SCHEME.mDefaultColors[0]);
 
-        props.setProperty("theme-dark", "../escape");
-        TerminalThemes.Result fallback = TerminalThemes.apply(props, themes, legacy, true);
+        File invalidThemeWithLooseColors = write(new File(dir, "fallback.properties"),
+            "theme-dark=../escape\nbackground=#123456\ncolor0=#654321\n");
+        TerminalThemes.Result fallback = TerminalThemes.apply(themes, invalidThemeWithLooseColors, true);
         Assert.assertEquals(0xff123456, fallback.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
         Assert.assertEquals(0xff654321, TerminalColors.COLOR_SCHEME.mDefaultColors[0]);
 
-        props.clear();
-        TerminalThemes.Result unset = TerminalThemes.apply(props, themes, legacy, false);
-        Assert.assertEquals(0xff123456, unset.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+        File concreteOnly = write(new File(dir, "concrete.properties"),
+            "foreground=#010203\nbackground=#040506\ncolor0=#070809\n");
+        TerminalThemes.Result concrete = TerminalThemes.apply(themes, concreteOnly, false);
+        Assert.assertEquals(0xff040506, concrete.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+        Assert.assertEquals(0xff070809, TerminalColors.COLOR_SCHEME.mDefaultColors[0]);
 
-        TerminalThemes.Result defaults = TerminalThemes.apply(props, themes, new File(dir, "missing"), false);
+        TerminalThemes.Result defaults = TerminalThemes.apply(themes, new File(dir, "missing"), false);
         Assert.assertArrayEquals(TerminalColors.COLOR_SCHEME.mDefaultColors, defaults.colors);
+        Assert.assertFalse(defaults.dark);
     }
 
     @Test
-    public void manualNightModeAndSystemModeSelectMatchingTheme() throws Exception {
+    public void nightModeTerminalStatesSelectMatchingPaletteAndDarkFlag() throws Exception {
         mOriginalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
         File dir = tempDir();
         File themes = new File(dir, "themes");
-        write(new File(themes, "latte.properties"), theme("#eff1f5", "#5c5f77"));
-        write(new File(themes, "mocha.properties"), theme("#1e1e2e", "#45475a"));
-        File legacy = new File(dir, "colors.properties");
-
+        File colors = writeThemePair(dir, themes);
         Properties props = new Properties();
-        props.setProperty("theme-light", "latte");
-        props.setProperty("theme-dark", "mocha");
+
+        props.setProperty("night-mode-terminal", "light");
         props.setProperty("night-mode", "true");
-        TerminalThemes.Result manualDark = TerminalThemes.apply(RuntimeEnvironment.getApplication(), props, themes, legacy);
-        Assert.assertTrue(manualDark.dark);
-        Assert.assertEquals(0xff1e1e2e, manualDark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+        RuntimeEnvironment.setQualifiers("+night");
+        TerminalThemes.Result fixedLight = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertFalse(fixedLight.dark);
+        Assert.assertEquals(0xffeff1f5, fixedLight.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+
+        props.setProperty("night-mode-terminal", "dark");
+        props.setProperty("night-mode", "false");
+        RuntimeEnvironment.setQualifiers("+notnight");
+        TerminalThemes.Result fixedDark = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertTrue(fixedDark.dark);
+        Assert.assertEquals(0xff1e1e2e, fixedDark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+
+        // system ignores the app UI night-mode property and follows Android uiMode.
+        props.setProperty("night-mode-terminal", "system");
+        props.setProperty("night-mode", "true");
+        RuntimeEnvironment.setQualifiers("+notnight");
+        TerminalThemes.Result systemLight = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertFalse(systemLight.dark);
+        Assert.assertEquals(0xffeff1f5, systemLight.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
 
         props.setProperty("night-mode", "false");
-        TerminalThemes.Result manualLight = TerminalThemes.apply(RuntimeEnvironment.getApplication(), props, themes, legacy);
-        Assert.assertFalse(manualLight.dark);
-        Assert.assertEquals(0xffeff1f5, manualLight.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
-
-        props.setProperty("night-mode", "system");
         RuntimeEnvironment.setQualifiers("+night");
-        TerminalThemes.Result systemDark = TerminalThemes.apply(RuntimeEnvironment.getApplication(), props, themes, legacy);
+        TerminalThemes.Result systemDark = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
         Assert.assertTrue(systemDark.dark);
         Assert.assertEquals(0xff1e1e2e, systemDark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
 
+        // follow-ui inherits the resolved UI night-mode (including a system UI mode).
+        props.setProperty("night-mode-terminal", "follow-ui");
+        props.setProperty("night-mode", "true");
         RuntimeEnvironment.setQualifiers("+notnight");
-        TerminalThemes.Result systemLight = TerminalThemes.apply(RuntimeEnvironment.getApplication(), props, themes, legacy);
-        Assert.assertFalse(systemLight.dark);
-        Assert.assertEquals(0xffeff1f5, systemLight.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+        TerminalThemes.Result followUiDark = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertTrue(followUiDark.dark);
+        Assert.assertEquals(0xff1e1e2e, followUiDark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+
+        props.setProperty("night-mode", "false");
+        RuntimeEnvironment.setQualifiers("+night");
+        TerminalThemes.Result followUiLight = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertFalse(followUiLight.dark);
+        Assert.assertEquals(0xffeff1f5, followUiLight.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+
+        props.setProperty("night-mode", "system");
+        RuntimeEnvironment.setQualifiers("+night");
+        Assert.assertTrue(TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors).dark);
+        RuntimeEnvironment.setQualifiers("+notnight");
+        Assert.assertFalse(TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors).dark);
+
+        props.clear();
+        TerminalThemes.Result unset = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertTrue(unset.dark);
+        Assert.assertEquals(0xff1e1e2e, unset.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+
+        props.setProperty("night-mode-terminal", "true");
+        TerminalThemes.Result invalid = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertTrue(invalid.dark);
+        Assert.assertEquals(0xff1e1e2e, invalid.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+    }
+
+    @Test
+    public void ignoresStaleThemeKeysInTermuxProperties() throws Exception {
+        mOriginalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
+        File dir = tempDir();
+        File themes = new File(dir, "themes");
+        File colors = writeThemePair(dir, themes);
+        Properties props = new Properties();
+        props.setProperty("theme-light", "../escape");
+        props.setProperty("theme-dark", "../escape");
+
+        TerminalThemes.Result dark = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertTrue(dark.dark);
+        Assert.assertEquals(0xff1e1e2e, dark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+
+        TerminalThemes.Result builtin = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, new File(dir, "missing"));
+        Assert.assertTrue(builtin.dark);
+        Assert.assertEquals(TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_BACKGROUND],
+            builtin.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+    }
+
+    @Test
+    public void followUiFallsBackToAppNightModeWhenPropertyIsAbsent() throws Exception {
+        mOriginalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
+        mOriginalNightMode = NightMode.getAppNightMode().getName();
+        File dir = tempDir();
+        File themes = new File(dir, "themes");
+        File colors = writeThemePair(dir, themes);
+        Properties props = new Properties();
+        props.setProperty("night-mode-terminal", "follow-ui");
+
+        NightMode.setAppNightMode(NightMode.TRUE.getName());
+        TerminalThemes.Result dark = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertTrue(dark.dark);
+
+        NightMode.setAppNightMode(NightMode.FALSE.getName());
+        TerminalThemes.Result light = TerminalThemes.apply(
+            RuntimeEnvironment.getApplication(), props, themes, colors);
+        Assert.assertFalse(light.dark);
     }
 
     @Test
@@ -234,32 +332,30 @@ public class TerminalThemeSelectionTest {
         File dir = tempDir();
         File themes = new File(dir, "themes");
         write(new File(themes, "darkauto.properties"),
-            "foreground=#eeeeee\nbackground=#111111\ncolor0=#222222\n");
+            "mode=dark\nforeground=#eeeeee\nbackground=#111111\ncolor0=#222222\n");
         write(new File(themes, "lightauto.properties"),
-            "foreground=#111111\nbackground=#eeeeee\ncolor0=#222222\n");
-        Properties props = new Properties();
-        props.setProperty("theme-dark", "darkauto");
-        props.setProperty("theme-light", "lightauto");
+            "mode=light\nforeground=#111111\nbackground=#eeeeee\ncolor0=#222222\n");
+        File colors = write(new File(dir, "colors.properties"),
+            "theme-dark=darkauto\ntheme-light=lightauto\n");
 
-        TerminalThemes.Result dark = TerminalThemes.apply(props, themes, null, true);
+        TerminalThemes.Result dark = TerminalThemes.apply(themes, colors, true);
         Assert.assertEquals(0xff111111, dark.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
         Assert.assertEquals(0xffffffff, dark.colors[TextStyle.COLOR_INDEX_CURSOR]);
 
-        TerminalThemes.Result light = TerminalThemes.apply(props, themes, null, false);
+        TerminalThemes.Result light = TerminalThemes.apply(themes, colors, false);
         Assert.assertEquals(0xffeeeeee, light.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
         Assert.assertEquals(0xff000000, light.colors[TextStyle.COLOR_INDEX_CURSOR]);
     }
 
     @Test
-    public void refreshPushesSelectedPaletteToGhosttyBackendAndSchemeChanges() throws Exception {
+    public void refreshPushesSelectedPaletteToGhosttyBackendAndTerminalColorScheme() throws Exception {
         mOriginalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
-        String previousNightMode = NightMode.getAppNightMode().getName();
+        mOriginalNightMode = NightMode.getAppNightMode().getName();
         File dir = tempDir();
         File themes = new File(dir, "themes");
-        write(new File(themes, "latte.properties"), theme("#eff1f5", "#5c5f77"));
-        write(new File(themes, "mocha.properties"), theme("#1e1e2e", "#45475a"));
+        File colors = writeThemePair(dir, themes);
         File propsFile = write(new File(dir, "termux.properties"),
-            "theme-light=latte\ntheme-dark=mocha\nnight-mode=true\n");
+            "night-mode=true\nnight-mode-terminal=light\n");
         TermuxAppSharedProperties properties = TerminalTestProperties.install(
             RuntimeEnvironment.getApplication(), propsFile);
         try {
@@ -267,24 +363,24 @@ public class TerminalThemeSelectionTest {
             TermuxActivity activity = buildActivity(open.session);
             TermuxService service = attachService(activity, open.session);
             setField(TermuxService.class, service, "mThemesDir", themes);
-            setField(TermuxService.class, service, "mFallbackColorsFile", new File(dir, "colors.properties"));
+            setField(TermuxService.class, service, "mFallbackColorsFile", colors);
             setField(TermuxService.class, service, "mProperties", properties);
 
-            NightMode.setAppNightMode(NightMode.FALSE.getName());
+            NightMode.setAppNightMode(NightMode.TRUE.getName());
+            service.refreshTerminalColorScheme();
+            Assert.assertEquals(0xffeff1f5, open.backend.lastColors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xff5c5f77, open.backend.lastColors[0]);
+            Assert.assertEquals(TextStyle.NUM_INDEXED_COLORS, open.backend.lastColors.length);
+            Assert.assertFalse(open.backend.dark);
+
+            TerminalTestProperties.setProperty(properties, "night-mode-terminal", "dark");
+            TerminalTestProperties.setProperty(properties, "night-mode", "false");
             service.refreshTerminalColorScheme();
             Assert.assertEquals(0xff1e1e2e, open.backend.lastColors[TextStyle.COLOR_INDEX_BACKGROUND]);
             Assert.assertEquals(0xff45475a, open.backend.lastColors[0]);
             Assert.assertTrue(open.backend.dark);
-
-            NightMode.setAppNightMode(NightMode.TRUE.getName());
-            TerminalTestProperties.setProperty(properties, "night-mode", "false");
-            service.refreshTerminalColorScheme();
-            Assert.assertEquals(0xffeff1f5, open.backend.lastColors[TextStyle.COLOR_INDEX_BACKGROUND]);
-            Assert.assertEquals(0xff5c5f77, open.backend.lastColors[0]);
-            Assert.assertFalse(open.backend.dark);
-            Assert.assertEquals(Arrays.asList(true, false), open.backend.colorSchemeUpdates);
+            Assert.assertEquals(Arrays.asList(false, true), open.backend.colorSchemeUpdates);
         } finally {
-            NightMode.setAppNightMode(previousNightMode);
             TerminalTestProperties.restore();
         }
     }
@@ -292,20 +388,21 @@ public class TerminalThemeSelectionTest {
     @Test
     public void serviceInitAppliesConfiguredThemeToColdSessions() throws Exception {
         mOriginalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
-        String previousNightMode = NightMode.getAppNightMode().getName();
+        mOriginalNightMode = NightMode.getAppNightMode().getName();
         File dir = tempDir();
         File themes = new File(dir, "themes");
         write(new File(themes, "mocha.properties"),
-            "foreground=#123456\nbackground=#1e1e2e\ncursor=#abcdef\ncolor0=#45475a\n");
+            "mode=dark\nforeground=#123456\nbackground=#1e1e2e\ncursor=#abcdef\ncolor0=#45475a\n");
+        File colors = write(new File(dir, "colors.properties"), "theme-dark=mocha\n");
         File propsFile = write(new File(dir, "termux.properties"),
-            "theme-dark=mocha\nnight-mode=true\n");
+            "night-mode-terminal=dark\n");
         TermuxAppSharedProperties properties = TerminalTestProperties.install(
             RuntimeEnvironment.getApplication(), propsFile);
         try {
             NightMode.setAppNightMode(NightMode.FALSE.getName());
             TermuxService service = Robolectric.buildService(TermuxService.class).get();
             setField(TermuxService.class, service, "mThemesDir", themes);
-            setField(TermuxService.class, service, "mFallbackColorsFile", new File(dir, "colors.properties"));
+            setField(TermuxService.class, service, "mFallbackColorsFile", colors);
             service.onCreate();
 
             Assert.assertEquals(0xff123456, TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_FOREGROUND]);
@@ -326,7 +423,6 @@ public class TerminalThemeSelectionTest {
             Assert.assertTrue(open.backend.dark);
             Assert.assertEquals(0xff1e1e2e, open.backend.lastColors[TextStyle.COLOR_INDEX_BACKGROUND]);
         } finally {
-            NightMode.setAppNightMode(previousNightMode);
             TerminalTestProperties.restore();
         }
     }
@@ -334,7 +430,12 @@ public class TerminalThemeSelectionTest {
     @Test
     public void clientReloadAndStartReapplyDefaultColorsWithoutStalePalette() throws Exception {
         mOriginalDefaults = TerminalColors.COLOR_SCHEME.mDefaultColors.clone();
-        String previousNightMode = NightMode.getAppNightMode().getName();
+        mOriginalNightMode = NightMode.getAppNightMode().getName();
+        File dir = tempDir();
+        File propsFile = write(new File(dir, "termux.properties"),
+            "night-mode-terminal=follow-ui\nnight-mode=true\n");
+        TermuxAppSharedProperties properties = TerminalTestProperties.install(
+            RuntimeEnvironment.getApplication(), propsFile);
         try {
             OpenSession open = new OpenSession();
             TermuxActivity activity = buildActivity(open.session);
@@ -354,11 +455,12 @@ public class TerminalThemeSelectionTest {
             Assert.assertArrayEquals(mOriginalDefaults, open.backend.lastColors);
             Assert.assertEquals(true, open.backend.colorSchemeUpdates.get(open.backend.colorSchemeUpdates.size() - 1));
 
+            TerminalTestProperties.setProperty(properties, "night-mode", "false");
             NightMode.setAppNightMode(NightMode.FALSE.getName());
             client.onStart();
             Assert.assertTrue(open.backend.colorSchemeUpdates.contains(false));
         } finally {
-            NightMode.setAppNightMode(previousNightMode);
+            TerminalTestProperties.restore();
         }
     }
 

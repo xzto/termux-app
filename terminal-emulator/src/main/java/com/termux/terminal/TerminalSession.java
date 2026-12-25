@@ -726,8 +726,8 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     /**
-     * Push Termux default colors: 256 palette entries followed by foreground, background
-     * and cursor.
+     * Push Termux default colors: 256 palette entries followed by foreground, background,
+     * cursor and selection.
      */
     public void setTerminalColors(int[] colors) {
         if (colors == null || colors.length != TextStyle.NUM_INDEXED_COLORS)

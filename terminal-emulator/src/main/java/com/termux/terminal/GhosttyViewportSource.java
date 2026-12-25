@@ -11,6 +11,11 @@ abstract class GhosttyViewportSource {
 
     abstract int[] colors();
 
+    /** Default selection background stored outside the native palette, or 0 when unset. */
+    int selectionColor() {
+        return 0;
+    }
+
     abstract int[] copyRow(int externalRow);
 
     abstract String hyperlink(int x, int y);

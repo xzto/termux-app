@@ -79,7 +79,7 @@ final class GhosttyViewport implements TerminalViewport {
         }
         int[] retainedState = snapshot.clone();
         int[] retainedColors = new int[TextStyle.NUM_INDEXED_COLORS];
-        fillColors(colors.mCurrentColors, retainedColors, retainedState, palette);
+        fillColors(colors.mCurrentColors, retainedColors, retainedState, palette, vt.selectionColor());
 
         int history = retainedState[STATE_HISTORY_ROWS];
         int rows = retainedState[STATE_ROWS];
@@ -274,15 +274,18 @@ final class GhosttyViewport implements TerminalViewport {
             if (frozen) {
                 System.arraycopy(frozenColors, 0, colors.mCurrentColors, 0, TextStyle.NUM_INDEXED_COLORS);
             } else if (palette != null) {
-                fillColors(colors.mCurrentColors, colors.mCurrentColors, state(), palette);
+                fillColors(colors.mCurrentColors, colors.mCurrentColors, state(), palette,
+                    vt.selectionColor());
             }
             colorsValid = true;
         }
         return colors;
     }
 
-    private static void fillColors(int[] base, int[] out, int[] state, int[] palette) {
+    private static void fillColors(int[] base, int[] out, int[] state, int[] palette,
+                                   int selectionColor) {
         System.arraycopy(base, 0, out, 0, TextStyle.NUM_INDEXED_COLORS);
+        if (selectionColor != 0) out[TextStyle.COLOR_INDEX_SELECTION] = selectionColor;
         if (palette != null) {
             for (int i = 0; i < 256; i++) {
                 int value = palette[3 + i];

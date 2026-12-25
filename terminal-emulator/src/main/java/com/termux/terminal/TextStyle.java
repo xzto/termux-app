@@ -37,9 +37,10 @@ public final class TextStyle {
     public final static int COLOR_INDEX_FOREGROUND = 256;
     public final static int COLOR_INDEX_BACKGROUND = 257;
     public final static int COLOR_INDEX_CURSOR = 258;
+    public final static int COLOR_INDEX_SELECTION = 259;
 
-    /** The 256 standard color entries and the three special (foreground, background and cursor) ones. */
-    public final static int NUM_INDEXED_COLORS = 259;
+    /** The 256 standard color entries and the four special (foreground, background, cursor and selection) ones. */
+    public final static int NUM_INDEXED_COLORS = 260;
 
     /** Normal foreground and background colors and no effects. */
     final static long NORMAL = encode(COLOR_INDEX_FOREGROUND, COLOR_INDEX_BACKGROUND, 0);

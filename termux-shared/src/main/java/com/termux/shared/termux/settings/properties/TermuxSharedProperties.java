@@ -321,6 +321,8 @@ public abstract class TermuxSharedProperties {
                 return (String) getExtraKeysStyleInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_NIGHT_MODE:
                 return (String) getNightModeInternalPropertyValueFromValue(value);
+            case TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL:
+                return (String) getNightModeTerminalInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR:
                 return (String) getSoftKeyboardToggleBehaviourInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_VOLUME_KEYS_BEHAVIOUR:
@@ -631,6 +633,19 @@ public abstract class TermuxSharedProperties {
     }
 
     /**
+     * Returns the normalized terminal night mode value, or {@link TermuxPropertyConstants#DEFAULT_IVALUE_NIGHT_MODE_TERMINAL}
+     * when the value is unset or invalid.
+     *
+     * @param value {@link String} value to convert.
+     * @return Returns the internal value for value.
+     */
+    public static String getNightModeTerminalInternalPropertyValueFromValue(String value) {
+        return (String) SharedProperties.getDefaultIfNotInMap(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL,
+            TermuxPropertyConstants.MAP_NIGHT_MODE_TERMINAL, SharedProperties.toLowerCase(value),
+            TermuxPropertyConstants.DEFAULT_IVALUE_NIGHT_MODE_TERMINAL, true, LOG_TAG);
+    }
+
+    /**
      * Returns the value itself if it is not {@code null}, otherwise returns {@link TermuxPropertyConstants#DEFAULT_IVALUE_SOFT_KEYBOARD_TOGGLE_BEHAVIOUR}.
      *
      * @param value {@link String} value to convert.
@@ -754,6 +769,16 @@ public abstract class TermuxSharedProperties {
     public static String getNightMode(Context context) {
         return (String) TermuxSharedProperties.getTermuxInternalPropertyValue(context,
             TermuxPropertyConstants.KEY_NIGHT_MODE);
+    }
+
+    public String getNightModeTerminal() {
+        return (String) getInternalPropertyValue(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, true);
+    }
+
+    /** Get the {@link TermuxPropertyConstants#KEY_NIGHT_MODE_TERMINAL} value from the properties file on disk. */
+    public static String getNightModeTerminal(Context context) {
+        return (String) TermuxSharedProperties.getTermuxInternalPropertyValue(context,
+            TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL);
     }
 
     public boolean shouldEnableDisableSoftKeyboardOnToggle() {

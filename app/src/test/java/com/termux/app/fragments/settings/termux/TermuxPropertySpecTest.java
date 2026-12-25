@@ -32,7 +32,7 @@ public class TermuxPropertySpecTest {
 
     @Test
     public void coversEveryUserEditableTermuxProperty() {
-        Assert.assertEquals(52, TermuxPropertySpec.getSpecs().size());
+        Assert.assertEquals(51, TermuxPropertySpec.getSpecs().size());
         Assert.assertEquals(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.size(),
             TermuxPropertySpec.getSpecs().size());
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
@@ -127,10 +127,8 @@ public class TermuxPropertySpecTest {
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE).defaultValue);
         Assert.assertEquals("system",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_NIGHT_MODE).defaultValue);
-        Assert.assertEquals("",
-            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_THEME_LIGHT).defaultValue);
-        Assert.assertEquals("",
-            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_THEME_DARK).defaultValue);
+        Assert.assertEquals("dark",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL).defaultValue);
         Assert.assertEquals(TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS,
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_EXTRA_KEYS).defaultValue);
         Assert.assertEquals(TermuxConstants.TERMUX_HOME_DIR_PATH,
@@ -274,14 +272,18 @@ public class TermuxPropertySpecTest {
     }
 
     @Test
-    public void validatesThemeNames() {
-        Assert.assertNull(validate(TermuxPropertyConstants.KEY_THEME_LIGHT, ""));
-        Assert.assertNull(validate(TermuxPropertyConstants.KEY_THEME_LIGHT, "catppuccin-latte"));
-        Assert.assertNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, "catppuccin-mocha.properties"));
-        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, "../escape"));
-        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, "file:mocha"));
-        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, "dir/theme"));
-        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_THEME_DARK, ".hidden"));
+    public void validatesTerminalNightModeChoicesCaseInsensitively() {
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, "light"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, "DARK"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, "system"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, "Follow-UI"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, ""));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, "true"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, "false"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL, "auto"));
+        Assert.assertNotNull(TermuxPropertySpec.get(TermuxPropertyConstants.KEY_NIGHT_MODE_TERMINAL));
+        Assert.assertNull(TermuxPropertySpec.get("theme-light"));
+        Assert.assertNull(TermuxPropertySpec.get("theme-dark"));
     }
 
     @Test

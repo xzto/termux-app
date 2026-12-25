@@ -79,13 +79,22 @@
             app:summary="@string/termux_night_mode_summary"
             app:title="@string/termux_night_mode_title" />
 
-        <EditTextPreference
+        <ListPreference
+            app:key="night-mode-terminal"
+            app:entries="@array/termux_night_mode_terminal_entries"
+            app:entryValues="@array/termux_night_mode_terminal_values"
+            app:summary="@string/termux_night_mode_terminal_summary"
+            app:title="@string/termux_night_mode_terminal_title" />
+
+        <Preference
             app:key="theme-light"
+            app:persistent="false"
             app:summary="@string/termux_theme_light_summary"
             app:title="@string/termux_theme_light_title" />
 
-        <EditTextPreference
+        <Preference
             app:key="theme-dark"
+            app:persistent="false"
             app:summary="@string/termux_theme_dark_summary"
             app:title="@string/termux_theme_dark_title" />
 
