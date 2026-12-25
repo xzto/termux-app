@@ -19,7 +19,7 @@ mode=${1:-all}
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail 'requires Linux x86_64'
 mkdir -p "$WORK/tools"
 
-if command -v zig >/dev/null 2>&1 && [[ $(zig version) == "$ZIG_VERSION" ]]; then
+if command -v zig >/dev/null 2>&1 && [[ $(zig version 2>/dev/null || true) == "$ZIG_VERSION" ]]; then
     ZIG=$(readlink -f -- "$(command -v zig)")
 else
     ZIG="$WORK/tools/zig-x86_64-linux-$ZIG_VERSION/zig"
