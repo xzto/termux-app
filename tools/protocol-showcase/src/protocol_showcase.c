@@ -32,7 +32,7 @@ static int g_interactive = 0;
 static int g_have_termios = 0;
 static struct termios g_orig_termios;
 static volatile sig_atomic_t g_stop = 0;
-static unsigned g_graphics_ids; /* bits 0..4: image ids 101..105 uploaded by this run */
+static unsigned g_graphics_ids; /* bits 0..5: image ids 101..106 uploaded by this run */
 static int g_kitty_flags_pushed = 0;
 static int g_final_cleanup_done = 0;
 
@@ -233,7 +233,7 @@ static void cleanup_sequences(void)
 
     g_graphics_ids = 0;
     kitty_pop_flags();
-    for (id = 0; id < 5; id++) {
+    for (id = 0; id < 6; id++) {
         if (mask & (1u << id))
             emitf(ESC "_Ga=d,d=I,i=%d,q=2" ST, 101 + id);
     }
@@ -1117,7 +1117,7 @@ static void show_osc5522(void)
 {
     static const char text[] = "protocol-showcase-osc5522";
     static const char app_name[] = "Protocol Showcase";
-    char mime_text64[32], mime_png64[32], mime_list64[16], name64[64];
+    char mime_text64[32], mime_jpeg64[32], mime_list64[16], name64[64];
     char *payload64;
     unsigned char buf[4096];
     size_t n;
@@ -1131,7 +1131,7 @@ static void show_osc5522(void)
         return;
     }
     b64_encode((const uint8_t *)"text/plain", 10, mime_text64);
-    b64_encode((const uint8_t *)"image/png", 9, mime_png64);
+    b64_encode((const uint8_t *)"image/jpeg", 10, mime_jpeg64);
     b64_encode((const uint8_t *)".", 1, mime_list64);
     b64_encode((const uint8_t *)app_name, sizeof app_name - 1, name64);
     emitf("Payload \"%s\" (%zu bytes; write cap 64 KiB decoded per transaction).\r\n",
@@ -1154,7 +1154,7 @@ static void show_osc5522(void)
         emit("\r\n");
     }
     emit("Status: DONE=written, EBUSY=confirmation pending, EPERM=disabled/denied,\r\n");
-    emit("ENOSYS=non-text MIME, EINVAL=malformed, EFBIG=over 64 KiB.\r\n");
+    emit("ENOSYS=unsupported MIME, EINVAL=malformed, EFBIG=over 64 KiB.\r\n");
     wait_key("Press any key after handling any write prompt...");
     if (g_stop)
         return;
@@ -1185,12 +1185,12 @@ static void show_osc5522(void)
     if (g_stop)
         return;
 
-    emit("\r\n4) Request unsupported image/png MIME (expect ENOSYS status)...\r\n");
-    emitf(OSC "5522;type=read:id=showcase-png;%s" ST, mime_png64);
+    emit("\r\n4) Request unsupported image/jpeg MIME (expect ENOSYS status)...\r\n");
+    emitf(OSC "5522;type=read:id=showcase-jpeg;%s" ST, mime_jpeg64);
     if (g_interactive) {
         n = collect_input(buf, sizeof buf, 600, 150);
         emit("Reply: ");
-        print_received(buf, n, "(no reply; ENOSYS expected for non-text MIME)");
+        print_received(buf, n, "(no reply; ENOSYS expected for an unsupported MIME)");
         emit("\r\n");
     } else {
         emit("\r\n");
@@ -1565,6 +1565,491 @@ static void show_ris(void)
     wait_key("Press any key to return to menu...");
 }
 
+/* Kitty sends at most 4096 raw bytes per DATA packet; bound each packet and
+ * cap accumulated decoded paste data so a hostile reply cannot grow forever. */
+#define PASTE_PKT_MAX 12288u
+#define PASTE_META_MAX 2048u
+#define PASTE_PAYLOAD_MAX 8192u
+#define PASTE_CHUNK_MAX 6144u
+#define PASTE_DATA_MAX (4u * 1024u * 1024u)
+#define PASTE_PREVIEW_MAX 512u
+#define PASTE_READ_TIMEOUT_MS 10000
+
+typedef struct {
+    char type[16];
+    char status[16];
+    char mime[128];
+    char pw[256];
+} Osc5522Meta;
+
+typedef struct {
+    char mime[128];
+    uint8_t *data;
+    size_t len;
+    size_t cap;
+} PasteContent;
+
+static void paste_copy_n(char *dst, size_t cap, const char *src, size_t len)
+{
+    if (cap == 0)
+        return;
+    if (len >= cap)
+        len = cap - 1;
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+static int paste_is_space(unsigned char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+/* Classify supported pasted MIME families, including text aliases. */
+static int paste_mime_kind(const char *mime)
+{
+    char base[32];
+    size_t n = 0;
+
+    if (!mime)
+        return 0;
+    while (mime[n] && mime[n] != ';' && n + 1 < sizeof base) {
+        unsigned char c = (unsigned char)mime[n];
+        if (c >= 'A' && c <= 'Z')
+            c = (unsigned char)(c - 'A' + 'a');
+        base[n++] = (char)c;
+    }
+    while (n > 0 && paste_is_space((unsigned char)base[n - 1]))
+        n--;
+    base[n] = '\0';
+    if (strcmp(base, "text/plain") == 0 || strcmp(base, "utf8_string") == 0 ||
+        strcmp(base, "text") == 0 || strcmp(base, "string") == 0)
+        return 1;
+    if (strcmp(base, "image/png") == 0)
+        return 2;
+    return 0;
+}
+
+/* Extract one complete OSC 5522 packet; return 1 when consumed, 0 if partial. */
+static int osc5522_take(unsigned char *buf, size_t *len, char *meta, size_t meta_cap,
+                        char *payload, size_t payload_cap, int *too_big)
+{
+    static const unsigned char prefix[] = {0x1b, ']', '5', '5', '2', '2', ';'};
+    const size_t prefix_len = sizeof prefix;
+    size_t start = 0, i, end = 0, content_end = 0, sep = 0;
+    size_t mstart, mlen, pstart = 0, plen = 0;
+
+    *too_big = 0;
+    meta[0] = '\0';
+    payload[0] = '\0';
+    while (start + prefix_len <= *len) {
+        if (memcmp(buf + start, prefix, prefix_len) == 0)
+            break;
+        start++;
+    }
+    if (start + prefix_len > *len) {
+        if (*len > prefix_len - 1) {
+            memmove(buf, buf + *len - (prefix_len - 1), prefix_len - 1);
+            *len = prefix_len - 1;
+        }
+        return 0;
+    }
+    if (start > 0) {
+        memmove(buf, buf + start, *len - start);
+        *len -= start;
+    }
+    for (i = prefix_len; i < *len; i++) {
+        if (buf[i] == 0x07) {
+            end = i + 1;
+            content_end = i;
+            break;
+        }
+        if (buf[i] == 0x1b) {
+            if (i + 1 >= *len)
+                return 0;
+            if (buf[i + 1] == '\\') {
+                end = i + 2;
+                content_end = i;
+                break;
+            }
+        }
+    }
+    if (end == 0)
+        return 0;
+    for (i = prefix_len; i < content_end; i++) {
+        if (buf[i] == ';') {
+            sep = i;
+            break;
+        }
+    }
+    if (sep != 0) {
+        mstart = prefix_len;
+        mlen = sep - prefix_len;
+        pstart = sep + 1;
+        plen = content_end - pstart;
+    } else {
+        mstart = prefix_len;
+        mlen = content_end - prefix_len;
+        pstart = 0;
+        plen = 0;
+    }
+    if (mlen >= meta_cap || plen >= payload_cap) {
+        *too_big = 1;
+    } else {
+        paste_copy_n(meta, meta_cap, (const char *)buf + mstart, mlen);
+        if (plen > 0)
+            paste_copy_n(payload, payload_cap, (const char *)buf + pstart, plen);
+    }
+    memmove(buf, buf + end, *len - end);
+    *len -= end;
+    return 1;
+}
+
+static void parse_osc5522_meta(const char *raw, Osc5522Meta *out)
+{
+    const char *p = raw;
+
+    memset(out, 0, sizeof *out);
+    while (p && *p) {
+        const char *colon = strchr(p, ':');
+        size_t flen = colon ? (size_t)(colon - p) : strlen(p);
+        const char *eq = memchr(p, '=', flen);
+        if (eq) {
+            size_t klen = (size_t)(eq - p);
+            const char *val = eq + 1;
+            size_t vlen = flen - klen - 1;
+            if (klen == 4 && memcmp(p, "type", 4) == 0) {
+                paste_copy_n(out->type, sizeof out->type, val, vlen);
+            } else if (klen == 6 && memcmp(p, "status", 6) == 0) {
+                paste_copy_n(out->status, sizeof out->status, val, vlen);
+            } else if (klen == 2 && memcmp(p, "pw", 2) == 0) {
+                paste_copy_n(out->pw, sizeof out->pw, val, vlen);
+            } else if (klen == 4 && memcmp(p, "mime", 4) == 0) {
+                uint8_t dec[128];
+                char tmp[512];
+                size_t dlen = 0;
+                if (vlen < sizeof tmp) {
+                    memcpy(tmp, val, vlen);
+                    tmp[vlen] = '\0';
+                    if (b64_decode(tmp, vlen, dec, sizeof dec - 1, &dlen)) {
+                        dec[dlen] = '\0';
+                        paste_copy_n(out->mime, sizeof out->mime,
+                                     (const char *)dec, dlen);
+                    }
+                }
+            }
+        }
+        p = colon ? colon + 1 : NULL;
+    }
+}
+
+static int paste_add_request(char req[][128], int count, int max, const char *mime)
+{
+    int i;
+
+    if (count >= max || paste_mime_kind(mime) == 0)
+        return count;
+    for (i = 0; i < count; i++) {
+        if (strcmp(req[i], mime) == 0)
+            return count;
+    }
+    paste_copy_n(req[count], sizeof req[count], mime, strlen(mime));
+    return count + 1;
+}
+
+static int paste_collect_mimes(const char *b64_payload, char req[][128], int count, int max)
+{
+    uint8_t dec[4096];
+    char *p;
+    size_t dlen = 0;
+
+    if (b64_payload[0] == '\0' ||
+        !b64_decode(b64_payload, strlen(b64_payload), dec, sizeof dec - 1, &dlen))
+        return count;
+    dec[dlen] = '\0';
+    p = (char *)dec;
+    while (*p) {
+        char *tok;
+        while (*p && paste_is_space((unsigned char)*p))
+            p++;
+        if (!*p)
+            break;
+        tok = p;
+        while (*p && !paste_is_space((unsigned char)*p))
+            p++;
+        if (*p)
+            *p++ = '\0';
+        count = paste_add_request(req, count, max, tok);
+    }
+    return count;
+}
+
+static PasteContent *paste_content_slot(PasteContent *contents, int *count,
+                                        int max, const char *mime)
+{
+    int i;
+
+    for (i = 0; i < *count; i++) {
+        if (strcmp(contents[i].mime, mime) == 0)
+            return &contents[i];
+    }
+    if (*count >= max || mime[0] == '\0' || strcmp(mime, ".") == 0)
+        return NULL;
+    memset(&contents[*count], 0, sizeof contents[*count]);
+    paste_copy_n(contents[*count].mime, sizeof contents[*count].mime, mime, strlen(mime));
+    (*count)++;
+    return &contents[*count - 1];
+}
+
+static int paste_content_append(PasteContent *c, const uint8_t *chunk, size_t n)
+{
+    size_t need = c->len + n;
+    size_t newcap;
+    uint8_t *np;
+
+    if (n == 0)
+        return 1;
+    if (need < c->len || need > PASTE_DATA_MAX)
+        return 0;
+    if (need > c->cap) {
+        newcap = c->cap ? c->cap : 4096;
+        while (newcap < need)
+            newcap *= 2;
+        if (newcap > PASTE_DATA_MAX)
+            newcap = PASTE_DATA_MAX;
+        np = realloc(c->data, newcap);
+        if (!np)
+            return 0;
+        c->data = np;
+        c->cap = newcap;
+    }
+    memcpy(c->data + c->len, chunk, n);
+    c->len += n;
+    return 1;
+}
+
+static void paste_contents_free(PasteContent *contents, int count)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+        free(contents[i].data);
+}
+
+/* Lenient PNG header read: validates signature and IHDR, ignores later chunks. */
+static int png_header_info(const uint8_t *d, size_t n, int *w_out, int *h_out,
+                           int *depth_out, int *color_out)
+{
+    static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    uint32_t len, w, h;
+
+    if (n < 29 || memcmp(d, sig, 8) != 0)
+        return 0;
+    len = get_be32(d + 8);
+    if (len != 13 || memcmp(d + 12, "IHDR", 4) != 0)
+        return 0;
+    w = get_be32(d + 16);
+    h = get_be32(d + 20);
+    if (w == 0 || h == 0 || w > 0x7fffffffu || h > 0x7fffffffu)
+        return 0;
+    *w_out = (int)w;
+    *h_out = (int)h;
+    *depth_out = d[24];
+    *color_out = d[25];
+    return 1;
+}
+
+/* Wait for the paste trigger: p/P reads the clipboard; q/Q/Esc/Ctrl-] cancels. */
+static int wait_clipboard_paste_key(void)
+{
+    unsigned char c;
+
+    while (!g_stop) {
+        if (read_bytes_timeout(&c, 1, 250) <= 0)
+            continue;
+        if (c == 'p' || c == 'P')
+            return 1;
+        if (c == 'q' || c == 'Q' || c == 0x1b || c == 0x1d)
+            return 0;
+    }
+    return 0;
+}
+
+static void show_clipboard_paste(void)
+{
+    static const char app_name[] = "Protocol Showcase";
+    static const char default_mimes[] = "text/plain image/png";
+    char name64[64], default64[64];
+    char meta[PASTE_META_MAX];
+    char payload[PASTE_PAYLOAD_MAX];
+    unsigned char pktbuf[PASTE_PKT_MAX];
+    size_t pktlen = 0;
+    int too_big = 0;
+
+    showcase_begin("21 Clipboard paste: OSC 5522 read text + image",
+                   "press p to read clipboard text/plain + image/png; text preview, PNG metadata + image 106");
+    b64_encode((const uint8_t *)app_name, sizeof app_name - 1, name64);
+    b64_encode((const uint8_t *)default_mimes, sizeof default_mimes - 1, default64);
+
+    emit("Press p to paste: directly requests clipboard text/plain and image/png\r\n");
+    emit("with an OSC 5522 read (no paste-event password). Text is previewed escaped\r\n");
+    emit("and a PNG is displayed via Kitty graphics id 106 (tracked for cleanup).\r\n\r\n");
+
+    if (!g_interactive) {
+        emit("Noninteractive dump: no clipboard access; emitting deterministic read request.\r\n");
+        emitf(OSC "5522;type=read:id=showcase-paste:name=%s;%s" ST, name64, default64);
+        emit("\r\n");
+        wait_key("Press any key to return...");
+        return;
+    }
+
+    emit("Press p to paste (q/Esc/Ctrl-] cancels)...\r\n");
+    if (!wait_clipboard_paste_key()) {
+        if (!g_stop) {
+            emit("\r\nClipboard read cancelled.\r\n");
+            wait_key("Press any key to return...");
+        }
+        return;
+    }
+    emit("\r\nReading clipboard via OSC 5522 (text/plain image/png, 10s timeout)...\r\n");
+    emitf(OSC "5522;type=read:id=showcase-paste:name=%s;%s" ST, name64, default64);
+
+    {
+        PasteContent contents[4];
+        int content_count = 0;
+        int resp_ok = 0, resp_done = 0, resp_bad = 0;
+        int discard = 0, oversize = 0, invalid = 0;
+        char resp_status[16] = "";
+        long start = now_ms(), last = start;
+        int i;
+
+        memset(contents, 0, sizeof contents);
+        pktlen = 0;
+        while (!g_stop && !resp_done && !resp_bad &&
+               now_ms() - start < PASTE_READ_TIMEOUT_MS) {
+            int r;
+            if (pktlen >= sizeof pktbuf) {
+                discard = 1;
+                oversize = 1;
+                pktlen = 0;
+            }
+            r = read_bytes_timeout(pktbuf + pktlen, sizeof pktbuf - pktlen, 200);
+            if (r > 0) {
+                pktlen += (size_t)r;
+                last = now_ms();
+                while (osc5522_take(pktbuf, &pktlen, meta, sizeof meta,
+                                    payload, sizeof payload, &too_big)) {
+                    Osc5522Meta m;
+                    if (too_big) {
+                        discard = 1;
+                        oversize = 1;
+                        continue;
+                    }
+                    parse_osc5522_meta(meta, &m);
+                    if (strcmp(m.type, "read") != 0)
+                        continue;
+                    if (strcmp(m.status, "OK") == 0) {
+                        resp_ok = 1;
+                    } else if (strcmp(m.status, "DATA") == 0) {
+                        size_t plen = strlen(payload);
+                        if (discard || m.mime[0] == '\0' || strcmp(m.mime, ".") == 0)
+                            continue;
+                        if (plen == 0)
+                            continue;
+                        if (plen >= PASTE_PAYLOAD_MAX) {
+                            discard = 1;
+                            oversize = 1;
+                            continue;
+                        }
+                        {
+                            PasteContent *slot = paste_content_slot(contents, &content_count,
+                                                                    4, m.mime);
+                            size_t approx = (plen / 4) * 3 + 3;
+                            uint8_t chunk[PASTE_CHUNK_MAX];
+                            size_t chunk_len = 0;
+                            if (!slot)
+                                continue;
+                            if (slot->len + approx > PASTE_DATA_MAX) {
+                                discard = 1;
+                                oversize = 1;
+                            } else if (!b64_decode(payload, plen, chunk, sizeof chunk, &chunk_len)) {
+                                invalid = 1;
+                            } else if (!paste_content_append(slot, chunk, chunk_len)) {
+                                discard = 1;
+                                oversize = 1;
+                            }
+                        }
+                    } else if (strcmp(m.status, "DONE") == 0) {
+                        resp_done = 1;
+                        break;
+                    } else {
+                        paste_copy_n(resp_status, sizeof resp_status,
+                                     m.status, strlen(m.status));
+                        resp_bad = 1;
+                        break;
+                    }
+                }
+            } else {
+                long now = now_ms();
+                if ((resp_ok && now - last > 800) || (!resp_ok && now - start > 3000))
+                    break;
+            }
+        }
+        emit("\r\n");
+        if (resp_bad) {
+            if (strcmp(resp_status, "EPERM") == 0) {
+                emit("Clipboard read denied (EPERM): allow clipboard reads in the terminal and retry.\r\n");
+            } else {
+                emitf("Clipboard read failed: %s (check read policy/grant and MIME support).\r\n",
+                      resp_status);
+            }
+        } else if (!resp_ok && !resp_done) {
+            emit("No reply to clipboard read (timed out; read may be denied or unsupported).\r\n");
+            emit("Hint: allow clipboard reads in the terminal and retry.\r\n");
+        } else {
+            emitf("Clipboard read: OK=%s DONE=%s types=%d%s\r\n",
+                  resp_ok ? "yes" : "no", resp_done ? "yes" : "no", content_count,
+                  oversize ? " (size cap exceeded; rest discarded)" : "");
+        }
+        if (invalid)
+            emit("Some DATA chunks had invalid base64 and were skipped.\r\n");
+        if (content_count == 0 && (resp_ok || resp_done) && !oversize)
+            emit("Clipboard returned no text/plain or image/png data (empty or filtered).\r\n");
+        for (i = 0; i < content_count; i++) {
+            PasteContent *c = &contents[i];
+            int kind = paste_mime_kind(c->mime);
+            if (kind == 1) {
+                size_t show = c->len > PASTE_PREVIEW_MAX ? PASTE_PREVIEW_MAX : c->len;
+                emitf("Text: MIME %s, %zu bytes. Preview:\r\n  ", c->mime, c->len);
+                emit_bytes_escaped(c->data, show);
+                if (c->len > show)
+                    emit(" ... (preview truncated)");
+                emit("\r\n");
+            } else if (kind == 2) {
+                int w = 0, h = 0, depth = 0, color = 0;
+                emitf("Image: MIME %s, %zu encoded bytes.\r\n", c->mime, c->len);
+                if (!png_header_info(c->data, c->len, &w, &h, &depth, &color)) {
+                    emit("PNG header parse failed; image not displayed.\r\n");
+                } else {
+                    emitf("PNG header: %dx%d, bit depth %d, color type %d.\r\n",
+                          w, h, depth, color);
+                    g_graphics_ids |= 32u;
+                    emit("\r\n");
+                    kitty_send("a=t,f=100,i=106,q=2", c->data, c->len, 192);
+                    emit(ESC "_Ga=p,i=106,p=1,c=12,r=6,q=2" ST);
+                    emit("\r\nKitty graphics: image 106 placed (12x6 cells; tracked for cleanup).\r\n");
+                }
+            } else {
+                emitf("Other data: MIME %s, %zu bytes (not displayed).\r\n",
+                      c->mime, c->len);
+            }
+        }
+        paste_contents_free(contents, content_count);
+    }
+    if (g_stop)
+        return;
+    wait_key("PASS if pressing p returned text/plain or image/png: text preview or PNG metadata + image 106 displayed. Cleanup removes only tracked image ids 101-106; clipboard is not restored.\r\nPress any key to return...");
+}
+
 /* ------------------------------------------------------------------ */
 /* Showcase table and runner                                           */
 /* ------------------------------------------------------------------ */
@@ -1597,6 +2082,7 @@ static const Showcase SHOWCASES[] = {
     {"altscreen", "Alternate screen mode 1049", CSI "?1049h", show_altscreen},
     {"graphemes", "Scroll region, wide and emoji graphemes", "\xf0\x9f\x91\xa8", show_graphemes},
     {"ris", "RIS reset ESC c", ESC "c", show_ris},
+    {"clipboard_paste", "Clipboard paste text + image (5522)", OSC "5522;type=read:id=showcase-paste", show_clipboard_paste},
 };
 
 #define NSCASES (sizeof SHOWCASES / sizeof SHOWCASES[0])
@@ -1690,8 +2176,8 @@ static void draw_menu(size_t sel, const char *status)
     emit("\r\n");
     emit(ESC "[2m");
     emit_line_clipped(status && *status ? status : "Modes reset; clipboard/notification side effects remain.", cols);
-    /* Exactly 24 lines for 20 showcases; omitting the trailing newline keeps
-     * 24-row terminals from scrolling the menu. */
+    /* Exactly 25 lines for 21 showcases; omitting the trailing newline keeps
+     * 25-row terminals from scrolling the menu. */
     emit(ESC "[0m");
 }
 
@@ -1912,6 +2398,20 @@ static int self_test(void)
     }
 
     {
+        int hw = 0, hh = 0, hd = 0, hc = 0;
+        int ok = png_header_info(png, png_len, &hw, &hh, &hd, &hc) &&
+                 hw == 16 && hh == 12 && hd == 8 && hc == 6 &&
+                 png_header_info(png, 29, &hw, &hh, &hd, &hc) &&
+                 hw == 16 && hh == 12 && hd == 8 && hc == 6;
+        if (!ok) {
+            printf("FAIL png header: IHDR parse/lenient header-only check failed\n");
+            failures++;
+        } else {
+            printf("PASS png header: 16x12 depth 8 color 6, lenient header-only parse ok\n");
+        }
+    }
+
+    {
         int cw = 0, ch = 0;
         if (!validate_png_container(CAT_PNG_BYTES, sizeof CAT_PNG_BYTES, &cw, &ch)) {
             printf("FAIL cat png: invalid embedded PNG container\n");
@@ -1977,6 +2477,38 @@ static int self_test(void)
     }
 
     {
+        unsigned char stream[] = OSC "5522;type=read:status=OK:pw=b3Rw" ST
+                                 OSC "5522;type=read:status=DATA:mime=Lg==:pw=b3Rw;dGV4dC9wbGFpbiBpbWFnZS9wbmcK" ST
+                                 OSC "5522;type=read:status=DONE:pw=b3Rw" ST;
+        size_t slen = sizeof stream - 1;
+        char meta[PASTE_META_MAX], payload[PASTE_PAYLOAD_MAX];
+        char reqs[4][128];
+        int reqn = 0, ok = 0, saw_done = 0, too_big = 0, bad = 0;
+        while (osc5522_take(stream, &slen, meta, sizeof meta, payload, sizeof payload, &too_big)) {
+            Osc5522Meta m;
+            if (too_big) {
+                bad = 1;
+                break;
+            }
+            parse_osc5522_meta(meta, &m);
+            if (strcmp(m.status, "OK") == 0 && strcmp(m.pw, "b3Rw") == 0) {
+                ok = 1;
+            } else if (strcmp(m.status, "DATA") == 0 && strcmp(m.mime, ".") == 0) {
+                reqn = paste_collect_mimes(payload, reqs, reqn, 4);
+            } else if (strcmp(m.status, "DONE") == 0) {
+                saw_done = 1;
+            }
+        }
+        if (bad || !ok || !saw_done || slen != 0 || reqn != 2 ||
+            strcmp(reqs[0], "text/plain") != 0 || strcmp(reqs[1], "image/png") != 0) {
+            printf("FAIL paste parse: synthetic paste event parse failed\n");
+            failures++;
+        } else {
+            printf("PASS paste parse: paste OK/pw, targets listing and DONE parsed\n");
+        }
+    }
+
+    {
         static const char *required[] = {
             ESC "[0 q", ESC "[?25h", ESC "[?1049l", ESC "[?1000l", ESC "[?1006l",
             ESC "[?2004l", ESC "[?5522l", ESC "[?1004l", ESC "[?2048l",
@@ -1994,6 +2526,45 @@ static int self_test(void)
             failures++;
         } else {
             printf("PASS cleanup: cursor style/show, modes and clear+home tokens present\n");
+        }
+    }
+
+    {
+        FILE *f = tmpfile();
+        int oldfd = g_fd;
+        char *cbuf = NULL;
+        long csize = 0;
+        int ok = 0;
+
+        if (f) {
+            g_fd = fileno(f);
+            g_graphics_ids = 0x3fu;
+            cleanup_sequences();
+            g_fd = oldfd;
+            csize = (long)lseek(fileno(f), 0, SEEK_END);
+            if (csize > 0) {
+                cbuf = malloc((size_t)csize + 1);
+                if (cbuf) {
+                    ssize_t got;
+                    lseek(fileno(f), 0, SEEK_SET);
+                    got = read(fileno(f), cbuf, (size_t)csize);
+                    if (got > 0) {
+                        cbuf[got] = '\0';
+                        ok = buf_contains((const unsigned char *)cbuf, (size_t)got,
+                                          ESC "_Ga=d,d=I,i=106,q=2" ST) &&
+                             !buf_contains((const unsigned char *)cbuf, (size_t)got,
+                                           ESC "_Ga=d,d=I,i=107,q=2" ST);
+                    }
+                }
+            }
+            fclose(f);
+        }
+        free(cbuf);
+        if (!ok) {
+            printf("FAIL tracked cleanup: missing tracked id 106 delete or extra id\n");
+            failures++;
+        } else {
+            printf("PASS tracked cleanup: deletes only tracked ids 101-106\n");
         }
     }
 
@@ -2059,15 +2630,22 @@ static int self_test(void)
             OSC "5522;type=wdata" ST,
             OSC "5522;type=read:id=showcase-r;dGV4dC9wbGFpbg==" ST,
             OSC "5522;type=read:id=showcase-list;Lg==" ST,
-            OSC "5522;type=read:id=showcase-png;aW1hZ2UvcG5n" ST,
+            OSC "5522;type=read:id=showcase-jpeg;aW1hZ2UvanBlZw==" ST,
             CSI "?5522h", CSI "?5522l"
+        };
+        static const char *paste_tokens[] = {
+            "Press p to paste",
+            OSC "5522;type=read:id=showcase-paste",
+            ";dGV4dC9wbGFpbiBpbWFnZS9wbmc=" ST
         };
         int osc52_idx = find_showcase("osc52");
         int osc5522_idx = find_showcase("osc5522");
-        size_t len52 = 0, len5522 = 0, j;
+        int paste_idx = find_showcase("clipboard_paste");
+        size_t len52 = 0, len5522 = 0, lenpaste = 0, j;
         char *osc52_buf = osc52_idx >= 0 ? render_showcase((size_t)osc52_idx, &len52) : NULL;
         char *osc5522_buf = osc5522_idx >= 0 ? render_showcase((size_t)osc5522_idx, &len5522) : NULL;
-        int ok = osc52_buf != NULL && osc5522_buf != NULL;
+        char *paste_buf = paste_idx >= 0 ? render_showcase((size_t)paste_idx, &lenpaste) : NULL;
+        int ok = osc52_buf != NULL && osc5522_buf != NULL && paste_buf != NULL;
 
         if (ok) {
             for (j = 0; j < sizeof osc52_tokens / sizeof osc52_tokens[0]; j++) {
@@ -2078,14 +2656,21 @@ static int self_test(void)
                 if (!buf_contains((const unsigned char *)osc5522_buf, len5522, osc5522_tokens[j]))
                     ok = 0;
             }
+            for (j = 0; j < sizeof paste_tokens / sizeof paste_tokens[0]; j++) {
+                if (!buf_contains((const unsigned char *)paste_buf, lenpaste, paste_tokens[j]))
+                    ok = 0;
+            }
+            if (buf_contains((const unsigned char *)paste_buf, lenpaste, CSI "?5522h"))
+                ok = 0;
         }
         free(osc52_buf);
         free(osc5522_buf);
+        free(paste_buf);
         if (!ok) {
-            printf("FAIL clipboard protocols: missing OSC 52/5522 token\n");
+            printf("FAIL clipboard protocols: missing OSC 52/5522 token or unexpected mode 5522 in clipboard_paste\n");
             failures++;
         } else {
-            printf("PASS clipboard protocols: OSC 52 write/read/clear and OSC 5522 write/read/list/unsupported/paste tokens present\n");
+            printf("PASS clipboard protocols: OSC 52 write/read/clear and OSC 5522 write/read/list/unsupported tokens, clipboard_paste read request without mode 5522\n");
         }
     }
 

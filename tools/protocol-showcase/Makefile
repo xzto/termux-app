@@ -22,6 +22,7 @@ $(BIN): $(SRC) $(CAT_HDR)
 test: $(BIN)
 	./$(BIN) --self-test
 	sh tests/check.sh ./$(BIN)
+	python3 tests/pty_clipboard_paste.py ./$(BIN)
 
 android:
 	@test -d "$(NDK_BIN)" || { echo "NDK not found at $(ANDROID_NDK); set ANDROID_NDK=..."; exit 1; }
