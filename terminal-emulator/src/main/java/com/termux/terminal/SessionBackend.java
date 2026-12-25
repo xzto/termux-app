@@ -76,6 +76,9 @@ interface SessionBackend extends AutoCloseable {
     /** Latest bounded OSC 9;4 progress; clears on reset, completion and close. */
     default TerminalProgress getProgress() { return TerminalProgress.NONE; }
 
+    /** Latest sanitized local path from OSC 7/1337; null when unset, invalid, reset or closed. */
+    default String getCurrentWorkingDirectory() { return null; }
+
     /** True while synchronized output (mode 2026) requests redraw deferral; Java never holds. */
     default boolean isRenderHeld() { return false; }
 

@@ -1722,10 +1722,16 @@ static void test_metadata_tracking(void) {
     feed(vt, "\033]7;file:///tmp/a\033\\");
     assert(vt_take_metadata_changed(vt, VT_METADATA_PWD));
     assert(!vt_take_metadata_changed(vt, VT_METADATA_PWD));
+    feed(vt, "\033]1337;CurrentDir=/home/user/my project\033\\");
+    assert(vt_take_metadata_changed(vt, VT_METADATA_PWD));
+    uint8_t *copy = vt_copy_metadata(vt, VT_METADATA_PWD, &length);
+    assert(copy && length == strlen("/home/user/my project"));
+    assert(memcmp(copy, "/home/user/my project", length) == 0);
+    free(copy);
 
     // RIS clears both values without title/pwd callbacks; both flags report it.
     feed(vt, "\033c");
-    uint8_t *copy = vt_copy_metadata(vt, VT_METADATA_TITLE, &length);
+    copy = vt_copy_metadata(vt, VT_METADATA_TITLE, &length);
     assert(copy && length == 0);
     free(copy);
     copy = vt_copy_metadata(vt, VT_METADATA_PWD, &length);

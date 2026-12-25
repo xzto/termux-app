@@ -7,6 +7,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
@@ -55,6 +57,8 @@ public class GhosttyPtySessionTest extends TestCase {
         private String title;
         private int finishes;
         private boolean offMain;
+        private final List<String> directories = new ArrayList<>();
+        private final List<String> events = new ArrayList<>();
 
         void start(String script, boolean nativeBackend) throws Exception {
             File cwd = InstrumentationRegistry.getInstrumentation().getTargetContext().getCacheDir();
@@ -84,8 +88,20 @@ public class GhosttyPtySessionTest extends TestCase {
             notifyAll();
         }
 
+        @Override public synchronized void onCurrentWorkingDirectoryChanged(TerminalSession session) {
+            String directory = session.getCurrentWorkingDirectory();
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                directories.add(directory);
+                events.add("directory:" + directory);
+            } else {
+                offMain = true;
+            }
+            notifyAll();
+        }
+
         @Override public synchronized void onSessionFinished(TerminalSession session) {
             offMain |= Looper.myLooper() != Looper.getMainLooper();
+            events.add("finished");
             finishes++;
             notifyAll();
         }
@@ -105,6 +121,32 @@ public class GhosttyPtySessionTest extends TestCase {
                 }
             }
             main(() -> fail("Child exited before " + expected + ": " + session.getExitStatus()));
+        }
+
+        private static boolean sameDirectory(String actual, String expected) {
+            return expected == null ? actual == null : expected.equals(actual);
+        }
+
+        void awaitDirectory(String expected) throws Exception {
+            long end = System.nanoTime() + TIMEOUT_NANOS;
+            synchronized (this) {
+                while (!offMain && finishes == 0
+                        && (directories.isEmpty()
+                            || !sameDirectory(directories.get(directories.size() - 1), expected))) {
+                    long remaining = end - System.nanoTime();
+                    if (remaining <= 0) break;
+                    TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                }
+                assertFalse("Callback off main thread", offMain);
+                if (finishes == 0) {
+                    assertFalse("No directory callback", directories.isEmpty());
+                    String last = directories.get(directories.size() - 1);
+                    assertTrue("Expected directory " + expected + " but got " + directories,
+                        sameDirectory(last, expected));
+                    return;
+                }
+            }
+            main(() -> fail("Child exited before directory " + expected));
         }
 
         private synchronized void awaitFinished() throws InterruptedException {
@@ -238,6 +280,48 @@ public class GhosttyPtySessionTest extends TestCase {
                 assertEquals("DONE", client.session.getTitle());
                 checkOutput(emulator.getScreen().getTranscriptText());
             });
+        }
+    }
+
+    public void testNativeCurrentDirectoryCallbacksResetRisAndClose() throws Exception {
+        String script = SETUP +
+            "printf '\\033]7;file:///home/user/project\\007'; " +
+            "expect SEND || exit 4; " +
+            "printf '\\033]1337;CurrentDir=/home/user/my project\\007'; " +
+            "expect AFTER_RESET || exit 5; " +
+            "printf '\\033]7;file:///srv\\007'; " +
+            "expect AFTER_RIS || exit 6; " +
+            "printf '\\033c'; " +
+            "expect DONE || exit 7; " +
+            "printf '\\033]7;file:///tmp/exit\\007'; " +
+            "expect EXIT || exit 8; " +
+            "exit 0";
+        try (Client client = new Client()) {
+            client.start(script, true);
+            client.awaitDirectory("/home/user/project");
+            client.send("SEND");
+            client.awaitDirectory("/home/user/my project");
+            main(() -> {
+                client.session.reset();
+                assertNull(client.session.getCurrentWorkingDirectory());
+            });
+            client.awaitDirectory(null);
+            client.send("AFTER_RESET");
+            client.awaitDirectory("/srv");
+            client.send("AFTER_RIS");
+            client.awaitDirectory(null);
+            client.send("DONE");
+            client.awaitDirectory("/tmp/exit");
+            client.send("EXIT");
+            client.checkExit();
+            synchronized (client) {
+                assertEquals("/tmp/exit", client.directories.get(client.directories.size() - 2));
+                assertNull(client.directories.get(client.directories.size() - 1));
+                int clear = client.events.lastIndexOf("directory:null");
+                int finished = client.events.lastIndexOf("finished");
+                assertTrue("clear callback must precede onSessionFinished: " + client.events,
+                    clear >= 0 && finished > clear);
+            }
         }
     }
 

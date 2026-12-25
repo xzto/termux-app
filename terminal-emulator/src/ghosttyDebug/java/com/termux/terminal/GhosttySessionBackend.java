@@ -42,6 +42,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         new GraphicsFrame(0L, 0L, -1L, new ImagePlacement[0]);
     private long lastGraphicsNowMs = -1L;
     private String title;
+    private String currentWorkingDirectory;
     private TerminalProgress progress = TerminalProgress.NONE;
     private boolean renderHeld;
     private boolean completed;
@@ -80,6 +81,11 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     private void captureTitle() {
         String next = vt.title();
         title = next.isEmpty() ? null : next;
+    }
+
+    private void captureCurrentWorkingDirectory() {
+        if (!vt.consumeWorkingDirectoryChanged()) return;
+        currentWorkingDirectory = TerminalCurrentDirectory.parse(vt.workingDirectory());
     }
 
     private void captureProgress() {
@@ -202,6 +208,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             throw failure;
         }
         captureTitle();
+        captureCurrentWorkingDirectory();
         captureProgress();
         captureSemanticPrompts();
         captureProgramStatus();
@@ -286,6 +293,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             semanticPromptReset = true;
             programStatusGeneration = -1L;
             programStatus = Collections.emptyList();
+            currentWorkingDirectory = null;
         }
         mutate(vt::reset);
     }
@@ -354,6 +362,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     }
 
     @Override public String getTitle() { return title; }
+    @Override public synchronized String getCurrentWorkingDirectory() { return currentWorkingDirectory; }
     @Override public TerminalProgress getProgress() { return progress; }
     @Override public boolean isRenderHeld() { return renderHeld && !completed && !closed; }
     @Override public synchronized List<TerminalNotification> takeNotifications() {
@@ -447,6 +456,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
                 semanticPromptReset = false;
                 programStatus = Collections.emptyList();
                 programStatusGeneration = -1L;
+                currentWorkingDirectory = null;
             }
         }
     }
@@ -467,6 +477,7 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         semanticPromptReset = false;
         programStatus = Collections.emptyList();
         programStatusGeneration = -1L;
+        currentWorkingDirectory = null;
         vt.close();
     }
 }

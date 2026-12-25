@@ -13,7 +13,7 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 - **OSC 9;4 progress**: progress state and value exposed.
 - **OSC 52 clipboard (default `c`)**: opt-in with `terminal-clipboard-writes=true` (confirmation for writes; `terminal-clipboard-writes-always=true` skips prompts while writes stay enabled, legacy `terminal_clipboard_writes_always` migrated once) and `terminal-clipboard-reads=true` (otherwise empty reply); native sessions use the pinned clipboard callbacks, legacy raw scanner remains for direct tests; rate and size bounds. Non-`c` selections are gated by policy.
 - **OSC 21 Kitty color**: handled internally.
-- **OSC 7 / OSC 1337 `CurrentDir` (capture only)**: parsed and captured; no app consumer yet.
+- **OSC 7 / OSC 1337 `CurrentDir`**: Ghostty captures the raw payload; the host accepts strict local `file:///` URIs (no remote authority or userinfo) and strict bare absolute paths (including spaces), rejects relative/empty paths, controls, C1, NUL, DEL, bidi overrides, backslashes, query/fragment delimiters and malformed percent escapes or UTF-8, decodes strict UTF-8 percent bytes and normalizes the path without touching the filesystem. The sanitized directory is exposed via `TerminalSession.getCurrentWorkingDirectory()` and `TerminalSessionClient.onCurrentWorkingDirectoryChanged()`, and is cleared on RIS, reset, process exit, close and session removal. New sessions continue to use the existing `/proc` cwd (or default directory), never the escape-sequence value; non-legacy backends return null when unset, invalid or cleared, while Java/default sessions have no reported value and fall back to the existing cwd. No network, file open or automatic navigation is performed.
 - **Mouse reporting modes + SGR**: buttons, motion, wheel and modifiers across X10/UTF-8/SGR/URXVT/SGR-Pixels; right/middle/hover routed while tracking is active.
 - **OSC 22 pointer shape**: bounded shape query from libghostty (`text` initial, unknown names ignored, empty resets to `text`); mouse/stylus hover maps to Android system `PointerIcon`s on API 24+ with default fallback (no-op pre-24).
 - **`XTSHIFTESCAPE`**: capture toggle for Shift+mouse reporting; unset/false lets Shift bypass mouse tracking and keeps existing click, motion, wheel and hover gesture behavior, while true sends Shift reports to the application. Java/default backends keep reporting Shift mouse events as before.
@@ -37,6 +37,7 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 
 - **Sixel / iTerm2 inline images**: not supported; not required and not provided by libghostty-vt.
 - **Kitty graphics file/temp-file/SHM mediums**: excluded (security); only direct RGB/RGBA/gray and embedded PNG.
+- **Kitty multiple-cursors protocol (Kitty 0.43+)**: unsupported; the pinned libghostty lacks parser and renderer support.
 - **OSC 66 text sizing**: not supported, excluded.
 - **OSC 3008 hierarchical context**: not supported, excluded.
 - **OSC 72 drag-and-drop**: not supported, excluded.

@@ -66,6 +66,7 @@ public final class TerminalSession extends TerminalOutput {
     private boolean mProcessExitHandled;
     private boolean mReaped;
     private String mLastTitle;
+    private String mCurrentWorkingDirectory;
     private TerminalProgress mProgress = TerminalProgress.NONE;
     private boolean mRenderHeld;
     private TerminalSemanticPrompt.State mSemanticPromptState = TerminalSemanticPrompt.State.NONE;
@@ -277,6 +278,7 @@ public final class TerminalSession extends TerminalOutput {
             mProcessExitHandled = false;
         }
         mProgress = TerminalProgress.NONE;
+        mCurrentWorkingDirectory = null;
         mRenderHeld = false;
         mNotificationPosted = false;
         mSemanticPromptState = TerminalSemanticPrompt.State.NONE;
@@ -485,6 +487,22 @@ public final class TerminalSession extends TerminalOutput {
     /** Latest bounded OSC 9;4 progress; cleared on reset, completion, close and removal. */
     public TerminalProgress getProgress() {
         return mProgress;
+    }
+
+    /**
+     * Sanitized local directory reported by OSC 7 / OSC 1337 for non-legacy backends;
+     * null when unset, invalid, reset or closed. Legacy Java/default sessions have no
+     * OSC report and fall back to the OS-visible {@link #getCwd()}.
+     */
+    public String getCurrentWorkingDirectory() {
+        return mLegacyJava ? getCwd() : mCurrentWorkingDirectory;
+    }
+
+    /** Clear only the reported OSC directory, notifying the client once if it changed. */
+    public void clearCurrentWorkingDirectory() {
+        if (mCurrentWorkingDirectory == null) return;
+        mCurrentWorkingDirectory = null;
+        if (mClient != null) mClient.onCurrentWorkingDirectoryChanged(this);
     }
 
     /** True while synchronized output (mode 2026) requests redraw deferral; false for Java. */
@@ -736,6 +754,7 @@ public final class TerminalSession extends TerminalOutput {
             clearProgress();
             clearSemanticPromptState();
             clearProgramStatus();
+            clearCurrentWorkingDirectory();
             clearNotifications();
             cancelPendingClipboardRequests();
         }
@@ -921,7 +940,11 @@ public final class TerminalSession extends TerminalOutput {
                                     try {
                                         syncResizeRequest();
                                     } finally {
-                                        syncRenderHeld();
+                                        try {
+                                            syncRenderHeld();
+                                        } finally {
+                                            syncCurrentWorkingDirectory();
+                                        }
                                     }
                                 }
                             }
@@ -973,6 +996,13 @@ public final class TerminalSession extends TerminalOutput {
         if (records.equals(mProgramStatus)) return;
         mProgramStatus = Collections.unmodifiableList(new ArrayList<>(records));
         if (mClient != null) mClient.onProgramStatusChanged(this, mProgramStatus);
+    }
+
+    private void syncCurrentWorkingDirectory() {
+        String directory = mBackend.getCurrentWorkingDirectory();
+        if (Objects.equals(directory, mCurrentWorkingDirectory)) return;
+        mCurrentWorkingDirectory = directory;
+        if (mClient != null) mClient.onCurrentWorkingDirectoryChanged(this);
     }
 
     private void syncNotifications() {
@@ -1246,6 +1276,7 @@ public final class TerminalSession extends TerminalOutput {
                 clearProgress();
                 clearSemanticPromptState();
                 clearProgramStatus();
+                clearCurrentWorkingDirectory();
                 clearNotifications();
                 cancelPendingClipboardRequests();
             }
@@ -1266,6 +1297,7 @@ public final class TerminalSession extends TerminalOutput {
             clearProgress();
             clearSemanticPromptState();
             clearProgramStatus();
+            clearCurrentWorkingDirectory();
             clearNotifications();
             cancelPendingClipboardRequests();
         }

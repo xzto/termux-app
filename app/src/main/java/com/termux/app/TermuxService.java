@@ -290,6 +290,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 termuxSessions.get(i).getTerminalSession().clearProgress();
                 termuxSessions.get(i).getTerminalSession().clearSemanticPromptState();
                 termuxSessions.get(i).getTerminalSession().clearProgramStatus();
+                termuxSessions.get(i).getTerminalSession().clearCurrentWorkingDirectory();
                 termuxSessions.get(i).getTerminalSession().cancelPendingClipboardRequests();
                 termuxSessions.get(i).getTerminalSession().clearPendingResizeRequests();
                 mShellManager.mTermuxSessions.remove(termuxSessions.get(i));
@@ -706,6 +707,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         sessionToRemove.clearProgress();
         sessionToRemove.clearSemanticPromptState();
         sessionToRemove.clearProgramStatus();
+        sessionToRemove.clearCurrentWorkingDirectory();
         sessionToRemove.cancelPendingClipboardRequests();
         sessionToRemove.clearPendingResizeRequests();
         if (mShellManager.mTermuxSessions.remove(termuxSession)) {
@@ -733,6 +735,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             termuxSession.getTerminalSession().clearProgress();
             termuxSession.getTerminalSession().clearSemanticPromptState();
             termuxSession.getTerminalSession().clearProgramStatus();
+            termuxSession.getTerminalSession().clearCurrentWorkingDirectory();
             termuxSession.getTerminalSession().cancelPendingClipboardRequests();
             termuxSession.getTerminalSession().clearPendingResizeRequests();
             mShellManager.mTermuxSessions.remove(termuxSession);

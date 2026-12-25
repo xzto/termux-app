@@ -192,7 +192,7 @@ final class GhosttyVt extends GhosttyViewportSource implements AutoCloseable {
         return metadata(0);
     }
 
-    /** Raw OSC 7 payload, not a decoded or trusted local path. */
+    /** Raw OSC 7 / OSC 1337 CurrentDir payload, not a decoded or trusted local path. */
     synchronized String workingDirectory() {
         return metadata(1);
     }
