@@ -50,7 +50,7 @@ Features are grouped by the strongest evidence currently available. Device/runti
 
 ## Termux app integration
 
-All of these are JVM/Robolectric + build only, not device-runtime verified: **termux.properties** includes, terminal feature toggles and clipboard `always-allow`; **Settings** Terminal Features page and settings search (the old settings UI was covered in the earlier device baseline); **Sessions** navigation/panel, shortcuts, number shortcuts and kill; **Key-remap** pending review in another branch, no device keyboard test.
+All of these are JVM/Robolectric + opt-in x86_64 build only, not device-runtime verified: **termux.properties** includes, terminal feature toggles and clipboard `always-allow`; **Settings** Terminal Features page and settings search (the old settings UI was covered in the earlier device baseline); **Sessions** navigation/panel, shortcuts, number shortcuts and kill; **Key-remap** configures `key-remap` hardware/extra-key chords to named keys through the active backend key encoder or to `copy`/`paste` actions using the existing selection and clipboard paths (absent or disabled leaves input unchanged; matched chords consume key down/up without reaching the PTY; examples include configurable Ctrl+Backspace→Alt+Backspace and Ctrl+Shift+C/V copy/paste), no device keyboard test.
 
 ## Not supported / excluded
 
@@ -73,4 +73,4 @@ All of these are JVM/Robolectric + build only, not device-runtime verified: **te
 - Device/lab runtime validation is x86_64 API33 only; there is no ARM64 runtime validation.
 - All runtime checks cover the opt-in debug Ghostty backend only; default Java builds remain Ghostty-free.
 - OSC 99 parser fix has host native and JVM/Robolectric coverage only; no device runtime verification.
-- Remaining feature gaps: OSC 1337 Copy/non-`c` selections have conservative low direct coverage; key-remap is pending review/branch with no device keyboard test.
+- Remaining feature gaps: OSC 1337 Copy/non-`c` selections have conservative low direct coverage; key-remap has JVM/Robolectric + opt-in build coverage only and no device keyboard test.

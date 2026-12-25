@@ -118,6 +118,16 @@ public class TermuxSettingsSearchTest {
     }
 
     @Test
+    public void searchFindsKeyRemappingSetting() {
+        setQuery("key-remap");
+        Assert.assertTrue(hasResultContaining("Keyboard Key Remapping"));
+        setQuery("backspace");
+        Assert.assertTrue(hasResultContaining("Keyboard Key Remapping"));
+        setQuery("key remapping");
+        Assert.assertTrue(resultTitles().contains("Keyboard Key Remapping"));
+    }
+
+    @Test
     public void searchFindsOriginalSettingsPages() {
         setQuery("night mode");
         Assert.assertTrue(hasResultContaining("Night Mode"));

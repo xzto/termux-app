@@ -45,9 +45,11 @@ import com.termux.shared.termux.data.TermuxUrlUtils;
 import com.termux.shared.view.KeyboardUtils;
 import com.termux.shared.view.ViewUtils;
 import com.termux.terminal.KeyHandler;
+import com.termux.terminal.TerminalKeyRemap;
 import com.termux.terminal.TerminalLinkPolicy;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalViewport;
+import com.termux.view.TerminalView;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -78,6 +80,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     private boolean mTerminalCursorBlinkerStateAlreadySet;
 
     private List<KeyboardShortcut> mSessionShortcuts;
+    private List<TerminalKeyRemap.Mapping> mKeyRemaps = Collections.emptyList();
     private final Set<Integer> mConsumedKeyCodes = new HashSet<>();
     private AlertDialog mHyperlinkActionsDialog;
 
@@ -164,6 +167,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
      */
     public void onReloadProperties() {
         setSessionShortcuts();
+        setKeyRemaps();
     }
 
     /**
@@ -487,6 +491,35 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     @Override
     public boolean readFnKey() {
         return readExtraKeysSpecialButton(SpecialButton.FN);
+    }
+
+    @Override
+    public List<TerminalKeyRemap.Mapping> getKeyRemaps() {
+        return mKeyRemaps;
+    }
+
+    @Override
+    public boolean onKeyRemapAction(TerminalKeyRemap.Action action, TerminalSession session) {
+        if (action == null) return false;
+        switch (action) {
+            case COPY:
+                copySelectedText(session != null ? session : mActivity.getCurrentSession());
+                return true;
+            case PASTE:
+                doPaste(session != null ? session : mActivity.getCurrentSession());
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void copySelectedText(TerminalSession session) {
+        TerminalView terminalView = mActivity.getTerminalView();
+        if (terminalView == null || session == null) return;
+        String selectedText = terminalView.getSelectedText();
+        if (DataUtils.isNullOrEmpty(selectedText)) return;
+        session.onCopyTextToClipboard(selectedText);
+        terminalView.stopTextSelectionMode();
     }
 
     public boolean readExtraKeysSpecialButton(SpecialButton specialButton) {
@@ -938,6 +971,15 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         setSessionShortcuts(mActivity.getProperties());
     }
 
+    private void setKeyRemaps() {
+        setKeyRemaps(mActivity.getProperties());
+    }
+
+    void setKeyRemaps(TermuxSharedProperties properties) {
+        List<TerminalKeyRemap.Mapping> remaps = properties != null ? properties.getKeyRemaps() : null;
+        mKeyRemaps = remaps != null ? remaps : Collections.emptyList();
+    }
+
     void setSessionShortcuts(TermuxSharedProperties properties) {
         mSessionShortcuts = new ArrayList<>();
 
@@ -1230,7 +1272,10 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     }
 
     public void doPaste() {
-        TerminalSession session = mActivity.getCurrentSession();
+        doPaste(mActivity.getCurrentSession());
+    }
+
+    private void doPaste(TerminalSession session) {
         if (session == null) return;
         if (!session.isRunning()) return;
 

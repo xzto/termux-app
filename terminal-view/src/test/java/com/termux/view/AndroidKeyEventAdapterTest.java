@@ -98,6 +98,23 @@ public class AndroidKeyEventAdapterTest extends TestCase {
         assertEquals(0, AndroidKeyEventAdapter.unshiftedCodepoint(0x110000));
     }
 
+    public void testKeyCodeForTerminalKeyMapping() {
+        assertEquals(KeyEvent.KEYCODE_DEL,
+            AndroidKeyEventAdapter.keyCodeForTerminalKey(TerminalKeyEvent.Key.BACKSPACE));
+        assertEquals(KeyEvent.KEYCODE_SPACE,
+            AndroidKeyEventAdapter.keyCodeForTerminalKey(TerminalKeyEvent.Key.SPACE));
+        assertEquals(KeyEvent.KEYCODE_A,
+            AndroidKeyEventAdapter.keyCodeForTerminalKey(TerminalKeyEvent.Key.A));
+        assertEquals(KeyEvent.KEYCODE_0,
+            AndroidKeyEventAdapter.keyCodeForTerminalKey(TerminalKeyEvent.Key.DIGIT_0));
+        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT,
+            AndroidKeyEventAdapter.keyCodeForTerminalKey(TerminalKeyEvent.Key.ARROW_LEFT));
+        assertEquals(KeyEvent.KEYCODE_F12,
+            AndroidKeyEventAdapter.keyCodeForTerminalKey(TerminalKeyEvent.Key.F12));
+        assertEquals(0, AndroidKeyEventAdapter.keyCodeForTerminalKey(TerminalKeyEvent.Key.UNIDENTIFIED));
+        assertEquals(0, AndroidKeyEventAdapter.keyCodeForTerminalKey(null));
+    }
+
     public void testPrintableCharExtraKeyMapping() {
         assertEquals(KeyEvent.KEYCODE_A, AndroidKeyEventAdapter.keyCodeForPrintableChar('a'));
         assertEquals(KeyEvent.KEYCODE_A, AndroidKeyEventAdapter.keyCodeForPrintableChar('A'));

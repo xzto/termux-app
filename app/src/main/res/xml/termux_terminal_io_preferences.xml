@@ -67,6 +67,11 @@
             app:summaryOn="@string/termux_disable_hardware_keyboard_shortcuts_on"
             app:title="@string/termux_disable_hardware_keyboard_shortcuts_title" />
 
+        <EditTextPreference
+            app:key="key-remap"
+            app:summary="@string/termux_key_remap_summary"
+            app:title="@string/termux_key_remap_title" />
+
     </PreferenceCategory>
 
     <Preference

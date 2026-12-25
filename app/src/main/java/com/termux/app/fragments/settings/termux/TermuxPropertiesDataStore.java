@@ -12,6 +12,7 @@ import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertiesFile;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
+import com.termux.terminal.TerminalKeyRemap;
 
 import java.io.File;
 import java.util.Collection;
@@ -65,6 +66,17 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
                 return;
             }
             normalized = TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED;
+        }
+
+        if (spec.type == TermuxPropertySpec.ValueType.KEY_REMAP
+            && TerminalKeyRemap.isDisabled(normalized)) {
+            // Keys with no default can be removed; an explicit disabled value is needed to
+            // override remaps coming from included files.
+            if (normalized.isEmpty() && spec.defaultValue.isEmpty()) {
+                removeProperty(key);
+                return;
+            }
+            normalized = TermuxPropertyConstants.IVALUE_KEY_REMAP_DISABLED;
         }
 
         if ((spec.type == TermuxPropertySpec.ValueType.DIRECTORY
@@ -139,6 +151,7 @@ public class TermuxPropertiesDataStore extends PreferenceDataStore {
                 return spec.defaultValue;
             }
             case SHORTCUT:
+            case KEY_REMAP:
             case THEME_NAME:
                 return rawValue != null ? rawValue.trim() : spec.defaultValue;
             default:

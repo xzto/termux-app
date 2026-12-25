@@ -20,6 +20,7 @@ import androidx.preference.SwitchPreferenceCompat;
 
 import com.termux.R;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
+import com.termux.terminal.TerminalKeyRemap;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -128,6 +129,10 @@ final class TermuxPropertyPreferenceUtils {
                     ? "Ctrl+<key>, Ctrl+Shift+<key> or disabled"
                     : spec.defaultValue + " / " + TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED);
                 break;
+            case KEY_REMAP:
+                editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                editText.setHint("ctrl+backspace=alt+backspace, ctrl+shift+c=copy or disabled");
+                break;
             case DIRECTORY:
             case THEME_NAME:
                 editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -148,8 +153,10 @@ final class TermuxPropertyPreferenceUtils {
     private static String buildSummary(String current, CharSequence help, TermuxPropertySpec spec) {
         String value = current == null ? "" : current;
         boolean shortcut = spec != null && spec.type == TermuxPropertySpec.ValueType.SHORTCUT;
-        if (shortcut && (value.isEmpty()
-                || TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED.equalsIgnoreCase(value))) {
+        boolean keyRemap = spec != null && spec.type == TermuxPropertySpec.ValueType.KEY_REMAP;
+        if ((shortcut && (value.isEmpty()
+                || TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED.equalsIgnoreCase(value)))
+            || (keyRemap && TerminalKeyRemap.isDisabled(value))) {
             value = "Disabled";
         } else if (value.isEmpty()) {
             value = "Default";

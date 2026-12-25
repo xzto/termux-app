@@ -41,12 +41,18 @@ import androidx.annotation.RequiresApi;
 import com.termux.terminal.KeyHandler;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalKeyEvent;
+import com.termux.terminal.TerminalKeyRemap;
 import com.termux.terminal.TerminalGraphics;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalViewport;
 import com.termux.terminal.graphics.GraphicsFrame;
 import com.termux.terminal.graphics.ImageSource;
 import com.termux.view.textselection.TextSelectionCursorController;
+
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /** View displaying and interacting with a {@link TerminalSession}. */
 public final class TerminalView extends View {
@@ -120,6 +126,9 @@ public final class TerminalView extends View {
 
     /** What was left in from scrolling movement. */
     float mScrollRemainder;
+
+    /** Source key code to active remap while the key is down, so releases never leak. */
+    private final Map<Integer, TerminalKeyRemap.Mapping> mActiveKeyRemaps = new HashMap<>();
 
     /** If non-zero, this is the last unicode code point received if that was a combining character. */
     int mCombiningAccent;
@@ -350,6 +359,7 @@ public final class TerminalView extends View {
         mViewport = null;
         mEmulator = null;
         mCombiningAccent = 0;
+        mActiveKeyRemaps.clear();
         cancelRenderHoldTimeout();
         mRenderHoldGate.reset();
         if (session != null && session.isRenderHeld()) {
@@ -1094,6 +1104,10 @@ public final class TerminalView extends View {
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logInfo(LOG_TAG, "onKeyDown(keyCode=" + keyCode + ", isSystem()=" + event.isSystem() + ", event=" + event + ")");
         if (!isSessionInputReady()) return true;
+        if (handleRemappedKeyDown(keyCode, event)) {
+            invalidate();
+            return true;
+        }
         if (isSelectingText()) {
             stopTextSelectionMode();
         }
@@ -1304,6 +1318,10 @@ public final class TerminalView extends View {
         // Do not return for KEYCODE_BACK and send it to the client since user may be trying
         // to exit the activity.
         if (!isSessionInputReady() && keyCode != KeyEvent.KEYCODE_BACK) return true;
+        if (handleRemappedKeyUp(keyCode)) {
+            invalidate();
+            return true;
+        }
 
         if (mClient.onKeyUp(keyCode, event)) {
             invalidate();
@@ -1329,12 +1347,16 @@ public final class TerminalView extends View {
 
     /** Emit one extra-key tap; key-encoding sessions use the encoder, Java keeps the legacy path. */
     public void sendExtraKey(int keyCode, int metaState) {
+        KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
+        if (handleRemappedKeyTap(keyCode, event)) {
+            invalidate();
+            return;
+        }
         if (!isKeyEncodingSession()) {
             KeyEvent keyEvent = new KeyEvent(0, 0, KeyEvent.ACTION_UP, keyCode, 0, metaState);
             onKeyDown(keyCode, keyEvent);
             return;
         }
-        KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
         if (mClient.onKeyDown(keyCode, event, mTermSession)) {
             mClient.onKeyUp(keyCode, event);
             invalidate();
@@ -1892,9 +1914,162 @@ public final class TerminalView extends View {
         }
     }
 
+    private TerminalKeyRemap.Mapping findKeyRemap(int keyCode, KeyEvent event) {
+        if (mClient == null || event == null || event.getAction() == KeyEvent.ACTION_MULTIPLE) return null;
+        List<TerminalKeyRemap.Mapping> mappings = mClient.getKeyRemaps();
+        if (mappings == null || mappings.isEmpty()) return null;
+        TerminalKeyEvent.Key sourceKey = AndroidKeyEventAdapter.mapKeyCode(keyCode, false);
+        if (sourceKey == TerminalKeyEvent.Key.UNIDENTIFIED) return null;
+        int mods = AndroidKeyEventAdapter.mapModifiers(event.getMetaState(),
+            mClient.readControlKey(), mClient.readAltKey(), mClient.readShiftKey())
+            & (TerminalKeyEvent.MOD_SHIFT | TerminalKeyEvent.MOD_CTRL
+                | TerminalKeyEvent.MOD_ALT | TerminalKeyEvent.MOD_SUPER);
+        if ((mods & TerminalKeyEvent.MOD_SUPER) != 0) return null;
+        return TerminalKeyRemap.find(mappings, sourceKey, mods);
+    }
+
+    private boolean handleRemappedKeyDown(int keyCode, KeyEvent event) {
+        TerminalKeyRemap.Mapping mapping = event.getAction() == KeyEvent.ACTION_DOWN
+            && event.getRepeatCount() > 0 ? mActiveKeyRemaps.get(keyCode) : null;
+        if (mapping == null) mapping = findKeyRemap(keyCode, event);
+        if (mapping == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            executeRemappedKey(mapping, TerminalKeyEvent.Action.PRESS, true);
+            return true;
+        }
+        if (mapping.isAction()) {
+            if (event.getRepeatCount() == 0) {
+                executeRemappedKey(mapping, TerminalKeyEvent.Action.PRESS, false);
+            }
+        } else {
+            TerminalKeyEvent.Action action = event.getRepeatCount() > 0
+                ? TerminalKeyEvent.Action.REPEAT : TerminalKeyEvent.Action.PRESS;
+            executeRemappedKey(mapping, action, false);
+        }
+        mActiveKeyRemaps.put(keyCode, mapping);
+        return true;
+    }
+
+    private boolean handleRemappedKeyTap(int keyCode, KeyEvent event) {
+        TerminalKeyRemap.Mapping mapping = findKeyRemap(keyCode, event);
+        if (mapping == null) return false;
+        executeRemappedKey(mapping, TerminalKeyEvent.Action.PRESS, true);
+        return true;
+    }
+
+    private void executeRemappedKey(TerminalKeyRemap.Mapping mapping,
+                                    TerminalKeyEvent.Action action, boolean tap) {
+        boolean copyAction = mapping.isAction() && mapping.action == TerminalKeyRemap.Action.COPY;
+        if (isSelectingText() && !copyAction) {
+            stopTextSelectionMode();
+        }
+        if (mapping.isAction()) {
+            performRemappedAction(mapping.action);
+        } else if (isKeyEncodingSession()) {
+            TerminalKeyEvent event = createRemappedKeyEvent(mapping, action, false);
+            if (tap) mTermSession.sendKeyTap(event);
+            else mTermSession.sendKey(event);
+        } else {
+            sendRemappedLegacyKey(mapping);
+        }
+    }
+
+    private boolean handleRemappedKeyUp(int keyCode) {
+        TerminalKeyRemap.Mapping mapping = mActiveKeyRemaps.remove(keyCode);
+        if (mapping == null) return false;
+        if (!mapping.isAction() && isKeyEncodingSession()) {
+            mTermSession.sendKey(createRemappedKeyEvent(mapping, TerminalKeyEvent.Action.RELEASE, true));
+        }
+        return true;
+    }
+
+    private void performRemappedAction(TerminalKeyRemap.Action action) {
+        if (mClient != null) mClient.onKeyRemapAction(action, mTermSession);
+    }
+
+    private static TerminalKeyEvent createRemappedKeyEvent(TerminalKeyRemap.Mapping mapping,
+                                                            TerminalKeyEvent.Action action, boolean release) {
+        byte[] utf8 = new byte[0];
+        int unshiftedCodepoint = 0;
+        int targetKeyCode = AndroidKeyEventAdapter.keyCodeForTerminalKey(mapping.targetKey);
+        if (targetKeyCode >= KeyEvent.KEYCODE_A && targetKeyCode <= KeyEvent.KEYCODE_Z) {
+            char lower = (char) ('a' + targetKeyCode - KeyEvent.KEYCODE_A);
+            char text = (mapping.targetMods & TerminalKeyEvent.MOD_SHIFT) != 0
+                ? Character.toUpperCase(lower) : lower;
+            unshiftedCodepoint = lower;
+            if (!release) utf8 = String.valueOf(text).getBytes(StandardCharsets.UTF_8);
+        } else if (targetKeyCode >= KeyEvent.KEYCODE_0 && targetKeyCode <= KeyEvent.KEYCODE_9) {
+            char digit = (char) ('0' + targetKeyCode - KeyEvent.KEYCODE_0);
+            unshiftedCodepoint = digit;
+            if (!release) utf8 = String.valueOf(digit).getBytes(StandardCharsets.UTF_8);
+        } else if (mapping.targetKey == TerminalKeyEvent.Key.SPACE) {
+            if (!release) utf8 = new byte[]{' '};
+            unshiftedCodepoint = ' ';
+        }
+        return new TerminalKeyEvent(mapping.targetKey, action, mapping.targetMods, 0,
+            utf8, unshiftedCodepoint, false);
+    }
+
+    private void sendRemappedLegacyKey(TerminalKeyRemap.Mapping mapping) {
+        TerminalSession session = mTermSession;
+        if (session == null) return;
+        TerminalViewport viewport = mViewport;
+        if (viewport != null) viewport.setCursorBlinkState(true);
+        int keyMod = 0;
+        if ((mapping.targetMods & TerminalKeyEvent.MOD_CTRL) != 0) keyMod |= KeyHandler.KEYMOD_CTRL;
+        if ((mapping.targetMods & TerminalKeyEvent.MOD_ALT) != 0) keyMod |= KeyHandler.KEYMOD_ALT;
+        if ((mapping.targetMods & TerminalKeyEvent.MOD_SHIFT) != 0) keyMod |= KeyHandler.KEYMOD_SHIFT;
+        int targetKeyCode = AndroidKeyEventAdapter.keyCodeForTerminalKey(mapping.targetKey);
+        if (targetKeyCode != 0) {
+            String code = KeyHandler.getCode(targetKeyCode, keyMod,
+                viewport != null && viewport.isCursorKeysApplicationMode(),
+                viewport != null && viewport.isKeypadApplicationMode());
+            if (code != null) {
+                session.write(code);
+                return;
+            }
+        }
+        int codePoint = legacyTextCodePoint(mapping);
+        if (codePoint >= 0) {
+            session.writeCodePoint((mapping.targetMods & TerminalKeyEvent.MOD_ALT) != 0, codePoint);
+        }
+    }
+
+    private static int legacyTextCodePoint(TerminalKeyRemap.Mapping mapping) {
+        int targetKeyCode = AndroidKeyEventAdapter.keyCodeForTerminalKey(mapping.targetKey);
+        int codePoint = -1;
+        if (targetKeyCode >= KeyEvent.KEYCODE_A && targetKeyCode <= KeyEvent.KEYCODE_Z) {
+            char lower = (char) ('a' + targetKeyCode - KeyEvent.KEYCODE_A);
+            codePoint = (mapping.targetMods & TerminalKeyEvent.MOD_SHIFT) != 0
+                ? Character.toUpperCase(lower) : lower;
+        } else if (targetKeyCode >= KeyEvent.KEYCODE_0 && targetKeyCode <= KeyEvent.KEYCODE_9) {
+            codePoint = '0' + targetKeyCode - KeyEvent.KEYCODE_0;
+        } else if (mapping.targetKey == TerminalKeyEvent.Key.SPACE) {
+            codePoint = ' ';
+        }
+        if (codePoint < 0 || (mapping.targetMods & TerminalKeyEvent.MOD_CTRL) == 0) return codePoint;
+        if (codePoint >= 'a' && codePoint <= 'z') return codePoint - 'a' + 1;
+        if (codePoint >= 'A' && codePoint <= 'Z') return codePoint - 'A' + 1;
+        if (codePoint == ' ' || codePoint == '2') return 0;
+        if (codePoint == '[' || codePoint == '3') return 27;
+        if (codePoint == '\\' || codePoint == '4') return 28;
+        if (codePoint == ']' || codePoint == '5') return 29;
+        if (codePoint == '^' || codePoint == '6') return 30;
+        if (codePoint == '_' || codePoint == '7' || codePoint == '/') return 31;
+        if (codePoint == '8') return 127;
+        return codePoint;
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus) mActiveKeyRemaps.clear();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        mActiveKeyRemaps.clear();
         cancelRenderHoldTimeout();
         mRenderHoldGate.reset();
         clearGraphicsState();

@@ -65,10 +65,7 @@ public class TerminalExtraKeys implements ExtraKeysView.IExtraKeysView {
             mTerminalView.sendExtraKey(keyCode, metaState);
         } else {
             TerminalSession terminalSession = mTerminalView.getCurrentSession();
-            boolean shiftedShortcut = ctrlDown && shiftDown && !altDown && key.length() == 1
-                && (Character.isLetter(key.charAt(0)) || (key.charAt(0) >= '0' && key.charAt(0) <= '9'));
-            if (terminalSession != null
-                && (terminalSession.supportsKeyEncoding() || shiftedShortcut) && key.length() > 0
+            if (terminalSession != null && key.length() > 0
                 && key.codePointCount(0, key.length()) == 1 && (ctrlDown || altDown || shiftDown)) {
                 int codePoint = key.codePointAt(0);
                 int keyCode = AndroidKeyEventAdapter.keyCodeForPrintableChar(codePoint);

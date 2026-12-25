@@ -5,7 +5,11 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
+import com.termux.terminal.TerminalKeyRemap;
 import com.termux.terminal.TerminalSession;
+
+import java.util.Collections;
+import java.util.List;
 
 /**
  * The interface for communication between {@link TerminalView} and its client. It allows for getting
@@ -90,6 +94,16 @@ public interface TerminalViewClient {
     /** Overload carrying event Alt state; defaults to the legacy callback. */
     default boolean onCodePoint(int codePoint, boolean ctrlDown, boolean altDown, TerminalSession session) {
         return onCodePoint(codePoint, ctrlDown, session);
+    }
+
+    /** Configured key remaps evaluated before client shortcuts and backend encoding. */
+    default List<TerminalKeyRemap.Mapping> getKeyRemaps() {
+        return Collections.emptyList();
+    }
+
+    /** Perform a remapped terminal action; matched remaps are consumed even when this returns false. */
+    default boolean onKeyRemapAction(TerminalKeyRemap.Action action, TerminalSession session) {
+        return false;
     }
 
 

@@ -274,6 +274,49 @@ public final class AndroidKeyEventAdapter {
         }
     }
 
+    /** Reverse mapping for key remap targets; 0 when the terminal key has no Android key code. */
+    static int keyCodeForTerminalKey(TerminalKeyEvent.Key key) {
+        if (key == null) return 0;
+        if (key.ordinal() >= TerminalKeyEvent.Key.A.ordinal()
+            && key.ordinal() <= TerminalKeyEvent.Key.Z.ordinal()) {
+            return KeyEvent.KEYCODE_A + (key.ordinal() - TerminalKeyEvent.Key.A.ordinal());
+        }
+        if (key.ordinal() >= TerminalKeyEvent.Key.DIGIT_0.ordinal()
+            && key.ordinal() <= TerminalKeyEvent.Key.DIGIT_9.ordinal()) {
+            return KeyEvent.KEYCODE_0 + (key.ordinal() - TerminalKeyEvent.Key.DIGIT_0.ordinal());
+        }
+        switch (key) {
+            case BACKSPACE: return KeyEvent.KEYCODE_DEL;
+            case DELETE: return KeyEvent.KEYCODE_FORWARD_DEL;
+            case INSERT: return KeyEvent.KEYCODE_INSERT;
+            case ESCAPE: return KeyEvent.KEYCODE_ESCAPE;
+            case ENTER: return KeyEvent.KEYCODE_ENTER;
+            case TAB: return KeyEvent.KEYCODE_TAB;
+            case SPACE: return KeyEvent.KEYCODE_SPACE;
+            case HOME: return KeyEvent.KEYCODE_MOVE_HOME;
+            case END: return KeyEvent.KEYCODE_MOVE_END;
+            case PAGE_UP: return KeyEvent.KEYCODE_PAGE_UP;
+            case PAGE_DOWN: return KeyEvent.KEYCODE_PAGE_DOWN;
+            case ARROW_UP: return KeyEvent.KEYCODE_DPAD_UP;
+            case ARROW_DOWN: return KeyEvent.KEYCODE_DPAD_DOWN;
+            case ARROW_LEFT: return KeyEvent.KEYCODE_DPAD_LEFT;
+            case ARROW_RIGHT: return KeyEvent.KEYCODE_DPAD_RIGHT;
+            case F1: return KeyEvent.KEYCODE_F1;
+            case F2: return KeyEvent.KEYCODE_F2;
+            case F3: return KeyEvent.KEYCODE_F3;
+            case F4: return KeyEvent.KEYCODE_F4;
+            case F5: return KeyEvent.KEYCODE_F5;
+            case F6: return KeyEvent.KEYCODE_F6;
+            case F7: return KeyEvent.KEYCODE_F7;
+            case F8: return KeyEvent.KEYCODE_F8;
+            case F9: return KeyEvent.KEYCODE_F9;
+            case F10: return KeyEvent.KEYCODE_F10;
+            case F11: return KeyEvent.KEYCODE_F11;
+            case F12: return KeyEvent.KEYCODE_F12;
+            default: return 0;
+        }
+    }
+
     static int mapModifiers(int metaState, boolean stickyCtrl, boolean stickyAlt, boolean stickyShift) {
         int mods = 0;
         if ((metaState & SHIFT_MASK) != 0 || stickyShift) {

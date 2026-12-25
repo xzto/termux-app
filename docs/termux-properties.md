@@ -47,6 +47,44 @@ existing properties parser behavior: the root file fails to load, while a malfor
 included file is ignored as a whole. Warnings are written to logcat with the
 `PropertiesFileLoader` tag.
 
+## Keyboard key remapping
+
+`key-remap` maps keyboard chords to another key or a built-in terminal action. The
+value is a comma-separated list of `source=target` entries; an absent, empty or
+`disabled` value keeps the default behavior with no remapping.
+
+```properties
+key-remap=ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste
+```
+
+- Expressions join modifiers and a key with `+`. Supported modifiers are `ctrl`,
+  `alt` and `shift`; matching is case-insensitive and requires the exact modifier
+  set (for example `ctrl+backspace` does not match `ctrl+shift+backspace`).
+- Supported key names: `a`-`z`, `0`-`9`, `backspace`, `delete`/`del`,
+  `insert`/`ins`, `escape`/`esc`, `enter`/`return`, `tab`, `space`, `home`, `end`,
+  `page-up`/`pageup`, `page-down`/`pagedown`, `up`/`arrow-up`, `down`/`arrow-down`,
+  `left`/`arrow-left`, `right`/`arrow-right`, and `f1`-`f12`.
+- Shifted digit targets such as `shift+2` are rejected because the shifted
+  character depends on the keyboard layout.
+- Targets may be actions instead of keys: `copy` copies the active terminal
+  selection through the existing selection/clipboard path (a safe no-op when
+  nothing is selected), and `paste` pastes clipboard text through
+  `TerminalSession.pasteText`, preserving bracketed paste/mode 5522 handling and
+  safety limits. Actions do not take modifiers.
+- Key targets use the active backend's normal key encoder: Ghostty sessions use
+  the Kitty keyboard/modifyOtherKeys-aware encoder, and Java/default sessions use
+  the legacy key path, so `ctrl+backspace=alt+backspace` sends ESC DEL in legacy
+  mode and the matching protocol sequence when enhanced keyboard modes are active.
+- A matched remap consumes both key down and key up; the original chord is never
+  sent to the PTY. Unmatched chords and plain keys pass through unchanged. Remaps
+  are evaluated before client shortcuts, so default session shortcuts such as
+  Ctrl+Shift+T/N/P/R/S/Q and Ctrl+Shift+digit continue to work unless explicitly
+  remapped.
+- Input is validated when saved or reloaded: malformed entries, unknown
+  modifiers/keys/actions, duplicate sources and lists longer than 64 entries are
+  rejected. The setting is available under **Settings -> Termux -> Terminal I/O
+  -> Input Keys -> Keyboard Key Remapping** and applies on properties reload.
+
 ## Editing and settings
 
 The settings UI and `TermuxPropertiesFile` only modify the currently loaded properties

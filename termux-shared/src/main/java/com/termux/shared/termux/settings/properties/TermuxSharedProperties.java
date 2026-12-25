@@ -9,8 +9,10 @@ import com.termux.shared.data.DataUtils;
 import com.termux.shared.settings.properties.SharedProperties;
 import com.termux.shared.settings.properties.SharedPropertiesParser;
 import com.termux.shared.termux.TermuxConstants;
+import com.termux.terminal.TerminalKeyRemap;
 
 import java.io.File;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -607,6 +609,19 @@ public abstract class TermuxSharedProperties {
     }
 
     /**
+     * Parses the {@code key-remap} value, logging and returning no remaps when invalid.
+     */
+    public static List<TerminalKeyRemap.Mapping> getKeyRemapInternalPropertyValueFromValue(String value) {
+        try {
+            return TerminalKeyRemap.parse(value);
+        } catch (IllegalArgumentException e) {
+            Logger.logError(LOG_TAG, "Invalid value for key \"" + TermuxPropertyConstants.KEY_KEY_REMAP
+                + "\": " + e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    /**
      * Returns the value itself if it is not {@code null}, otherwise returns {@link TermuxPropertyConstants#DEFAULT_IVALUE_EXTRA_KEYS_STYLE}.
      *
      * @param value {@link String} value to convert.
@@ -760,6 +775,13 @@ public abstract class TermuxSharedProperties {
 
     public boolean areVirtualVolumeKeysDisabled() {
         return (boolean) TermuxPropertyConstants.IVALUE_VOLUME_KEY_BEHAVIOUR_VOLUME.equals(getInternalPropertyValue(TermuxPropertyConstants.KEY_VOLUME_KEYS_BEHAVIOUR, true));
+    }
+
+    public List<TerminalKeyRemap.Mapping> getKeyRemaps() {
+        Object value = getInternalPropertyValue(TermuxPropertyConstants.KEY_KEY_REMAP, true);
+        return value instanceof String
+            ? getKeyRemapInternalPropertyValueFromValue((String) value)
+            : Collections.emptyList();
     }
 
 

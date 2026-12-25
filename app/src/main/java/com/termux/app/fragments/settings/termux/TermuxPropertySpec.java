@@ -8,6 +8,7 @@ import com.termux.shared.termux.extrakeys.ExtraKeysConstants;
 import com.termux.shared.termux.extrakeys.ExtraKeysInfo;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.settings.properties.TermuxSharedProperties;
+import com.termux.terminal.TerminalKeyRemap;
 import com.termux.terminal.TerminalTheme;
 
 import java.io.File;
@@ -35,6 +36,7 @@ public final class TermuxPropertySpec {
         CHOICE,
         EXTRA_KEYS,
         SHORTCUT,
+        KEY_REMAP,
         DIRECTORY,
         THEME_NAME
     }
@@ -156,6 +158,15 @@ public final class TermuxPropertySpec {
                 return "Value for \"" + key + "\" must use the format Ctrl+<key>, Ctrl+Shift+<key> or "
                     + TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED + ".";
 
+            case KEY_REMAP:
+                if (TerminalKeyRemap.isDisabled(trimmed)) return null;
+                try {
+                    TerminalKeyRemap.parse(trimmed);
+                    return null;
+                } catch (IllegalArgumentException e) {
+                    return "Invalid key-remap: " + e.getMessage();
+                }
+
             case DIRECTORY: {
                 if (trimmed.isEmpty()) return null;
                 File directory = new File(trimmed);
@@ -265,6 +276,9 @@ public final class TermuxPropertySpec {
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER);
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION);
 
+        addKeyRemap(specs, TermuxPropertyConstants.KEY_KEY_REMAP,
+            TermuxPropertyConstants.DEFAULT_IVALUE_KEY_REMAP);
+
         addChoice(specs, TermuxPropertyConstants.KEY_BACK_KEY_BEHAVIOUR,
             TermuxPropertyConstants.DEFAULT_IVALUE_BACK_KEY_BEHAVIOUR,
             TermuxPropertyConstants.IVALUE_BACK_KEY_BEHAVIOUR_BACK,
@@ -344,6 +358,12 @@ public final class TermuxPropertySpec {
     private static void addShortcut(@NonNull Map<String, TermuxPropertySpec> specs,
                                     @NonNull String key, @NonNull String defaultValue) {
         specs.put(key, new TermuxPropertySpec(key, ValueType.SHORTCUT,
+            defaultValue, null, 0, 0));
+    }
+
+    private static void addKeyRemap(@NonNull Map<String, TermuxPropertySpec> specs,
+                                    @NonNull String key, @NonNull String defaultValue) {
+        specs.put(key, new TermuxPropertySpec(key, ValueType.KEY_REMAP,
             defaultValue, null, 0, 0));
     }
 

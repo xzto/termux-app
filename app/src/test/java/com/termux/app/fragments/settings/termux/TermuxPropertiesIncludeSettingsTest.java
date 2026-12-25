@@ -75,6 +75,26 @@ public class TermuxPropertiesIncludeSettingsTest {
     }
 
     @Test
+    public void keyRemapDisabledOverridePersistsAgainstIncludedValue() throws Exception {
+        write("extra.properties",
+            "key-remap=ctrl+backspace=alt+backspace\n");
+        mProperties.loadTermuxPropertiesFromDisk();
+        Assert.assertEquals(1, mProperties.getKeyRemaps().size());
+
+        TermuxPropertiesDataStore store =
+            new TermuxPropertiesDataStore(RuntimeEnvironment.getApplication());
+
+        store.putString(TermuxPropertyConstants.KEY_KEY_REMAP, " DISABLED ");
+        Assert.assertTrue(mProperties.getKeyRemaps().isEmpty());
+        Assert.assertTrue(read(mPrimary).contains("key-remap=disabled"));
+        Assert.assertTrue(read(mExtra).contains("key-remap=ctrl+backspace=alt+backspace"));
+
+        store.putString(TermuxPropertyConstants.KEY_KEY_REMAP, "");
+        Assert.assertFalse(read(mPrimary).contains("key-remap="));
+        Assert.assertEquals(1, mProperties.getKeyRemaps().size());
+    }
+
+    @Test
     public void settingsWritesPreserveIncludeDirectiveAndOnlyModifyPrimaryFile() throws Exception {
         write("termux.properties", KEY + "=true\n# primary\ninclude = extra.properties\n");
         mProperties.loadTermuxPropertiesFromDisk();
