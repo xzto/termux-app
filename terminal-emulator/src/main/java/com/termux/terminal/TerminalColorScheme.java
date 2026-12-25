@@ -122,7 +122,7 @@ public final class TerminalColorScheme {
                 } catch (NumberFormatException e) {
                     throw new IllegalArgumentException("Invalid property: '" + key + "'");
                 }
-                if (colorIndex < 0 || colorIndex > 15)
+                if (colorIndex < 0 || colorIndex > 255)
                     throw new IllegalArgumentException("Invalid property: '" + key + "'");
             } else {
                 throw new IllegalArgumentException("Invalid property: '" + key + "'");

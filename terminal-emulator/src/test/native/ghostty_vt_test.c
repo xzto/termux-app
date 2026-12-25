@@ -1249,6 +1249,17 @@ static void test_row_copy_utf16_styles_and_history(void) {
     assert(vt_copy_row(vt, INT32_MIN, &count) == NULL && count == 0);
     assert(vt_copy_row(NULL, 0, &count) == NULL);
     assert(vt_copy_row(vt, 0, NULL) == NULL);
+
+    // Default grapheme clustering keeps a regional-indicator pair in one cell.
+    assert(vt_reset(vt));
+    feed(vt, "\033[H\xf0\x9f\x87\xba\xf0\x9f\x87\xb8");
+    row = vt_copy_row(vt, 0, &count);
+    assert(row != NULL);
+    int32_t *flag = row + VT_ROW_HEADER;
+    assert(flag[1] == 4 && flag[2] == 2);
+    assert(row[base + flag[0]] == 0xd83c && row[base + flag[0] + 1] == 0xddfa &&
+           row[base + flag[0] + 2] == 0xd83c && row[base + flag[0] + 3] == 0xddf8);
+    free(row);
     vt_destroy(vt);
 }
 
@@ -2153,6 +2164,50 @@ static void test_osc99_embedded_strings(void) {
     feed(vt, "\033Paborted\030\033]99;real-can\007");
     assert(vt_osc99_notification_count(vt) == 1);
     expect_osc99(vt, 0, "99;real-can");
+    vt_clear_osc99_notifications(vt);
+
+    // BEL terminates a skipped non-99 OSC so a following OSC99 is captured.
+    feed(vt, "\033]9;notice\007\033]99;after-bel\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;after-bel");
+    vt_clear_osc99_notifications(vt);
+
+    // BEL is content inside non-OSC strings, not a terminator.
+    feed(vt, "\033Ppayload\007\033]99;inside-dcs\007more\033\\");
+    assert(vt_osc99_notification_count(vt) == 0);
+
+    // RIS inside skipped DCS/APC/OSC strings resets scanning in one feed.
+    feed(vt, "\033Ppayload\033c\033]99;dcs-single\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;dcs-single");
+    assert(vt_take_notification_reset(vt));
+    vt_clear_osc99_notifications(vt);
+
+    feed(vt, "\033_payload\033c\033]99;apc-single\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;apc-single");
+    assert(vt_take_notification_reset(vt));
+    vt_clear_osc99_notifications(vt);
+
+    feed(vt, "\033]2;title\033c\033]99;osc-single\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;osc-single");
+    assert(vt_take_notification_reset(vt));
+    vt_clear_osc99_notifications(vt);
+
+    // BEL terminates a split skipped OSC; BEL inside APC/PM/SOS is content.
+    feed(vt, "\033]9;split");
+    feed(vt, "\007\033]99;after-split-bel\007");
+    assert(vt_osc99_notification_count(vt) == 1);
+    expect_osc99(vt, 0, "99;after-split-bel");
+    vt_clear_osc99_notifications(vt);
+
+    feed(vt, "\033_payload\007\033]99;inside-apc\007more\033\\");
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "\033^payload\007\033]99;inside-pm\007more\033\\");
+    assert(vt_osc99_notification_count(vt) == 0);
+    feed(vt, "\033Xpayload\007\033]99;inside-sos\007more\033\\");
+    assert(vt_osc99_notification_count(vt) == 0);
     vt_destroy(vt);
 }
 

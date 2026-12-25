@@ -131,7 +131,7 @@ public class TerminalThemeTest {
                 + "unknown=value\n");
             files.write("themes/badcolor.properties", "foreground=notacolor\n");
             files.write("themes/badindex.properties",
-                "color16=#ffffff\n");
+                "color256=#ffffff\n");
 
             int[] colors = TerminalTheme.loadThemeColors(themes, "valid");
             Assert.assertNotNull(colors);
@@ -144,6 +144,82 @@ public class TerminalThemeTest {
             Assert.assertNull(TerminalTheme.loadThemeColors(themes, "unknown"));
             Assert.assertNull(TerminalTheme.loadThemeColors(themes, "badcolor"));
             Assert.assertNull(TerminalTheme.loadThemeColors(themes, "badindex"));
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void acceptsTermuxStylingExtendedPalette() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File themes = new File(files.dir, "themes");
+            themes.mkdirs();
+            files.write("themes/catppuccin-mocha.properties",
+                "foreground=#cdd6f4\nbackground=#1e1e2e\ncursor=#f5e0dc\n"
+                    + "color16=#fab387\ncolor17=#f5e0dc\n");
+            files.write("themes/base16.properties",
+                "color16=#e8bbd0\ncolor17=#cdab53\ncolor18=#3a3432\n"
+                    + "color19=#4a4543\ncolor20=#807d7c\ncolor21=#d6d5d4\n");
+            files.write("themes/max.properties", "color255=#eeeeee\n");
+
+            int[] mocha = TerminalTheme.loadThemeColors(themes, "catppuccin-mocha");
+            Assert.assertNotNull(mocha);
+            Assert.assertEquals(0xfffab387, mocha[16]);
+            Assert.assertEquals(0xfff5e0dc, mocha[17]);
+
+            int[] base16 = TerminalTheme.loadThemeColors(themes, "base16");
+            Assert.assertNotNull(base16);
+            Assert.assertEquals(0xffe8bbd0, base16[16]);
+            Assert.assertEquals(0xffcdab53, base16[17]);
+            Assert.assertEquals(0xff3a3432, base16[18]);
+            Assert.assertEquals(0xff4a4543, base16[19]);
+            Assert.assertEquals(0xff807d7c, base16[20]);
+            Assert.assertEquals(0xffd6d5d4, base16[21]);
+
+            int[] max = TerminalTheme.loadThemeColors(themes, "max");
+            Assert.assertNotNull(max);
+            Assert.assertEquals(TextStyle.NUM_INDEXED_COLORS, max.length);
+            Assert.assertEquals(0xffeeeeee, max[255]);
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
+    public void acceptsStylingSyntaxAndRejectsOutOfRangeIndices() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File themes = new File(files.dir, "themes");
+            themes.mkdirs();
+            files.write("themes/gruvbox-dark.properties",
+                "! Neutral colors\nbackground: #1d2021\nforeground: #ebdbb2\n"
+                    + "color16: #282828\ncolor17: #928374\n");
+            files.write("themes/nancy.properties",
+                "foreground:     #fff\nbackground:     #010101\ncolor16:        #000000\n");
+            files.write("themes/default.properties", "# Using default color theme.");
+
+            int[] gruvbox = TerminalTheme.loadThemeColors(themes, "gruvbox-dark");
+            Assert.assertNotNull(gruvbox);
+            Assert.assertEquals(0xff1d2021, gruvbox[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xffebdbb2, gruvbox[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(0xff282828, gruvbox[16]);
+            Assert.assertEquals(0xff928374, gruvbox[17]);
+
+            int[] nancy = TerminalTheme.loadThemeColors(themes, "nancy");
+            Assert.assertNotNull(nancy);
+            Assert.assertEquals(0xffffffff, nancy[TextStyle.COLOR_INDEX_FOREGROUND]);
+            Assert.assertEquals(0xff010101, nancy[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xff000000, nancy[16]);
+
+            int[] defaults = TerminalTheme.loadThemeColors(themes, "default");
+            Assert.assertNotNull(defaults);
+            Assert.assertTrue(Arrays.equals(TerminalColorScheme.defaultColors(), defaults));
+
+            files.write("themes/too-high.properties", "color256=#ffffff\n");
+            files.write("themes/too-low.properties", "color-1=#ffffff\n");
+            Assert.assertNull(TerminalTheme.loadThemeColors(themes, "too-high"));
+            Assert.assertNull(TerminalTheme.loadThemeColors(themes, "too-low"));
         } finally {
             files.delete();
         }

@@ -223,8 +223,10 @@ static void pwd_changed(GhosttyTerminal terminal, void *userdata) {
 enum {
     OSC99_SCAN_GROUND = 0,
     OSC99_SCAN_ESCAPE,
-    OSC99_SCAN_SKIP_STRING,
-    OSC99_SCAN_SKIP_STRING_ESCAPE,
+    OSC99_SCAN_SKIP_CONTROL,
+    OSC99_SCAN_SKIP_CONTROL_ESCAPE,
+    OSC99_SCAN_SKIP_OSC,
+    OSC99_SCAN_SKIP_OSC_ESCAPE,
     OSC99_SCAN_NUMBER,
     OSC99_SCAN_CAPTURE,
     OSC99_SCAN_CAPTURE_ESCAPE,
@@ -279,7 +281,7 @@ static void osc99_escape_byte(GhosttyVt *vt, uint8_t byte) {
         vt->osc99_number_length = 0;
         vt->osc99_scan_state = OSC99_SCAN_NUMBER;
     } else if (byte == 'P' || byte == 'X' || byte == '^' || byte == '_') {
-        vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+        vt->osc99_scan_state = OSC99_SCAN_SKIP_CONTROL;
     } else if (byte == 'c') {
         osc99_ris(vt);
     } else if (byte != 0x1b) {
@@ -301,14 +303,26 @@ static void scan_osc99(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
             case OSC99_SCAN_ESCAPE:
                 osc99_escape_byte(vt, byte);
                 break;
-            case OSC99_SCAN_SKIP_STRING:
-                if (byte == 0x1b) vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING_ESCAPE;
+            case OSC99_SCAN_SKIP_CONTROL:
+                if (byte == 0x1b) vt->osc99_scan_state = OSC99_SCAN_SKIP_CONTROL_ESCAPE;
                 else if (byte == 0x18 || byte == 0x1a) vt->osc99_scan_state = OSC99_SCAN_GROUND;
                 break;
-            case OSC99_SCAN_SKIP_STRING_ESCAPE:
+            case OSC99_SCAN_SKIP_CONTROL_ESCAPE:
                 if (byte == '\\') vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                else if (byte == 'c') osc99_ris(vt);
                 else if (byte == 0x18 || byte == 0x1a) vt->osc99_scan_state = OSC99_SCAN_GROUND;
-                else if (byte != 0x1b) vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+                else if (byte != 0x1b) vt->osc99_scan_state = OSC99_SCAN_SKIP_CONTROL;
+                break;
+            case OSC99_SCAN_SKIP_OSC:
+                if (byte == 0x1b) vt->osc99_scan_state = OSC99_SCAN_SKIP_OSC_ESCAPE;
+                else if (byte == '\x07' || byte == 0x18 || byte == 0x1a)
+                    vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                break;
+            case OSC99_SCAN_SKIP_OSC_ESCAPE:
+                if (byte == '\\') vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                else if (byte == 'c') osc99_ris(vt);
+                else if (byte == 0x18 || byte == 0x1a) vt->osc99_scan_state = OSC99_SCAN_GROUND;
+                else if (byte != 0x1b) vt->osc99_scan_state = OSC99_SCAN_SKIP_OSC;
                 break;
             case OSC99_SCAN_NUMBER:
                 if (byte == ';') {
@@ -320,19 +334,19 @@ static void scan_osc99(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
                         osc99_append(vt, ';');
                         vt->osc99_scan_state = OSC99_SCAN_CAPTURE;
                     } else {
-                        vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+                        vt->osc99_scan_state = OSC99_SCAN_SKIP_OSC;
                     }
                 } else if (byte >= '0' && byte <= '9') {
                     if (vt->osc99_number_length < sizeof(vt->osc99_number))
                         vt->osc99_number[vt->osc99_number_length++] = byte;
                     else
-                        vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+                        vt->osc99_scan_state = OSC99_SCAN_SKIP_OSC;
                 } else if (byte == '\x1b') {
                     vt->osc99_scan_state = OSC99_SCAN_ESCAPE;
                 } else if (byte == '\x07' || byte == '\x18' || byte == '\x1a') {
                     vt->osc99_scan_state = OSC99_SCAN_GROUND;
                 } else if (byte >= 0x20) {
-                    vt->osc99_scan_state = OSC99_SCAN_SKIP_STRING;
+                    vt->osc99_scan_state = OSC99_SCAN_SKIP_OSC;
                 }
                 break;
             case OSC99_SCAN_CAPTURE:
@@ -1151,12 +1165,19 @@ static bool apply_cursor_defaults(GhosttyTerminal terminal, const GhosttyVt *vt)
                                 &blink) == GHOSTTY_SUCCESS;
 }
 
+static bool apply_default_modes(GhosttyTerminal terminal) {
+    // Match Ghostty's unicode grapheme-width default so emoji sequences cluster.
+    GhosttyTerminalModeConfig grapheme = { .mode = GHOSTTY_MODE_GRAPHEME_CLUSTER, .value = true };
+    return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, &grapheme) == GHOSTTY_SUCCESS;
+}
+
 static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
     uint64_t image_limit = VT_KITTY_IMAGE_STORAGE_LIMIT;
     size_t apc_limit = VT_KITTY_APC_MAX_BYTES;
     size_t scrollback_bytes = VT_SCROLLBACK_MAX_BYTES;
     size_t scrollback_lines = VT_SCROLLBACK_MAX_LINES;
     return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, vt) == GHOSTTY_SUCCESS &&
+           apply_default_modes(terminal) &&
            apply_terminfo_name(terminal, vt) &&
            apply_cursor_defaults(terminal, vt) &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_XTVERSION, xtversion_callback) == GHOSTTY_SUCCESS &&

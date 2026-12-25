@@ -56,21 +56,24 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         this.session = output instanceof TerminalSession ? (TerminalSession) output : null;
         viewport = new GhosttyViewport(vt, this::writeMouseEvent);
         try {
-            vt.setClipboardHost(new GhosttyVt.ClipboardHost() {
-                @Override
-                public TerminalKittyClipboard.ReadResult readClipboard(int location, String[] mimes,
-                        boolean list, String name, boolean granted, boolean canRemember) {
-                    if (session == null) return TerminalKittyClipboard.ReadResult.denied();
-                    return session.readClipboardForKitty(location, mimes, list, name, granted, canRemember);
-                }
+            // Headless backends keep the legacy reply batch and parser-boundary OSC 52 scan.
+            if (session != null) {
+                vt.setClipboardHost(new GhosttyVt.ClipboardHost() {
+                    @Override
+                    public TerminalKittyClipboard.ReadResult readClipboard(int location, String[] mimes,
+                            boolean list, String name, boolean granted, boolean canRemember) {
+                        return session.readClipboardForKitty(location, mimes, list, name, granted,
+                            canRemember);
+                    }
 
-                @Override
-                public TerminalKittyClipboard.WriteResult writeClipboard(int location, String[] mimes,
-                        byte[][] contents, String name, boolean granted, boolean canRemember) {
-                    if (session == null) return TerminalKittyClipboard.WriteResult.denied();
-                    return session.writeClipboardForKitty(location, mimes, contents, name, granted, canRemember);
-                }
-            });
+                    @Override
+                    public TerminalKittyClipboard.WriteResult writeClipboard(int location, String[] mimes,
+                            byte[][] contents, String name, boolean granted, boolean canRemember) {
+                        return session.writeClipboardForKitty(location, mimes, contents, name, granted,
+                            canRemember);
+                    }
+                });
+            }
             capture();
         } catch (RuntimeException | Error failure) {
             vt.close();

@@ -312,7 +312,8 @@ public class GhosttyViewportTest extends TestCase {
             String link = "https://example.com/link";
             feed(backend, "\033[H\033]8;;" + link + "\033\\L0\033]8;;\033\\");
             assertEquals(link, viewport.getHyperlinkAt(0, 0));
-            assertNull(viewport.getHyperlinkAt(1, 0));
+            assertEquals(link, viewport.getHyperlinkAt(1, 0));
+            assertNull(viewport.getHyperlinkAt(2, 0));
             assertNull(viewport.getHyperlinkAt(-1, 0));
             assertNull(viewport.getHyperlinkAt(10, 0));
             assertNull(viewport.getHyperlinkAt(0, 3));
