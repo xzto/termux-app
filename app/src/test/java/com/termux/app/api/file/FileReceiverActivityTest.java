@@ -1,14 +1,20 @@
 package com.termux.app.api.file;
 
+import android.app.AlertDialog;
 import android.app.Application;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
 
 import com.termux.R;
 
@@ -25,6 +31,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.fakes.BaseCursor;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowContentResolver;
 import org.robolectric.shadows.ShadowInstrumentation;
 import org.robolectric.shadows.ShadowToast;
@@ -218,6 +225,44 @@ public class FileReceiverActivityTest {
     }
 
     @Test
+    public void testNameDialogCopyPathSavesAndCopiesPathWithoutStartingService() throws Exception {
+        File receiveDir = tempFolder.newFolder("downloads");
+        FileReceiverActivity.TERMUX_RECEIVEDIR = receiveDir.getAbsolutePath();
+
+        Uri uri = Uri.parse("content://com.example.shared/file/2");
+        ShadowContentResolver contentResolver = Shadows.shadowOf(RuntimeEnvironment.getApplication().getContentResolver());
+        contentResolver.registerInputStream(uri,
+            new ByteArrayInputStream("image bytes".getBytes(StandardCharsets.UTF_8)));
+
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("image/png");
+        intent.putExtra(Intent.EXTRA_TITLE, "../../photo.png");
+        intent.putExtra(Intent.EXTRA_STREAM, uri);
+        ActivityController<FileReceiverActivity> controller =
+            Robolectric.buildActivity(FileReceiverActivity.class, intent).create().start().resume();
+        FileReceiverActivity activity = controller.get();
+
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(dialog);
+        Assert.assertNotNull(dialog.getButton(DialogInterface.BUTTON_POSITIVE));
+        Assert.assertNotNull(dialog.getButton(DialogInterface.BUTTON_NEUTRAL));
+        Assert.assertNotNull(dialog.getButton(DialogInterface.BUTTON_NEGATIVE));
+
+        Button copyPathButton = findButtonByText(dialog, activity.getString(R.string.action_file_received_copy_path));
+        Assert.assertNotNull(copyPathButton);
+        copyPathButton.performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        File saved = new File(receiveDir, "photo.png");
+        Assert.assertTrue(saved.exists());
+        Assert.assertEquals("image bytes", readText(saved));
+        Assert.assertFalse(new File(tempFolder.getRoot(), "photo.png").exists());
+        Assert.assertTrue(activity.isFinishing());
+        assertClipboardAndToast(activity, saved.getAbsolutePath());
+        assertNoStartedServices();
+    }
+
+    @Test
     public void testShareTextWithoutSubjectUsesFallbackFileName() throws Exception {
         File receiveDir = tempFolder.newFolder("downloads");
         FileReceiverActivity.TERMUX_RECEIVEDIR = receiveDir.getAbsolutePath();
@@ -257,6 +302,24 @@ public class FileReceiverActivityTest {
 
     private static String readText(File file) throws Exception {
         return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+    }
+
+    private static Button findButtonByText(AlertDialog dialog, String text) {
+        return findButtonByText(dialog.getWindow().getDecorView(), text);
+    }
+
+    private static Button findButtonByText(View view, String text) {
+        if (view instanceof Button && text.contentEquals(((Button) view).getText())) {
+            return (Button) view;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                Button found = findButtonByText(group.getChildAt(i), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
 }

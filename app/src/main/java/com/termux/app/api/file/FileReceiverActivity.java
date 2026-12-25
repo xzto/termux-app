@@ -339,7 +339,9 @@ public class FileReceiverActivity extends AppCompatActivity {
                 startService(executeIntent);
                 finish();
             },
-            android.R.string.cancel, text -> finish(), dialog -> {
+            android.R.string.cancel, text -> finish(),
+            R.string.action_file_received_copy_path, text -> saveStreamAndCopyPath(in, text),
+            dialog -> {
                 if (mFinishOnDismissNameDialog) finish();
             });
     }

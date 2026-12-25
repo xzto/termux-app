@@ -7,6 +7,7 @@ import android.text.Selection;
 import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.ViewGroup.LayoutParams;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 
@@ -20,6 +21,19 @@ public final class TextInputDialogUtils {
                                  int positiveButtonText, final TextSetListener onPositive,
                                  int neutralButtonText, final TextSetListener onNeutral,
                                  int negativeButtonText, final TextSetListener onNegative,
+                                 final DialogInterface.OnDismissListener onDismiss) {
+        textInput(activity, titleText, initialText,
+            positiveButtonText, onPositive,
+            neutralButtonText, onNeutral,
+            negativeButtonText, onNegative,
+            0, null, onDismiss);
+    }
+
+    public static void textInput(Activity activity, int titleText, String initialText,
+                                 int positiveButtonText, final TextSetListener onPositive,
+                                 int neutralButtonText, final TextSetListener onNeutral,
+                                 int negativeButtonText, final TextSetListener onNegative,
+                                 int extraButtonText, final TextSetListener onExtra,
                                  final DialogInterface.OnDismissListener onDismiss) {
         final EditText input = new EditText(activity);
         input.setSingleLine();
@@ -47,6 +61,19 @@ public final class TextInputDialogUtils {
         layout.setPadding(paddingTopAndSides, paddingTopAndSides, paddingTopAndSides, paddingBottom);
         layout.addView(input);
 
+        final Button extraButton;
+        if (onExtra != null && extraButtonText != 0) {
+            extraButton = new Button(activity);
+            extraButton.setText(extraButtonText);
+            LinearLayout.LayoutParams extraParams = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            extraParams.topMargin = paddingTopAndSides;
+            extraButton.setLayoutParams(extraParams);
+            layout.addView(extraButton);
+        } else {
+            extraButton = null;
+        }
+
         AlertDialog.Builder builder = new AlertDialog.Builder(activity)
             .setTitle(titleText).setView(layout)
             .setPositiveButton(positiveButtonText, (d, whichButton) -> onPositive.onTextSet(input.getText().toString()));
@@ -66,6 +93,12 @@ public final class TextInputDialogUtils {
 
         dialogHolder[0] = builder.create();
         dialogHolder[0].setCanceledOnTouchOutside(false);
+        if (extraButton != null) {
+            extraButton.setOnClickListener(v -> {
+                onExtra.onTextSet(input.getText().toString());
+                dialogHolder[0].dismiss();
+            });
+        }
         dialogHolder[0].show();
     }
 

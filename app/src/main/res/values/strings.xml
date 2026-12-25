@@ -134,6 +134,7 @@
     <string name="title_file_received">Save file in ~/downloads/</string>
     <string name="action_file_received_edit">Edit</string>
     <string name="action_file_received_open_directory">Open directory</string>
+    <string name="action_file_received_copy_path">Copy path</string>
     <string name="action_file_share_copy_path">Save and copy Termux path</string>
 
 
