@@ -320,8 +320,8 @@ public final class TermuxPropertyConstants {
 
     /**
      * Defines the keys for selecting sessions by number. Digits 1-9 select sessions 1-9 and
-     * digit 0 selects session 10. Absent properties default to Ctrl+Shift+<digit>; set the
-     * value to "disabled" (or leave it empty) to turn a binding off.
+     * digit 0 selects session 10. Bindings stay off unless configured; "disabled" (or an
+     * empty value) also turns a binding off.
      */
     public static final String KEY_SHORTCUT_SELECT_SESSION_PREFIX = "shortcut.select-session-";
     public static final String KEY_SHORTCUT_SELECT_SESSION_1 = KEY_SHORTCUT_SELECT_SESSION_PREFIX + "1";

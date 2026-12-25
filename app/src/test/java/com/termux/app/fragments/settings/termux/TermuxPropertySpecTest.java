@@ -135,13 +135,10 @@ public class TermuxPropertySpecTest {
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_EXTRA_KEYS).defaultValue);
         Assert.assertEquals(TermuxConstants.TERMUX_HOME_DIR_PATH,
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_DEFAULT_WORKING_DIRECTORY).defaultValue);
-        for (int digit = 1; digit <= 9; digit++) {
+        for (int digit = 0; digit <= 9; digit++) {
             String key = TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_PREFIX + digit;
-            Assert.assertEquals(key, "Ctrl+Shift+" + digit,
-                TermuxPropertySpec.get(key).defaultValue);
+            Assert.assertEquals(key, "", TermuxPropertySpec.get(key).defaultValue);
         }
-        Assert.assertEquals("Ctrl+Shift+0",
-            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0).defaultValue);
         Assert.assertEquals("false",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS).defaultValue);
         Assert.assertEquals("false",
@@ -158,13 +155,14 @@ public class TermuxPropertySpecTest {
     public void shortcutEditHintsIncludeDisabledValue() {
         EditText editText = new EditText(RuntimeEnvironment.getApplication());
 
-        TermuxPropertyPreferenceUtils.configureEditText(editText,
-            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1));
-        Assert.assertEquals("Ctrl+Shift+1 / disabled", editText.getHint().toString());
-
-        TermuxPropertyPreferenceUtils.configureEditText(editText,
-            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION));
-        Assert.assertEquals("Ctrl+<key>, Ctrl+Shift+<key> or disabled", editText.getHint().toString());
+        for (String key : new String[]{
+            TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1,
+            TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION
+        }) {
+            TermuxPropertyPreferenceUtils.configureEditText(editText, TermuxPropertySpec.get(key));
+            Assert.assertEquals(key, "Ctrl+<key>, Ctrl+Shift+<key> or disabled",
+                editText.getHint().toString());
+        }
     }
 
     @Test

@@ -380,7 +380,7 @@
 
             <string name="termux_shortcut_select_session_header">Session Number Shortcuts</string>
             <string name="termux_shortcut_select_session_header_summary">Digits 1-9 select sessions 1-9. Digit 0 selects session 10.</string>
-            <string name="termux_shortcut_select_session_summary">Format: Ctrl+&lt;key&gt; or Ctrl+Shift+&lt;key&gt;, or disabled. Default: Ctrl+Shift+&lt;number&gt;.</string>
+            <string name="termux_shortcut_select_session_summary">Format: Ctrl+&lt;key&gt; or Ctrl+Shift+&lt;key&gt;, or disabled. Leave empty to disable. Default: disabled.</string>
 
             <string name="termux_shortcut_select_session_1_title">Select Session 1 Shortcut</string>
             <string name="termux_shortcut_select_session_2_title">Select Session 2 Shortcut</string>

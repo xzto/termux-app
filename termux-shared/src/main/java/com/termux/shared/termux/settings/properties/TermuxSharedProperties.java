@@ -508,30 +508,17 @@ public abstract class TermuxSharedProperties {
             || TermuxPropertyConstants.IVALUE_SHORTCUT_DISABLED.equalsIgnoreCase(trimmed);
     }
 
-    private static int getDefaultSelectSessionCodePoint(String key) {
-        if (key == null || !key.startsWith(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_PREFIX))
-            return -1;
-        String suffix = key.substring(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_PREFIX.length());
-        if (suffix.length() != 1) return -1;
-        char digit = suffix.charAt(0);
-        return digit >= '0' && digit <= '9' ? digit : -1;
-    }
-
     /**
      * Parses a session shortcut in the format {@code Ctrl+<key>} or {@code Ctrl+Shift+<key>}.
-     * Format and modifiers are case-insensitive. Disabled values and invalid values return
-     * {@code null}. An absent select-session shortcut defaults to {@code Ctrl+Shift+<digit>}.
+     * Format and modifiers are case-insensitive. Absent, disabled and invalid values return
+     * {@code null} so unconfigured shortcuts stay unbound.
      *
      * @param key The key for session shortcut.
      * @param value The {@link String} value to convert.
      * @return Returns the parsed shortcut or {@code null}.
      */
     public static SessionShortcut parseSessionShortcut(String key, String value) {
-        if (key == null) return null;
-        if (value == null) {
-            int defaultCodePoint = getDefaultSelectSessionCodePoint(key);
-            return defaultCodePoint >= 0 ? new SessionShortcut(defaultCodePoint, true) : null;
-        }
+        if (key == null || value == null) return null;
         if (isSessionShortcutDisabled(value)) return null;
         String[] parts = value.trim().toLowerCase(Locale.ROOT).split("\\+", -1);
         boolean shiftRequired;

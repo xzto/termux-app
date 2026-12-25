@@ -77,9 +77,10 @@ key-remap=ctrl+backspace=alt+backspace, ctrl+shift+c=copy, ctrl+shift+v=paste
   enhanced keyboard modes are active.
 - A matched remap consumes both key down and key up; the original chord is never
   sent to the PTY. Unmatched chords and plain keys pass through unchanged. Remaps
-  are evaluated before client shortcuts, so default session shortcuts such as
+  are evaluated before client shortcuts, so configured session shortcuts such as
   Ctrl+Shift+T/N/P/R/S/Q and Ctrl+Shift+digit continue to work unless explicitly
-  remapped.
+  remapped. Session shortcuts are unbound unless set with `shortcut.*` properties;
+  the original Ctrl+Alt hardware shortcuts remain available.
 - Input is validated when saved or reloaded: malformed entries, unknown
   modifiers/keys/actions, duplicate sources and lists longer than 64 entries are
   rejected. The setting is available under **Settings -> Termux -> Terminal I/O

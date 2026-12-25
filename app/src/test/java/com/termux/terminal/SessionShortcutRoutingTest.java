@@ -192,7 +192,7 @@ public class SessionShortcutRoutingTest {
         }
     }
 
-    private static List<KeyboardShortcut> defaultSessionShortcuts() {
+    private static List<KeyboardShortcut> configuredSessionShortcuts() {
         List<KeyboardShortcut> shortcuts = new ArrayList<>();
         for (int digit = 1; digit <= 9; digit++) {
             shortcuts.add(new KeyboardShortcut('0' + digit, true,
@@ -206,11 +206,11 @@ public class SessionShortcutRoutingTest {
     }
 
     private static ActualClient useActualClient(Harness harness) throws Exception {
-        return useActualClient(harness, false, defaultSessionShortcuts());
+        return useActualClient(harness, false, configuredSessionShortcuts());
     }
 
     private static ActualClient useActualClient(Harness harness, boolean readAlt) throws Exception {
-        return useActualClient(harness, readAlt, defaultSessionShortcuts());
+        return useActualClient(harness, readAlt, configuredSessionShortcuts());
     }
 
     private static ActualClient useActualClient(Harness harness, boolean readAlt,
@@ -340,7 +340,7 @@ public class SessionShortcutRoutingTest {
         | KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
 
     @Test
-    public void builtinCtrlShiftDigitIsConsumedBeforeJavaAndGhosttyKeyEncoding() throws Exception {
+    public void configuredCtrlShiftDigitIsConsumedBeforeJavaAndGhosttyKeyEncoding() throws Exception {
         for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);
@@ -355,7 +355,7 @@ public class SessionShortcutRoutingTest {
     }
 
     @Test
-    public void defaultCtrlShiftDigitsNineAndZeroSelectSessions() throws Exception {
+    public void configuredCtrlShiftDigitsNineAndZeroSelectSessions() throws Exception {
         for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = harness(keyEncoding, Collections.emptyList());
             ActualClient actual = useActualClient(harness);

@@ -258,16 +258,16 @@ public final class TermuxPropertySpec {
             TermuxPropertyConstants.IVALUE_TERMINAL_TOOLBAR_HEIGHT_SCALE_FACTOR_MIN,
             TermuxPropertyConstants.IVALUE_TERMINAL_TOOLBAR_HEIGHT_SCALE_FACTOR_MAX);
 
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, "Ctrl+Shift+1");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_2, "Ctrl+Shift+2");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_3, "Ctrl+Shift+3");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_4, "Ctrl+Shift+4");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_5, "Ctrl+Shift+5");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_6, "Ctrl+Shift+6");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_7, "Ctrl+Shift+7");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_8, "Ctrl+Shift+8");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_9, "Ctrl+Shift+9");
-        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0, "Ctrl+Shift+0");
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_2);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_3);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_4);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_5);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_6);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_7);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_8);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_9);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0);
 
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION);
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_NEXT_SESSION);
@@ -352,13 +352,8 @@ public final class TermuxPropertySpec {
 
     private static void addShortcut(@NonNull Map<String, TermuxPropertySpec> specs,
                                     @NonNull String key) {
-        addShortcut(specs, key, "");
-    }
-
-    private static void addShortcut(@NonNull Map<String, TermuxPropertySpec> specs,
-                                    @NonNull String key, @NonNull String defaultValue) {
         specs.put(key, new TermuxPropertySpec(key, ValueType.SHORTCUT,
-            defaultValue, null, 0, 0));
+            "", null, 0, 0));
     }
 
     private static void addKeyRemap(@NonNull Map<String, TermuxPropertySpec> specs,

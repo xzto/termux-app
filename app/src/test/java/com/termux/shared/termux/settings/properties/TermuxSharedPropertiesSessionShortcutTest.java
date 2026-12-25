@@ -68,24 +68,22 @@ public class TermuxSharedPropertiesSessionShortcutTest {
     }
 
     @Test
-    public void selectSessionShortcutsDefaultToCtrlShiftDigitWhenAbsent() {
-        for (int digit = 1; digit <= 9; digit++) {
+    public void absentSessionShortcutsAreNotBound() {
+        for (int digit = 0; digit <= 9; digit++) {
             String key = TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_PREFIX + digit;
-            SessionShortcut shortcut = TermuxSharedProperties.parseSessionShortcut(key, null);
-            Assert.assertNotNull(key, shortcut);
-            Assert.assertEquals(key, '0' + digit, shortcut.codePoint);
-            Assert.assertTrue(key, shortcut.shiftRequired);
-            Assert.assertEquals(key, Integer.valueOf('0' + digit),
-                TermuxSharedProperties.getCodePointForSessionShortcuts(key, null));
+            Assert.assertNull(key, TermuxSharedProperties.parseSessionShortcut(key, null));
+            Assert.assertNull(key, TermuxSharedProperties.getCodePointForSessionShortcuts(key, null));
         }
-        SessionShortcut zero = TermuxSharedProperties.parseSessionShortcut(
-            TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_0, null);
-        Assert.assertNotNull(zero);
-        Assert.assertEquals('0', zero.codePoint);
-        Assert.assertTrue(zero.shiftRequired);
-
-        Assert.assertNull(TermuxSharedProperties.parseSessionShortcut(
-            TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, null));
+        for (String key : new String[]{
+            TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION,
+            TermuxPropertyConstants.KEY_SHORTCUT_NEXT_SESSION,
+            TermuxPropertyConstants.KEY_SHORTCUT_PREVIOUS_SESSION,
+            TermuxPropertyConstants.KEY_SHORTCUT_RENAME_SESSION,
+            TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER,
+            TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION
+        }) {
+            Assert.assertNull(key, TermuxSharedProperties.parseSessionShortcut(key, null));
+        }
     }
 
     @Test

@@ -137,7 +137,7 @@ public class TermuxTerminalViewClientSessionManagerTest {
         }
     }
 
-    private static List<KeyboardShortcut> defaultSessionShortcuts() {
+    private static List<KeyboardShortcut> configuredSessionShortcuts() {
         List<KeyboardShortcut> shortcuts = new ArrayList<>();
         for (int digit = 1; digit <= 9; digit++) {
             shortcuts.add(new KeyboardShortcut('0' + digit, true,
@@ -152,7 +152,7 @@ public class TermuxTerminalViewClientSessionManagerTest {
     }
 
     private static Harness createHarness(int sessionCount) throws Exception {
-        return createHarness(sessionCount, defaultSessionShortcuts());
+        return createHarness(sessionCount, configuredSessionShortcuts());
     }
 
     private static Harness createHarness(int sessionCount, List<KeyboardShortcut> shortcuts) throws Exception {
@@ -378,8 +378,8 @@ public class TermuxTerminalViewClientSessionManagerTest {
 
     @Test
     public void reboundNumberShortcutUsesConfiguredKeyAndOldDigitPassesThrough() throws Exception {
-        List<KeyboardShortcut> shortcuts = defaultSessionShortcuts();
-        shortcuts.remove(0); // Default Ctrl+Shift+1 binding.
+        List<KeyboardShortcut> shortcuts = configuredSessionShortcuts();
+        shortcuts.remove(0); // Configured Ctrl+Shift+1 binding.
         shortcuts.add(new KeyboardShortcut('z', true, TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_1));
         Harness harness = createHarness(10, shortcuts);
 
@@ -419,7 +419,7 @@ public class TermuxTerminalViewClientSessionManagerTest {
     }
 
     @Test
-    public void builtinCtrlShiftDigitsSwitchAndConsume() throws Exception {
+    public void configuredCtrlShiftDigitsSwitchAndConsume() throws Exception {
         Harness harness = createHarness(3);
         Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_1, keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT), null));
         Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_3, keyDown(KeyEvent.KEYCODE_3, CTRL_SHIFT), null));
@@ -452,9 +452,33 @@ public class TermuxTerminalViewClientSessionManagerTest {
     }
 
     @Test
-    public void setSessionShortcutsLoadsDefaultDigitsAndExplicitActionWins() throws Exception {
+    public void setSessionShortcutsLeavesUnconfiguredBindingsUnbound() throws Exception {
         File file = File.createTempFile("termux-properties-test", ".properties");
         file.deleteOnExit();
+        Harness harness = createHarness(10);
+
+        harness.client.setSessionShortcuts(propertiesFrom(harness.activity, file));
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_9,
+            keyDown(KeyEvent.KEYCODE_9, CTRL_SHIFT), null));
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_0,
+            keyDown(KeyEvent.KEYCODE_0, CTRL_SHIFT), null));
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_1,
+            keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT), null));
+        Assert.assertFalse(harness.client.onKeyDown(KeyEvent.KEYCODE_S,
+            keyDown(KeyEvent.KEYCODE_S, CTRL_SHIFT), null));
+        Assert.assertTrue(harness.sessionClient.switched.isEmpty());
+        Assert.assertTrue(harness.sessionClient.added.isEmpty());
+    }
+
+    @Test
+    public void setSessionShortcutsLoadsConfiguredDigitsAndExplicitActionWins() throws Exception {
+        File file = File.createTempFile("termux-properties-test", ".properties");
+        file.deleteOnExit();
+        Files.write(file.toPath(),
+            ("shortcut.select-session-1=Ctrl+Shift+1\n"
+                + "shortcut.select-session-9=Ctrl+Shift+9\n"
+                + "shortcut.select-session-0=Ctrl+Shift+0\n"
+                + "shortcut.create-session=Ctrl+Shift+1\n").getBytes(StandardCharsets.UTF_8));
         Harness harness = createHarness(10);
 
         harness.client.setSessionShortcuts(propertiesFrom(harness.activity, file));
@@ -463,10 +487,6 @@ public class TermuxTerminalViewClientSessionManagerTest {
         Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_0,
             keyDown(KeyEvent.KEYCODE_0, CTRL_SHIFT), null));
         Assert.assertEquals(Arrays.asList(8, 9), harness.sessionClient.switched);
-
-        Files.write(file.toPath(),
-            "shortcut.create-session=Ctrl+Shift+1\n".getBytes(StandardCharsets.UTF_8));
-        harness.client.setSessionShortcuts(propertiesFrom(harness.activity, file));
         Assert.assertTrue(harness.client.onKeyDown(KeyEvent.KEYCODE_1,
             keyDown(KeyEvent.KEYCODE_1, CTRL_SHIFT), null));
         Assert.assertEquals(1, harness.sessionClient.added.size());
