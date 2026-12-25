@@ -1106,7 +1106,7 @@ public final class TerminalView extends View {
             invalidate();
             return true;
         }
-        if (isSelectingText()) {
+        if (!KeyEvent.isModifierKey(keyCode) && isSelectingText()) {
             stopTextSelectionMode();
         }
 

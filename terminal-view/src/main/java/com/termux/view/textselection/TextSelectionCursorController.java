@@ -347,9 +347,8 @@ public class TextSelectionCursorController implements CursorController {
     }
 
     public void onTouchModeChanged(boolean isInTouchMode) {
-        if (!isInTouchMode) {
-            terminalView.stopTextSelectionMode();
-        }
+        // Leaving touch mode is triggered before key dispatch, so clearing selection here would
+        // hide it from remapped key actions such as copy; TerminalView.onKeyDown clears it instead.
     }
 
     @Override

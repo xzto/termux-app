@@ -248,7 +248,7 @@ public class KeyRemapRoutingTest {
         return drawer;
     }
 
-    private static void selectText(TerminalView view, String selectedText) throws Exception {
+    private static TextSelectionCursorController selectText(TerminalView view, String selectedText) throws Exception {
         TerminalViewport viewport = (TerminalViewport) Proxy.newProxyInstance(
             TerminalViewport.class.getClassLoader(), new Class<?>[]{TerminalViewport.class},
             (proxy, method, args) -> {
@@ -269,6 +269,7 @@ public class KeyRemapRoutingTest {
         setField(controller, "mSelY2", 0);
         setField(controller, "mShowStartTime", 0L);
         setField(controller, "mActionMode", null);
+        return controller;
     }
 
     private static void setField(Object target, String name, Object value) throws Exception {
@@ -615,6 +616,8 @@ public class KeyRemapRoutingTest {
 
             harness.tap(KeyEvent.KEYCODE_C, CTRL_SHIFT);
             Assert.assertEquals("selected\ntext", clipboardText(harness));
+            Assert.assertFalse(harness.view.isSelectingText());
+            Assert.assertNull(harness.view.getSelectedText());
             Assert.assertTrue(harness.backend.events.isEmpty());
             Assert.assertTrue(harness.writes.isEmpty());
 
@@ -625,6 +628,74 @@ public class KeyRemapRoutingTest {
             Assert.assertEquals("keep", clipboardText(noSelection));
             Assert.assertTrue(noSelection.backend.events.isEmpty());
             Assert.assertTrue(noSelection.writes.isEmpty());
+        }
+    }
+
+    @Test
+    public void modifierKeyDownKeepsSelectionUntilRemappedCopyRuns() throws Exception {
+        Harness harness = new Harness(true, "ctrl+shift+c=copy");
+        clipboard(harness.activity).setPrimaryClip(ClipData.newPlainText("before", "before"));
+        selectText(harness.view, "selected");
+
+        harness.keyDown(KeyEvent.KEYCODE_CTRL_LEFT, CTRL);
+        Assert.assertTrue(harness.view.isSelectingText());
+        Assert.assertEquals("selected", harness.view.getSelectedText());
+        harness.keyDown(KeyEvent.KEYCODE_SHIFT_LEFT, CTRL_SHIFT);
+        Assert.assertTrue(harness.view.isSelectingText());
+        Assert.assertEquals("selected", harness.view.getSelectedText());
+        harness.keyUp(KeyEvent.KEYCODE_SHIFT_LEFT, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_CTRL_LEFT, 0);
+        Assert.assertTrue(harness.view.isSelectingText());
+
+        harness.clearOutput();
+        harness.tap(KeyEvent.KEYCODE_C, CTRL_SHIFT);
+        Assert.assertEquals("selected", clipboardText(harness));
+        Assert.assertFalse(harness.view.isSelectingText());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+        Assert.assertTrue(harness.writes.isEmpty());
+    }
+
+    @Test
+    public void stickyExtraKeyModifiersCopySelectionThroughRemap() throws Exception {
+        Harness harness = new Harness(true, "ctrl+shift+c=copy");
+        clipboard(harness.activity).setPrimaryClip(ClipData.newPlainText("before", "before"));
+        selectText(harness.view, "selected");
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
+
+        harness.tap(KeyEvent.KEYCODE_C, 0);
+        Assert.assertEquals("selected", clipboardText(harness));
+        Assert.assertFalse(harness.view.isSelectingText());
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+        Assert.assertTrue(harness.backend.events.isEmpty());
+        Assert.assertTrue(harness.writes.isEmpty());
+    }
+
+    @Test
+    public void touchModeLeaveKeepsSelectionForStickyCopyRemap() throws Exception {
+        Harness harness = new Harness(true, "ctrl+shift+c=copy");
+        clipboard(harness.activity).setPrimaryClip(ClipData.newPlainText("before", "before"));
+        TextSelectionCursorController controller = selectText(harness.view, "selected");
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
+
+        controller.onTouchModeChanged(false);
+        Assert.assertTrue(harness.view.isSelectingText());
+
+        harness.tap(KeyEvent.KEYCODE_C, 0);
+        Assert.assertEquals("selected", clipboardText(harness));
+        Assert.assertFalse(harness.view.isSelectingText());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+        Assert.assertTrue(harness.writes.isEmpty());
+    }
+
+    @Test
+    public void normalKeyDownStillClearsSelection() throws Exception {
+        for (boolean keyEncoding : new boolean[]{true}) {
+            Harness harness = new Harness(keyEncoding, "ctrl+shift+c=copy");
+            selectText(harness.view, "selected");
+            harness.tap(KeyEvent.KEYCODE_X, 0);
+            Assert.assertFalse(harness.view.isSelectingText());
+            Assert.assertNull(harness.view.getSelectedText());
         }
     }
 
