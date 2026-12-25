@@ -209,15 +209,45 @@ public class TerminalSessionNotificationTest extends TestCase {
         focused.session.setNotificationsEnabled(true);
         focused.visible = true;
         focused.focused = true;
-        focused.backend.enqueue(notification("Suppressed", "Body"));
-        focused.sync();
-        assertTrue(focused.notifications.isEmpty());
-
-        focused.focused = false;
-        focused.backend.enqueue(notification("Unfocused", "Body"));
+        focused.backend.enqueue(notification("Focused", "Body"));
         focused.sync();
         assertEquals(1, focused.notifications.size());
-        assertEquals("Unfocused", focused.notifications.get(0).title);
+        assertEquals("Focused", focused.notifications.get(0).title);
+
+        focused.backend.enqueue(new TerminalNotification("", "", "Suppressed", "Body",
+            TerminalNotification.Urgency.NORMAL, TerminalNotification.Occasion.UNFOCUSED));
+        focused.sync();
+        assertEquals(1, focused.notifications.size());
+
+        focused.focused = false;
+        focused.backend.enqueue(new TerminalNotification("", "", "Unfocused", "Body",
+            TerminalNotification.Urgency.NORMAL, TerminalNotification.Occasion.UNFOCUSED));
+        focused.sync();
+        assertEquals(2, focused.notifications.size());
+        assertEquals("Unfocused", focused.notifications.get(1).title);
+
+        OpenSession invisible = new OpenSession();
+        invisible.session.setNotificationsEnabled(true);
+        invisible.focused = false;
+        invisible.visible = true;
+        invisible.backend.enqueue(new TerminalNotification("", "", "Visible", "Body",
+            TerminalNotification.Urgency.NORMAL, TerminalNotification.Occasion.INVISIBLE));
+        invisible.sync();
+        assertTrue(invisible.notifications.isEmpty());
+
+        invisible.focused = true;
+        invisible.visible = false;
+        invisible.backend.enqueue(new TerminalNotification("", "", "Focused", "Body",
+            TerminalNotification.Urgency.NORMAL, TerminalNotification.Occasion.INVISIBLE));
+        invisible.sync();
+        assertTrue(invisible.notifications.isEmpty());
+
+        invisible.focused = false;
+        invisible.backend.enqueue(new TerminalNotification("", "", "Hidden", "Body",
+            TerminalNotification.Urgency.NORMAL, TerminalNotification.Occasion.INVISIBLE));
+        invisible.sync();
+        assertEquals(1, invisible.notifications.size());
+        assertEquals("Hidden", invisible.notifications.get(0).title);
     }
 
     public void testResetCloseAndResetEventClearPostedNotifications() throws Exception {

@@ -69,25 +69,91 @@ public class GhosttyOscProtocolTest extends TestCase {
 	}
 
 	public void testParsesPlainTitleAndBodyMetadata() {
-		GhosttyOscProtocol.NotificationChunk title = parseChunk("99;i=n1:o=o1:d=1:p=title:u=critical;Alert");
+		GhosttyOscProtocol.NotificationChunk title = parseChunk("99;i=n1:d=1:p=title:u=critical;Alert");
 		assertEquals("n1", title.id);
-		assertEquals("o1", title.occurrenceId);
+		assertEquals("", title.occurrenceId);
 		assertTrue(title.done);
 		assertEquals(GhosttyOscProtocol.PayloadType.TITLE, title.payloadType);
 		assertEquals(TerminalNotification.Urgency.CRITICAL, title.urgency);
+		assertEquals(TerminalNotification.Occasion.ALWAYS, title.occasion);
 		assertEquals("Alert", title.text);
 
 		GhosttyOscProtocol.NotificationChunk defaults = parseChunk("99;;Hello");
 		assertEquals("", defaults.id);
-		assertEquals(GhosttyOscProtocol.PayloadType.BODY, defaults.payloadType);
+		assertEquals(GhosttyOscProtocol.PayloadType.TITLE, defaults.payloadType);
 		assertEquals(TerminalNotification.Urgency.NORMAL, defaults.urgency);
-		assertFalse(defaults.done);
+		assertEquals(TerminalNotification.Occasion.ALWAYS, defaults.occasion);
+		assertTrue(defaults.done);
 		assertEquals("Hello", defaults.text);
+
+		GhosttyOscProtocol.NotificationChunk partial = parseChunk("99;i=n1:d=0:o=unfocused:p=title;Part");
+		assertFalse(partial.done);
+		assertEquals(TerminalNotification.Occasion.UNFOCUSED, partial.occasion);
+		GhosttyOscProtocol.NotificationChunk invisible = parseChunk("99;o=invisible:p=title;Hidden");
+		assertTrue(invisible.done);
+		assertEquals(TerminalNotification.Occasion.INVISIBLE, invisible.occasion);
+		GhosttyOscProtocol.NotificationChunk always = parseChunk("99;o=always:p=body;Shown");
+		assertEquals(TerminalNotification.Occasion.ALWAYS, always.occasion);
 
 		GhosttyOscProtocol.NotificationChunk rawEncoding = parseChunk("99;e=raw:d=1:p=body;body text");
 		assertEquals("body text", rawEncoding.text);
 		GhosttyOscProtocol.NotificationChunk activation = parseChunk("99;a=focus:d=1:p=body;hi");
 		assertEquals("hi", activation.text);
+		GhosttyOscProtocol.NotificationChunk plusId = parseChunk("99;i=foo+bar:d=1:p=body;Hi");
+		assertEquals("foo+bar", plusId.id);
+	}
+
+	public void testUnknownMetadataAndUnsupportedPayloads() {
+		for (String key : new String[]{"f", "t", "c", "g", "n", "s", "w", "b", "x"}) {
+			GhosttyOscProtocol.NotificationChunk chunk =
+				parseChunk("99;i=n1:" + key + "=1:p=body;Hi");
+			assertEquals(key, "n1", chunk.id);
+			assertEquals(key, GhosttyOscProtocol.PayloadType.BODY, chunk.payloadType);
+			assertEquals(key, "Hi", chunk.text);
+			assertTrue(key, chunk.done);
+			assertEquals(key, TerminalNotification.Occasion.ALWAYS, chunk.occasion);
+		}
+		assertEquals(GhosttyOscProtocol.ParseStatus.OK, parseStatus(bytes("99;t=Title:x=1;Hello")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.OK, parseStatus(bytes("99;N=Upper:d=1:p=body;Hi")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.OK,
+				parseStatus(bytes("99;n=one:n=two:t=image/png:t=image/png:d=1:p=body;Hi")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.OK,
+				parseStatus(bytes("99;f=YXBw==:t=image=1:d=1:p=body;Hi")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.OK, parseStatus(bytes("99;x=1=y;hi")));
+		for (String ignored : new String[]{"icon", "buttons", "query", "sound", "sounds", "unknown"}) {
+			assertEquals(ignored, GhosttyOscProtocol.ParseStatus.IGNORED,
+				parseStatus(bytes("99;d=1:p=" + ignored + ";abc")));
+		}
+	}
+
+	public void testActionListsAndLegacyOccurrenceId() {
+		for (String actions : new String[]{"focus", "focus,report", "-focus", "notify,-report,unknown",
+				"bogus"}) {
+			GhosttyOscProtocol.NotificationChunk chunk =
+				parseChunk("99;a=" + actions + ":d=1:p=body;hi");
+			assertEquals(actions, "hi", chunk.text);
+		}
+
+		GhosttyOscProtocol.NotificationChunk legacy = parseChunk("99;i=n1:o=occ1:d=1:p=title;Alert");
+		assertEquals("n1", legacy.id);
+		assertEquals("occ1", legacy.occurrenceId);
+		assertEquals(TerminalNotification.Occasion.ALWAYS, legacy.occasion);
+		assertFalse(legacy.occasionSpecified);
+
+		GhosttyOscProtocol.NotificationChunk unfocused = parseChunk("99;i=n1:o=unfocused:d=1;p=title;Alert");
+		assertEquals("", unfocused.occurrenceId);
+		assertEquals(TerminalNotification.Occasion.UNFOCUSED, unfocused.occasion);
+		assertTrue(unfocused.occasionSpecified);
+
+		GhosttyOscProtocol.NotificationAssembler assembler = new GhosttyOscProtocol.NotificationAssembler();
+		assertNull(assembler.add(parseChunk("99;i=n1:o=occ1:d=0:p=title;Alert")));
+		TerminalNotification assembled = assembler.add(parseChunk("99;i=n1:o=occ1:d=1:p=body;Body"));
+		assertNotNull(assembled);
+		assertEquals("n1", assembled.id);
+		assertEquals("occ1", assembled.occurrenceId);
+		assertEquals("Alert", assembled.title);
+		assertEquals("Body", assembled.body);
+		assertEquals(TerminalNotification.Occasion.ALWAYS, assembled.occasion);
 	}
 
 	public void testSanitizesControlsAndBidiCharacters() {
@@ -107,16 +173,21 @@ public class GhosttyOscProtocolTest extends TestCase {
 		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;e=bogus;x")));
 		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;u=urgent;x")));
 		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;i=bad/id;x")));
-		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;a=bogus;x")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;a=;x")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;a=focus,;x")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;a=focus,,report;x")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;a=-;x")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;o=bad/id;x")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;o=;x")));
 		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;d=1:;x")));
-		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;x=1=y;hi")));
+		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("99;1=x;hi")));
 		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED,
 				parseStatus(concat(bytes("99;d=1:p=body;"), new byte[]{(byte) 0xC3, 0x28})));
 		assertEquals(GhosttyOscProtocol.ParseStatus.MALFORMED, parseStatus(bytes("98;d=1;x")));
 
 		for (String ignored : new String[]{"99;?", "99;d=1:p=icon;abc", "99;d=1:p=buttons;abc",
-				"99;d=1:p=query;abc", "99;d=1:p=sound;abc", "99;d=1:p=sounds;abc", "99;d=1:x=1;hi",
-				"99;d=1:b=1;hi"}) {
+				"99;d=1:p=query;abc", "99;d=1:p=sound;abc", "99;d=1:p=sounds;abc",
+				"99;d=1:p=unknown;abc"}) {
 			assertEquals(ignored, GhosttyOscProtocol.ParseStatus.IGNORED, parseStatus(bytes(ignored)));
 		}
 	}
@@ -177,8 +248,8 @@ public class GhosttyOscProtocolTest extends TestCase {
 		assertEquals(0, assembler.pendingCount());
 		assertEquals(0, assembler.bufferedBytes());
 
-		assertNull(assembler.add(parseChunk("99;i=n1:o=1:d=0:p=body;one")));
-		assertNull(assembler.add(parseChunk("99;i=n1:o=2:d=0:p=body;two")));
+		assertNull(assembler.add(parseChunk("99;i=o1:d=0:p=body;one")));
+		assertNull(assembler.add(parseChunk("99;i=o2:d=0:p=body;two")));
 		assertEquals(2, assembler.pendingCount());
 		assembler.clear();
 		assertEquals(0, assembler.pendingCount());
@@ -215,6 +286,42 @@ public class GhosttyOscProtocolTest extends TestCase {
 		assertEquals("ok", bodyOnly.body);
 	}
 
+	public void testNotificationAssemblyPreservesOccasionAndShowcaseDefaults() {
+		GhosttyOscProtocol.NotificationAssembler assembler = new GhosttyOscProtocol.NotificationAssembler();
+		assertNull(assembler.add(parseChunk("99;i=showcase1:d=0;Protocol Showcase")));
+		TerminalNotification chunked = assembler.add(
+			parseChunk("99;i=showcase1:p=body;Chunked title and body via OSC 99"));
+		assertNotNull(chunked);
+		assertEquals("showcase1", chunked.id);
+		assertEquals("Protocol Showcase", chunked.title);
+		assertEquals("Chunked title and body via OSC 99", chunked.body);
+		assertEquals(TerminalNotification.Occasion.ALWAYS, chunked.occasion);
+
+		TerminalNotification single = assembler.add(
+			parseChunk("99;;Simple OSC 99 notification from protocol-showcase"));
+		assertNotNull(single);
+		assertEquals("Simple OSC 99 notification from protocol-showcase", single.title);
+		assertEquals("", single.body);
+		assertEquals(TerminalNotification.Occasion.ALWAYS, single.occasion);
+
+		assertNull(assembler.add(parseChunk("99;i=occ1:d=0:o=unfocused:p=title;Title")));
+		TerminalNotification preserved = assembler.add(parseChunk("99;i=occ1:d=1:p=body;Body"));
+		assertNotNull(preserved);
+		assertEquals(TerminalNotification.Occasion.UNFOCUSED, preserved.occasion);
+		assertEquals("Title", preserved.title);
+		assertEquals("Body", preserved.body);
+
+		assertNull(assembler.add(parseChunk("99;i=occ2:d=0:p=body;One")));
+		TerminalNotification overridden = assembler.add(parseChunk("99;i=occ2:d=1:o=invisible:p=body;Two"));
+		assertNotNull(overridden);
+		assertEquals(TerminalNotification.Occasion.INVISIBLE, overridden.occasion);
+		assertEquals("OneTwo", overridden.body);
+
+		TerminalNotification singleOccasion = assembler.add(parseChunk("99;o=invisible:p=title;Hidden"));
+		assertNotNull(singleOccasion);
+		assertEquals(TerminalNotification.Occasion.INVISIBLE, singleOccasion.occasion);
+	}
+
 	public void testNotificationCloseAndSanitizedBounds() {
 		GhosttyOscProtocol.NotificationChunk close = parseChunk("99;i=build:p=close;");
 		assertTrue(close.close);
@@ -243,6 +350,15 @@ public class GhosttyOscProtocolTest extends TestCase {
 		assertEquals("Title ", sanitized.title);
 		assertEquals("Body\nline", sanitized.body);
 		assertEquals(TerminalNotification.Urgency.CRITICAL, sanitized.urgency);
+		assertEquals(TerminalNotification.Occasion.ALWAYS, sanitized.occasion);
+
+		TerminalNotification occasioned = new TerminalNotification("id", "occ", "Title", "Body",
+			TerminalNotification.Urgency.LOW, TerminalNotification.Occasion.INVISIBLE);
+		assertEquals(TerminalNotification.Occasion.INVISIBLE, occasioned.occasion);
+		TerminalNotification occasionedClose = new TerminalNotification("id", "occ", "", "",
+			TerminalNotification.Urgency.NORMAL, TerminalNotification.Occasion.UNFOCUSED, true);
+		assertEquals(TerminalNotification.Occasion.UNFOCUSED, occasionedClose.occasion);
+		assertTrue(occasionedClose.close);
 
 		StringBuilder longTitle = new StringBuilder();
 		StringBuilder longBody = new StringBuilder();

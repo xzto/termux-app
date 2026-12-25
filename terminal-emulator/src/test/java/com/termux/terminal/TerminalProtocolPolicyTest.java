@@ -11,6 +11,22 @@ public class TerminalProtocolPolicyTest extends TestCase {
 		return new TerminalNotification("n1", "", title, body, TerminalNotification.Urgency.NORMAL);
 	}
 
+	private static TerminalNotification notification(String title, String body,
+			TerminalNotification.Occasion occasion) {
+		return new TerminalNotification("n1", "", title, body, TerminalNotification.Urgency.NORMAL, occasion);
+	}
+
+	private static TerminalNotification parseNotification(String content) {
+		byte[] data = content.getBytes(StandardCharsets.UTF_8);
+		GhosttyOscProtocol.Result<GhosttyOscProtocol.NotificationChunk> parsed =
+				GhosttyOscProtocol.parseNotification(data, 0, data.length);
+		assertEquals(GhosttyOscProtocol.ParseStatus.OK, parsed.status);
+		TerminalNotification notification =
+				new GhosttyOscProtocol.NotificationAssembler().add(parsed.value);
+		assertNotNull(notification);
+		return notification;
+	}
+
 	private static TerminalClipboardRequest clipboard(String content, GhosttyOscProtocol.Terminator terminator) {
 		byte[] data = content.getBytes(StandardCharsets.UTF_8);
 		GhosttyOscProtocol.Result<TerminalClipboardRequest> result =
@@ -38,48 +54,61 @@ public class TerminalProtocolPolicyTest extends TestCase {
 				policy.decideNotification(notification("T", "B"), false, false, 0L));
 	}
 
-	public void testNotificationFocusVisibilityAndRateLimit() {
+	public void testNotificationOccasionsFocusVisibilityAndRateLimit() {
 		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
 		policy.setNotificationsEnabled(true);
-		TerminalNotification n = notification("Title", "Body");
+		TerminalNotification always = notification("Title", "Body");
+		TerminalNotification unfocused = notification("Title", "Body",
+			TerminalNotification.Occasion.UNFOCUSED);
+		TerminalNotification invisible = notification("Title", "Body",
+			TerminalNotification.Occasion.INVISIBLE);
 
 		for (int i = 0; i < 5; i++) {
-			assertEquals(TerminalProtocolPolicy.NotificationDecision.SUPPRESSED_FOCUSED_VISIBLE,
-					policy.decideNotification(n, true, true, 0L));
+			assertEquals(TerminalProtocolPolicy.NotificationDecision.SUPPRESSED_OCCASION,
+					policy.decideNotification(unfocused, true, false, 0L));
+			assertEquals(TerminalProtocolPolicy.NotificationDecision.SUPPRESSED_OCCASION,
+					policy.decideNotification(unfocused, true, true, 0L));
+			assertEquals(TerminalProtocolPolicy.NotificationDecision.SUPPRESSED_OCCASION,
+					policy.decideNotification(invisible, true, true, 0L));
+			assertEquals(TerminalProtocolPolicy.NotificationDecision.SUPPRESSED_OCCASION,
+					policy.decideNotification(invisible, true, false, 0L));
+			assertEquals(TerminalProtocolPolicy.NotificationDecision.SUPPRESSED_OCCASION,
+					policy.decideNotification(invisible, false, true, 0L));
 		}
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
-				policy.decideNotification(n, false, true, 1000L));
+				policy.decideNotification(unfocused, false, true, 1000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
-				policy.decideNotification(n, false, true, 1000L));
+				policy.decideNotification(invisible, false, false, 1000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
-				policy.decideNotification(n, false, true, 1000L));
+				policy.decideNotification(always, true, true, 1000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
-				policy.decideNotification(n, false, true, 2999L));
+				policy.decideNotification(always, true, true, 2999L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
-				policy.decideNotification(n, false, true, 3000L));
+				policy.decideNotification(always, true, true, 3000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
-				policy.decideNotification(n, false, true, 4999L));
+				policy.decideNotification(always, true, true, 4999L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
-				policy.decideNotification(n, false, true, 5000L));
+				policy.decideNotification(always, true, true, 5000L));
 	}
 
 	public void testNotificationInvisibleOccasionAndRefillCap() {
 		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
 		policy.setNotificationsEnabled(true);
-		TerminalNotification n = notification("Title", "Body");
+		TerminalNotification n = notification("Title", "Body",
+			TerminalNotification.Occasion.INVISIBLE);
 
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
-				policy.decideNotification(n, true, false, 100000L));
+				policy.decideNotification(n, false, false, 100000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
-				policy.decideNotification(n, true, false, 100000L));
+				policy.decideNotification(n, false, false, 100000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
-				policy.decideNotification(n, true, false, 100000L));
+				policy.decideNotification(n, false, false, 100000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
-				policy.decideNotification(n, true, false, 200000L));
+				policy.decideNotification(n, false, false, 200000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
-				policy.decideNotification(n, true, false, 200000L));
+				policy.decideNotification(n, false, false, 200000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
-				policy.decideNotification(n, true, false, 200000L));
+				policy.decideNotification(n, false, false, 200000L));
 	}
 
 	public void testNotificationBackwardsTimeDoesNotGrantTokens() {
@@ -97,6 +126,22 @@ public class TerminalProtocolPolicyTest extends TestCase {
 				policy.decideNotification(n, false, true, 1000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
 				policy.decideNotification(n, false, true, 2500L));
+	}
+
+	public void testLegacyOccurrenceIdDeduplicatesParsedNotifications() {
+		TerminalProtocolPolicy policy = new TerminalProtocolPolicy();
+		policy.setNotificationsEnabled(true);
+		TerminalNotification first = parseNotification("99;i=n1:o=occ1:d=1:p=title;Alert");
+		assertEquals("n1", first.id);
+		assertEquals("occ1", first.occurrenceId);
+		assertEquals(TerminalNotification.Occasion.ALWAYS, first.occasion);
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(first, true, true, 1000L));
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_DUPLICATE,
+				policy.decideNotification(first, true, true, 1000L));
+		TerminalNotification next = parseNotification("99;i=n1:o=occ2:d=1:p=title;Alert");
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+				policy.decideNotification(next, true, true, 1000L));
 	}
 
 	public void testNotificationDuplicateAndCloseDecisions() {
@@ -120,6 +165,10 @@ public class TerminalProtocolPolicyTest extends TestCase {
 
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
 			policy.decideNotification(close, true, true, 1000L));
+		TerminalNotification occasionedClose = new TerminalNotification("n1", "", "", "",
+			TerminalNotification.Urgency.NORMAL, TerminalNotification.Occasion.INVISIBLE, true);
+		assertEquals(TerminalProtocolPolicy.NotificationDecision.ALLOWED,
+			policy.decideNotification(occasionedClose, true, true, 1000L));
 		assertEquals(TerminalProtocolPolicy.NotificationDecision.DENIED_RATE_LIMITED,
 			policy.decideNotification(new TerminalNotification("n1", "", "Third", "Body",
 				TerminalNotification.Urgency.NORMAL), false, true, 1000L));

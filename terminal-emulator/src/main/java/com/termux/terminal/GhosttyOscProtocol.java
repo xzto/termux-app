@@ -48,16 +48,21 @@ final class GhosttyOscProtocol {
 		final PayloadType payloadType;
 		final String text;
 		final TerminalNotification.Urgency urgency;
+		final TerminalNotification.Occasion occasion;
+		final boolean occasionSpecified;
 		final boolean done;
 		final boolean close;
 
 		NotificationChunk(String id, String occurrenceId, PayloadType payloadType, String text,
-				TerminalNotification.Urgency urgency, boolean done, boolean close) {
+				TerminalNotification.Urgency urgency, TerminalNotification.Occasion occasion,
+				boolean occasionSpecified, boolean done, boolean close) {
 			this.id = id;
 			this.occurrenceId = occurrenceId;
 			this.payloadType = payloadType;
 			this.text = text;
 			this.urgency = urgency;
+			this.occasion = occasion;
+			this.occasionSpecified = occasionSpecified;
 			this.done = done;
 			this.close = close;
 		}
@@ -76,12 +81,14 @@ final class GhosttyOscProtocol {
 	private static final class Metadata {
 		String id = "";
 		String occurrenceId = "";
-		PayloadType payloadType = PayloadType.BODY;
+		PayloadType payloadType = PayloadType.TITLE;
 		TerminalNotification.Urgency urgency = TerminalNotification.Urgency.NORMAL;
+		TerminalNotification.Occasion occasion = TerminalNotification.Occasion.ALWAYS;
+		boolean occasionSpecified;
 		boolean base64;
-		boolean done;
+		boolean done = true;
 		boolean close;
-		boolean ignored;
+		boolean unsupportedPayload;
 	}
 
 	private GhosttyOscProtocol() {
@@ -113,14 +120,16 @@ final class GhosttyOscProtocol {
 				int b = content[i] & 0xFF;
 				if (b < 0x21 || b > 0x7E) return failure(ParseStatus.MALFORMED);
 			}
+			// Kitty metadata pairs split on the first '='; unknown values may contain '='.
 			int eq = indexOf(content, pos, pairEnd, (byte) '=');
-			if (eq <= pos || eq == pairEnd - 1 || eq - pos != 1) return failure(ParseStatus.MALFORMED);
-			if (indexOf(content, eq + 1, pairEnd, (byte) '=') >= 0) return failure(ParseStatus.MALFORMED);
+			if (eq <= pos || eq - pos != 1) return failure(ParseStatus.MALFORMED);
 
 			int keyByte = content[pos] & 0xFF;
-			if (keyByte < 'a' || keyByte > 'z') return failure(ParseStatus.MALFORMED);
-			if (seenKeys[keyByte]) return failure(ParseStatus.MALFORMED);
-			seenKeys[keyByte] = true;
+			if (!isAsciiLetter(keyByte)) return failure(ParseStatus.MALFORMED);
+			if (isKnownNotificationKey(keyByte)) {
+				if (seenKeys[keyByte]) return failure(ParseStatus.MALFORMED);
+				seenKeys[keyByte] = true;
+			}
 
 			String value = ascii(content, eq + 1, pairEnd - eq - 1);
 			char key = (char) keyByte;
@@ -130,12 +139,24 @@ final class GhosttyOscProtocol {
 					metadata.id = value;
 					break;
 				case 'o':
-					if (!validId(value)) return failure(ParseStatus.MALFORMED);
-					metadata.occurrenceId = value;
+					if ("always".equals(value)) {
+						metadata.occasion = TerminalNotification.Occasion.ALWAYS;
+						metadata.occasionSpecified = true;
+					} else if ("unfocused".equals(value)) {
+						metadata.occasion = TerminalNotification.Occasion.UNFOCUSED;
+						metadata.occasionSpecified = true;
+					} else if ("invisible".equals(value)) {
+						metadata.occasion = TerminalNotification.Occasion.INVISIBLE;
+						metadata.occasionSpecified = true;
+					} else if (validId(value)) {
+						// Legacy fork extension: o=<id> as occurrence id, best-effort vs Kitty's occasion.
+						metadata.occurrenceId = value;
+					} else return failure(ParseStatus.MALFORMED);
 					break;
 				case 'd':
 					if ("1".equals(value)) metadata.done = true;
-					else if (!"0".equals(value)) return failure(ParseStatus.MALFORMED);
+					else if ("0".equals(value)) metadata.done = false;
+					else return failure(ParseStatus.MALFORMED);
 					break;
 				case 'e':
 					if ("raw".equals(value) || "0".equals(value)) metadata.base64 = false;
@@ -146,9 +167,7 @@ final class GhosttyOscProtocol {
 					if ("title".equals(value)) metadata.payloadType = PayloadType.TITLE;
 					else if ("body".equals(value)) metadata.payloadType = PayloadType.BODY;
 					else if ("close".equals(value)) metadata.close = true;
-					else if ("icon".equals(value) || "buttons".equals(value) || "query".equals(value)
-							|| "sound".equals(value) || "sounds".equals(value)) metadata.ignored = true;
-					else return failure(ParseStatus.MALFORMED);
+					else metadata.unsupportedPayload = true;
 					break;
 				case 'u':
 					if ("low".equals(value) || "0".equals(value)) metadata.urgency = TerminalNotification.Urgency.LOW;
@@ -157,19 +176,17 @@ final class GhosttyOscProtocol {
 					else return failure(ParseStatus.MALFORMED);
 					break;
 				case 'a':
-					if (!"focus".equals(value) && !"report".equals(value) && !"notify".equals(value))
-						return failure(ParseStatus.MALFORMED);
+					if (!validActionList(value)) return failure(ParseStatus.MALFORMED);
 					break;
 				default:
-					// Unknown/unsupported metadata (buttons, sounds, future extensions) is ignored entirely.
-					metadata.ignored = true;
+					// Kitty ignores unknown metadata keys (f, t, c, g, n, s, w, N, ...) individually.
 					break;
 			}
 			if (colon < 0) break;
 			pos = colon + 1;
 			if (pos == metaEnd) return failure(ParseStatus.MALFORMED);
 		}
-		if (metadata.ignored) return failure(ParseStatus.IGNORED);
+		if (metadata.unsupportedPayload) return failure(ParseStatus.IGNORED);
 
 		int payloadStart = metaEnd + 1;
 		int payloadLength = end - payloadStart;
@@ -190,7 +207,8 @@ final class GhosttyOscProtocol {
 		boolean singleLine = metadata.payloadType == PayloadType.TITLE;
 		String sanitized = sanitizeText(text, singleLine);
 		return ok(new NotificationChunk(metadata.id, metadata.occurrenceId, metadata.payloadType, sanitized,
-				metadata.urgency, metadata.done || metadata.close, metadata.close));
+				metadata.urgency, metadata.occasion, metadata.occasionSpecified,
+				metadata.done || metadata.close, metadata.close));
 	}
 
 	static Result<TerminalClipboardRequest> parseClipboard(byte[] content, int offset, int length,
@@ -326,6 +344,7 @@ final class GhosttyOscProtocol {
 			final StringBuilder body = new StringBuilder();
 			int bytes;
 			TerminalNotification.Urgency urgency = TerminalNotification.Urgency.NORMAL;
+			TerminalNotification.Occasion occasion = TerminalNotification.Occasion.ALWAYS;
 
 			Entry(String id, String occurrenceId) {
 				this.id = id;
@@ -357,10 +376,12 @@ final class GhosttyOscProtocol {
 				if (chunk.done) {
 					if (chunk.payloadType == PayloadType.TITLE) {
 						if (chunk.text.length() > MAX_TITLE_CHARS) return null;
-						return new TerminalNotification(chunk.id, chunk.occurrenceId, chunk.text, "", chunk.urgency);
+						return new TerminalNotification(chunk.id, chunk.occurrenceId, chunk.text, "",
+							chunk.urgency, chunk.occasion);
 					}
 					if (chunk.text.length() > MAX_BODY_CHARS) return null;
-					return new TerminalNotification(chunk.id, chunk.occurrenceId, "", chunk.text, chunk.urgency);
+					return new TerminalNotification(chunk.id, chunk.occurrenceId, "", chunk.text,
+						chunk.urgency, chunk.occasion);
 				}
 				if (entries.size() >= MAX_PENDING_NOTIFICATIONS) return null;
 				if (bufferedBytes + chunkBytes > MAX_ASSEMBLED_BYTES) return null;
@@ -368,6 +389,7 @@ final class GhosttyOscProtocol {
 				if (chunk.payloadType == PayloadType.BODY && chunk.text.length() > MAX_BODY_CHARS) return null;
 				existing = new Entry(chunk.id, chunk.occurrenceId);
 				existing.urgency = chunk.urgency;
+				existing.occasion = chunk.occasion;
 				append(existing, chunk, chunkBytes);
 				entries.add(existing);
 				bufferedBytes += chunkBytes;
@@ -388,12 +410,13 @@ final class GhosttyOscProtocol {
 			}
 			append(existing, chunk, chunkBytes);
 			existing.urgency = chunk.urgency;
+			if (chunk.occasionSpecified) existing.occasion = chunk.occasion;
 			bufferedBytes += chunkBytes;
 			if (!chunk.done) return null;
 			entries.remove(existing);
 			bufferedBytes -= existing.bytes;
 			return new TerminalNotification(existing.id, existing.occurrenceId, existing.title.toString(),
-					existing.body.toString(), existing.urgency);
+					existing.body.toString(), existing.urgency, existing.occasion);
 		}
 
 		void clear() {
@@ -433,7 +456,38 @@ final class GhosttyOscProtocol {
 		for (int i = 0; i < value.length(); i++) {
 			char c = value.charAt(i);
 			boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-					|| c == '.' || c == '_' || c == '-';
+					|| c == '.' || c == '_' || c == '-' || c == '+';
+			if (!ok) return false;
+		}
+		return true;
+	}
+
+	private static boolean isKnownNotificationKey(int keyByte) {
+		return keyByte == 'i' || keyByte == 'o' || keyByte == 'd' || keyByte == 'e'
+				|| keyByte == 'p' || keyByte == 'u' || keyByte == 'a';
+	}
+
+	private static boolean validActionList(String value) {
+		if (value.isEmpty()) return false;
+		int tokenStart = 0;
+		while (true) {
+			int comma = value.indexOf(',', tokenStart);
+			int tokenEnd = comma < 0 ? value.length() : comma;
+			if (!validActionToken(value, tokenStart, tokenEnd)) return false;
+			if (comma < 0) return true;
+			tokenStart = comma + 1;
+		}
+	}
+
+	private static boolean validActionToken(String value, int start, int end) {
+		if (start >= end) return false;
+		int i = start;
+		if (value.charAt(i) == '-') i++;
+		if (i >= end || value.charAt(i) == '-') return false;
+		for (; i < end; i++) {
+			char c = value.charAt(i);
+			boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+					|| c == '_' || c == '-';
 			if (!ok) return false;
 		}
 		return true;
@@ -572,6 +626,10 @@ final class GhosttyOscProtocol {
 		char[] chars = new char[length];
 		for (int i = 0; i < length; i++) chars[i] = (char) (content[offset + i] & 0xFF);
 		return new String(chars);
+	}
+
+	private static boolean isAsciiLetter(int b) {
+		return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z');
 	}
 
 	private static boolean isAsciiAlnum(int b) {

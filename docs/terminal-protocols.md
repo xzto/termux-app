@@ -21,6 +21,7 @@ Features are grouped by the strongest evidence currently available. Device/runti
 
 - **OSC 8 hyperlinks**: http/https links; local `file://` requires strict confirmation; tap/click or long-press offers Copy/Open/Cancel. Native hit-testing is host-tested; the Android chooser and tap UI are untested on device.
 - **OSC 9 / OSC 777 notifications**: bounded display; opt-in with `terminal-notifications=true`.
+- **OSC 99 notifications (subset)**: title/body/close only with Kitty defaults `p=title` and `d=1`; `o=always` (default), `unfocused` and `invisible` control focus/visibility suppression, and `i`/`o` pairs drive chunk assembly and duplicate suppression. Unknown single-letter metadata keys (including uppercase and repeated keys, and values containing `=`) are ignored individually; `a` accepts comma-separated Kitty action lists with optional `-` prefixes (ignored, no actions are performed). A non-occasion `o=<id>` is treated as a legacy occurrence id for chunk merge/dedupe (best-effort compatibility; Kitty defines `o` as occasion). Queries, icons, buttons and sounds are ignored per chunk. The parser fix has host native and JVM/Robolectric coverage, but no device runtime verification.
 - **OSC 9;4 progress**: progress state and value exposed.
 - **OSC 52 clipboard (default `c`)**: opt-in with `terminal-clipboard-writes=true` (confirmation for writes; `terminal-clipboard-writes-always=true` skips prompts while writes stay enabled, legacy `terminal_clipboard_writes_always` migrated once) and `terminal-clipboard-reads=true` (otherwise empty reply); native sessions use the pinned clipboard callbacks, legacy raw scanner remains for direct tests; rate and size bounds. Non-`c` selections are gated by policy.
 - **OSC 5522 Kitty clipboard + mode 5522 paste (text MIME only)**: strict text MIME validation, 64 KiB write cap, opt-in reads/rate limit, async confirmation (`EBUSY`), bounded password grants cleared on RIS/reset/close, mode 5522 listing paste events.
@@ -39,8 +40,6 @@ Features are grouped by the strongest evidence currently available. Device/runti
 - **Identity/query callbacks (`XTVERSION`, DA, ENQ) and cursor defaults**: the Ghostty backend answers `XTVERSION` with a bounded printable-ASCII `Termux <version>` string (default `Termux`, never Ghostty or xterm branding), ENQ with a fixed bounded `Termux`, and keeps libghostty's honest DA defaults (VT220 + ANSI color). Java/default sessions keep their existing behavior.
 
 ### JVM/Robolectric + build only; no device runtime
-
-- **OSC 99 notifications (subset)**: title/body/close only; queries, icons, buttons and sounds are ignored. The parser fix is pending in another branch, and the OSC 99 showcase is not working yet.
 - **OSC 1337 `Copy` + non-`c` OSC 52 selections (text)**: text writes use the same confirmation path; selections are gated by policy. Direct coverage is conservative and low.
 - **Light/dark terminal themes**: `theme-light` / `theme-dark` select bounded `~/.termux/themes/<name>.properties` files (`colors.properties` format; `selection` is validated for compatibility but ignored by the renderer) following `night-mode` (`true`/`false`/`system`), with safe name/path validation and fallback to `colors.properties` or defaults; applied to Java and Ghostty sessions at service initialization, session creation, reload and night-mode changes, with one resolved dark/light decision shared by palette and color scheme. Catppuccin presets are included. Theme files were installed live, but there is no visual or system-theme-switch device test.
 
@@ -73,4 +72,5 @@ All of these are JVM/Robolectric + build only, not device-runtime verified: **te
 - Recent instrumentation tests compiled but were not executed on the lab.
 - Device/lab runtime validation is x86_64 API33 only; there is no ARM64 runtime validation.
 - All runtime checks cover the opt-in debug Ghostty backend only; default Java builds remain Ghostty-free.
-- Remaining feature gaps: OSC 99 parser fix pending and showcase not working; OSC 1337 Copy/non-`c` selections have conservative low direct coverage; key-remap is pending review/branch with no device keyboard test.
+- OSC 99 parser fix has host native and JVM/Robolectric coverage only; no device runtime verification.
+- Remaining feature gaps: OSC 1337 Copy/non-`c` selections have conservative low direct coverage; key-remap is pending review/branch with no device keyboard test.

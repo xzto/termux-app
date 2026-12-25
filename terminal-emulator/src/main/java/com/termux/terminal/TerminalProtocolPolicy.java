@@ -19,7 +19,7 @@ final class TerminalProtocolPolicy {
 		DENIED_DISABLED,
 		DENIED_EMPTY,
 		DENIED_DUPLICATE,
-		SUPPRESSED_FOCUSED_VISIBLE,
+		SUPPRESSED_OCCASION,
 		DENIED_RATE_LIMITED
 	}
 
@@ -134,7 +134,8 @@ final class TerminalProtocolPolicy {
 				: notification.id + '\0' + notification.occurrenceId;
 		if (dedupeKey != null && recentNotificationKeys.contains(dedupeKey))
 			return NotificationDecision.DENIED_DUPLICATE;
-		if (focused && visible) return NotificationDecision.SUPPRESSED_FOCUSED_VISIBLE;
+		if (!occasionAllowsNotification(notification.occasion, focused, visible))
+			return NotificationDecision.SUPPRESSED_OCCASION;
 		if (!takeNotificationToken(nowMillis)) return NotificationDecision.DENIED_RATE_LIMITED;
 		if (dedupeKey != null) {
 			if (recentNotificationKeys.size() >= MAX_RECENT_NOTIFICATION_KEYS)
@@ -142,6 +143,20 @@ final class TerminalProtocolPolicy {
 			recentNotificationKeys.addLast(dedupeKey);
 		}
 		return NotificationDecision.ALLOWED;
+	}
+
+	private static boolean occasionAllowsNotification(TerminalNotification.Occasion occasion,
+			boolean focused, boolean visible) {
+		if (occasion == null) return true;
+		switch (occasion) {
+			case UNFOCUSED:
+				return !focused;
+			case INVISIBLE:
+				return !focused && !visible;
+			case ALWAYS:
+			default:
+				return true;
+		}
 	}
 
 	ClipboardDecision evaluateClipboardRequest(TerminalClipboardRequest request) {

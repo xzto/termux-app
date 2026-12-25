@@ -103,6 +103,23 @@ public class TerminalNotificationsTest {
     }
 
     @Test
+    public void occasionedNotificationsPostAndClose() {
+        setEnabled(true);
+        TerminalSession session = session();
+        TerminalNotifications.show(mApplication, session, new TerminalNotification(
+            "occ", "", "Title", "Body", TerminalNotification.Urgency.NORMAL,
+            TerminalNotification.Occasion.UNFOCUSED));
+        Assert.assertEquals(1, notifications().size());
+        Assert.assertEquals("Body",
+            notifications().get(0).extras.getString(Notification.EXTRA_TEXT));
+
+        TerminalNotifications.show(mApplication, session, new TerminalNotification(
+            "occ", "", "", "", TerminalNotification.Urgency.NORMAL,
+            TerminalNotification.Occasion.INVISIBLE, true));
+        Assert.assertTrue(notifications().isEmpty());
+    }
+
+    @Test
     public void replacesSameIdAndCloseAndClearCancelNotifications() {
         setEnabled(true);
         TerminalSession session = session();
