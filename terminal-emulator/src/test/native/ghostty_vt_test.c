@@ -3623,6 +3623,370 @@ static void test_resize_request_ris_same_write(void) {
     vt_destroy(vt);
 }
 
+static void expect_semantic_prompt(GhosttyVt *vt, size_t index, int32_t expected_kind,
+                                   int32_t expected_prompt_kind, bool expected_has_exit,
+                                   int32_t expected_exit, const char *expected_command,
+                                   const char *expected_error) {
+    int32_t kind = -1, prompt_kind = -1, exit_code = 99;
+    bool has_exit = !expected_has_exit;
+    uint8_t *command = NULL, *error = NULL;
+    size_t command_length = 99, error_length = 99;
+    assert(vt_copy_semantic_prompt(vt, index, &kind, &prompt_kind, &has_exit, &exit_code,
+                                   &command, &command_length, &error, &error_length));
+    assert(kind == expected_kind);
+    assert(prompt_kind == expected_prompt_kind);
+    assert(has_exit == expected_has_exit);
+    assert(exit_code == expected_exit);
+    assert(command_length == strlen(expected_command));
+    assert(error_length == strlen(expected_error));
+    assert(command[command_length] == 0 && error[error_length] == 0);
+    if (command_length) assert(memcmp(command, expected_command, command_length) == 0);
+    if (error_length) assert(memcmp(error, expected_error, error_length) == 0);
+    free(command);
+    free(error);
+}
+
+static void test_semantic_prompt_events(void) {
+    GhosttyVt *vt = vt_create(20, 5);
+    assert(vt);
+    int32_t kind = 7, prompt_kind = 7, exit_code = 7;
+    bool has_exit = true;
+    uint8_t *command = (uint8_t *)1, *error = (uint8_t *)1;
+    size_t command_length = 7, error_length = 7;
+    assert(vt_semantic_prompt_count(NULL) == 0);
+    vt_clear_semantic_prompts(NULL);
+    assert(!vt_take_semantic_prompt_reset(NULL));
+    assert(!vt_copy_semantic_prompt(vt, 0, &kind, &prompt_kind, &has_exit, &exit_code,
+                                    &command, &command_length, &error, &error_length));
+    assert(command == NULL && error == NULL);
+    assert(vt_semantic_prompt_count(vt) == 0);
+
+    // Split body: nothing is reported until the OSC completes.
+    feed(vt, "\033]133;A;k=");
+    assert(vt_semantic_prompt_count(vt) == 0);
+    feed(vt, "r\007");
+    assert(vt_semantic_prompt_count(vt) == 1);
+    expect_semantic_prompt(vt, 0, VT_SEMANTIC_PROMPT_PROMPT_START,
+                           VT_SEMANTIC_PROMPT_PROMPT_RIGHT, false, 0, "", "");
+    vt_clear_semantic_prompts(vt);
+    assert(vt_semantic_prompt_count(vt) == 0);
+
+    feed(vt, "\033]133;B\007");
+    feed(vt, "\033]133;C;cmdline=$'echo bobr\\ kurwa'\033\\");
+    feed(vt, "\033]133;C;cmdline_url=echo%20url\033\\");
+    feed(vt, "\033]133;D;42;err=boom\007");
+    feed(vt, "\033]133;D\007");
+    assert(vt_semantic_prompt_count(vt) == 5);
+    expect_semantic_prompt(vt, 0, VT_SEMANTIC_PROMPT_INPUT_START,
+                           VT_SEMANTIC_PROMPT_PROMPT_PRIMARY, false, 0, "", "");
+    expect_semantic_prompt(vt, 1, VT_SEMANTIC_PROMPT_OUTPUT_START,
+                           VT_SEMANTIC_PROMPT_PROMPT_PRIMARY, false, 0, "echo bobr kurwa", "");
+    expect_semantic_prompt(vt, 2, VT_SEMANTIC_PROMPT_OUTPUT_START,
+                           VT_SEMANTIC_PROMPT_PROMPT_PRIMARY, false, 0, "echo url", "");
+    expect_semantic_prompt(vt, 3, VT_SEMANTIC_PROMPT_COMMAND_END,
+                           VT_SEMANTIC_PROMPT_PROMPT_PRIMARY, true, 42, "", "boom");
+    expect_semantic_prompt(vt, 4, VT_SEMANTIC_PROMPT_COMMAND_END,
+                           VT_SEMANTIC_PROMPT_PROMPT_PRIMARY, false, 0, "", "");
+    vt_clear_semantic_prompts(vt);
+
+    feed(vt, "\033]133;A\007");
+    feed(vt, "\033]133;A;k=c\007");
+    feed(vt, "\033]133;A;k=s\007");
+    feed(vt, "\033]133;N\007");
+    assert(vt_semantic_prompt_count(vt) == 4);
+    expect_semantic_prompt(vt, 0, VT_SEMANTIC_PROMPT_PROMPT_START,
+                           VT_SEMANTIC_PROMPT_PROMPT_PRIMARY, false, 0, "", "");
+    expect_semantic_prompt(vt, 1, VT_SEMANTIC_PROMPT_PROMPT_START,
+                           VT_SEMANTIC_PROMPT_PROMPT_CONTINUATION, false, 0, "", "");
+    expect_semantic_prompt(vt, 2, VT_SEMANTIC_PROMPT_PROMPT_START,
+                           VT_SEMANTIC_PROMPT_PROMPT_SECONDARY, false, 0, "", "");
+    expect_semantic_prompt(vt, 3, VT_SEMANTIC_PROMPT_PROMPT_START,
+                           VT_SEMANTIC_PROMPT_PROMPT_PRIMARY, false, 0, "", "");
+    vt_clear_semantic_prompts(vt);
+
+    // Malformed or unknown commands are silently ignored; fresh_line has no event.
+    feed(vt, "\033]133;L\007\033]133;Cextra\007\033]133;Z\007\033]133;\007");
+    assert(vt_semantic_prompt_count(vt) == 0);
+
+    // An OSC longer than the pinned parser's buffer is dropped whole.
+    char oversized[2300];
+    int prefix = snprintf(oversized, sizeof(oversized), "\033]133;C;cmdline=");
+    memset(oversized + prefix, 'a', sizeof(oversized) - (size_t)prefix - 3);
+    oversized[sizeof(oversized) - 3] = '\007';
+    oversized[sizeof(oversized) - 2] = 0;
+    feed(vt, oversized);
+    assert(vt_semantic_prompt_count(vt) == 0);
+
+    // The queue is bounded; extra events in the same batch are dropped.
+    for (int i = 0; i < 20; i++) feed(vt, "\033]133;B\007");
+    assert(vt_semantic_prompt_count(vt) == VT_SEMANTIC_PROMPT_MAX);
+    vt_clear_semantic_prompts(vt);
+
+    // In-stream RIS clears queued events and sets the reset flag once.
+    feed(vt, "\033]133;A\007\033c");
+    assert(vt_semantic_prompt_count(vt) == 0);
+    assert(vt_take_semantic_prompt_reset(vt));
+    assert(!vt_take_semantic_prompt_reset(vt));
+
+    // Explicit reset also clears queued events.
+    feed(vt, "\033]133;A\007");
+    assert(vt_semantic_prompt_count(vt) == 1);
+    assert(vt_reset(vt));
+    assert(vt_semantic_prompt_count(vt) == 0);
+    vt_destroy(vt);
+}
+
+static bool copy_program_status(GhosttyVt *vt, size_t index, VtProgramStatusCopy *copy) {
+    memset(copy, 0, sizeof(*copy));
+    return vt_copy_program_status(vt, index, copy);
+}
+
+static void expect_program_status(GhosttyVt *vt, size_t index, int32_t state, int32_t kind,
+                                  int32_t progress, const char *id, const char *app,
+                                  const char *title, const char *message) {
+    VtProgramStatusCopy copy;
+    assert(copy_program_status(vt, index, &copy));
+    assert(copy.state == state);
+    assert(copy.kind == kind);
+    assert(copy.progress == progress);
+    assert(copy.id_length == strlen(id));
+    assert(copy.app_length == strlen(app));
+    assert(copy.title_length == strlen(title));
+    assert(copy.message_length == strlen(message));
+    assert(copy.id[copy.id_length] == 0 && copy.app[copy.app_length] == 0);
+    assert(copy.title[copy.title_length] == 0 && copy.message[copy.message_length] == 0);
+    if (*id) assert(memcmp(copy.id, id, copy.id_length) == 0);
+    if (*app) assert(memcmp(copy.app, app, copy.app_length) == 0);
+    if (*title) assert(memcmp(copy.title, title, copy.title_length) == 0);
+    if (*message) assert(memcmp(copy.message, message, copy.message_length) == 0);
+    vt_free_program_status_copy(&copy);
+    assert(copy.id == NULL && copy.app == NULL && copy.title == NULL && copy.message == NULL);
+}
+
+static size_t find_program_status_index(GhosttyVt *vt, const char *id) {
+    size_t count = vt_program_status_count(vt);
+    for (size_t i = 0; i < count; i++) {
+        VtProgramStatusCopy copy;
+        if (!copy_program_status(vt, i, &copy)) continue;
+        bool match = copy.id_length == strlen(id) &&
+            (copy.id_length == 0 || memcmp(copy.id, id, copy.id_length) == 0);
+        vt_free_program_status_copy(&copy);
+        if (match) return i;
+    }
+    return SIZE_MAX;
+}
+
+static void test_program_status_records(void) {
+    GhosttyVt *vt = vt_create(20, 5);
+    assert(vt);
+    uint64_t generation = vt_program_status_generation(vt);
+    assert(vt_program_status_count(NULL) == 0);
+    assert(vt_program_status_generation(NULL) == 0);
+    VtProgramStatusCopy copy;
+    assert(!vt_copy_program_status(NULL, 0, &copy));
+    assert(!vt_copy_program_status(vt, 0, &copy));
+    vt_free_program_status_copy(NULL);
+    size_t snapshot_length = 0;
+    uint8_t *snapshot = vt_copy_program_status_snapshot(vt, &snapshot_length);
+    assert(snapshot && snapshot_length == 4 && snapshot[0] == 0 && snapshot[1] == 0 &&
+           snapshot[2] == 0 && snapshot[3] == 0);
+    free(snapshot);
+    assert(!vt_copy_program_status_snapshot(NULL, &snapshot_length));
+    assert(!vt_copy_program_status_snapshot(vt, NULL));
+
+    feed(vt, "\033]7501;state=working:app=cargo:progress=40"
+             ":title=QnVpbGQ=:msg=QnVpbGRpbmc\007");
+    assert(vt_program_status_generation(vt) > generation);
+    assert(vt_program_status_count(vt) == 1);
+    expect_program_status(vt, 0, 1, 0, 40, "", "cargo", "Build", "Building");
+
+    // A child inherits its nearest ancestor's app; a later parent fills it in.
+    feed(vt, "\033]7501;state=blocked:kind=permission:progress=42:id=build/test\007");
+    assert(vt_program_status_count(vt) == 2);
+    size_t child = find_program_status_index(vt, "build/test");
+    assert(child != SIZE_MAX);
+    expect_program_status(vt, child, 3, 1, 42, "build/test", "cargo", "", "");
+    feed(vt, "\033]7501;state=done:id=build:app=deploy\007");
+    child = find_program_status_index(vt, "build/test");
+    expect_program_status(vt, child, 3, 1, 42, "build/test", "deploy", "", "");
+    // The child's own app takes precedence over every ancestor.
+    feed(vt, "\033]7501;state=working:progress=5:id=build/test:app=test\007");
+    expect_program_status(vt, find_program_status_index(vt, "build/test"),
+                          1, 0, 5, "build/test", "test", "", "");
+    // Replacing a record drops fields it omitted.
+    feed(vt, "\033]7501;state=idle:kind=auth:progress=50:id=build/test\007");
+    expect_program_status(vt, find_program_status_index(vt, "build/test"),
+                          0, 0, -1, "build/test", "deploy", "", "");
+
+    // Clear removes the addressed record and its descendants, but not siblings.
+    feed(vt, "\033]7501;state=done:id=build/other\007");
+    feed(vt, "\033]7501;state=done:id=builder\007");
+    feed(vt, "\033]7501;state=clear:id=build\007");
+    assert(find_program_status_index(vt, "build") == SIZE_MAX);
+    assert(find_program_status_index(vt, "build/test") == SIZE_MAX);
+    assert(find_program_status_index(vt, "build/other") == SIZE_MAX);
+    assert(find_program_status_index(vt, "builder") != SIZE_MAX);
+    assert(find_program_status_index(vt, "") != SIZE_MAX);
+
+    // An invalid id discards the report instead of falling back to the root clear.
+    feed(vt, "\033]7501;state=clear:id=bad@id\007");
+    assert(find_program_status_index(vt, "") != SIZE_MAX);
+    feed(vt, "\033]7501;state=unknown\007");
+    feed(vt, "\033]7501;state=done:msg=***\007");
+    assert(find_program_status_index(vt, "") != SIZE_MAX);
+    // A report matching no id adds a record rather than clearing everything.
+    assert(vt_program_status_count(vt) > 0);
+
+    // Prompt start removes working/blocked records but keeps done/error/idle.
+    feed(vt, "\033]7501;state=clear\007");
+    assert(vt_program_status_count(vt) == 0);
+    feed(vt, "\033]7501;state=working:id=w\007");
+    feed(vt, "\033]7501;state=blocked:id=b\007");
+    feed(vt, "\033]7501;state=done:id=d\007");
+    feed(vt, "\033]7501;state=error:id=e\007");
+    feed(vt, "\033]7501;state=idle:id=i\007");
+    assert(vt_program_status_count(vt) == 5);
+    feed(vt, "\033]133;A\007");
+    assert(vt_program_status_count(vt) == 3);
+    assert(find_program_status_index(vt, "w") == SIZE_MAX);
+    assert(find_program_status_index(vt, "b") == SIZE_MAX);
+    assert(find_program_status_index(vt, "d") != SIZE_MAX);
+    assert(find_program_status_index(vt, "e") != SIZE_MAX);
+    assert(find_program_status_index(vt, "i") != SIZE_MAX);
+    assert(vt_semantic_prompt_count(vt) == 1);
+    vt_clear_semantic_prompts(vt);
+
+    // At most 256 records are kept; the least recently updated record is evicted.
+    feed(vt, "\033]7501;state=clear\007");
+    char report[128];
+    for (int i = 0; i < 260; i++) {
+        int length = snprintf(report, sizeof(report), "\033]7501;state=idle:id=r%d\007", i);
+        assert(length > 0 && (size_t)length < sizeof(report));
+        feed(vt, report);
+    }
+    assert(vt_program_status_count(vt) == VT_PROGRAM_STATUS_MAX);
+    assert(find_program_status_index(vt, "r0") == SIZE_MAX);
+    assert(find_program_status_index(vt, "r3") == SIZE_MAX);
+    assert(find_program_status_index(vt, "r4") != SIZE_MAX);
+    assert(find_program_status_index(vt, "r259") != SIZE_MAX);
+    feed(vt, "\033]7501;state=done:id=r259\007");
+    assert(vt_program_status_count(vt) == VT_PROGRAM_STATUS_MAX);
+    expect_program_status(vt, find_program_status_index(vt, "r259"),
+                          2, 0, -1, "r259", "", "", "");
+
+    // The binary snapshot matches the copied records and is bounded.
+    snapshot = vt_copy_program_status_snapshot(vt, &snapshot_length);
+    assert(snapshot);
+    assert(snapshot_length > 4);
+    assert(snapshot[0] == 0 && snapshot[1] == 0 && snapshot[2] == 1 && snapshot[3] == 0);
+    free(snapshot);
+
+    // RIS and explicit reset clear every record and advance the generation.
+    generation = vt_program_status_generation(vt);
+    feed(vt, "\033c");
+    assert(vt_program_status_count(vt) == 0);
+    assert(vt_program_status_generation(vt) > generation);
+    feed(vt, "\033]7501;state=working\007");
+    generation = vt_program_status_generation(vt);
+    assert(vt_reset(vt));
+    assert(vt_program_status_count(vt) == 0);
+    assert(vt_program_status_generation(vt) > generation);
+
+    // Oversized OSC 7501 is dropped without echoing anything to the program.
+    char oversized[2300];
+    int prefix = snprintf(oversized, sizeof(oversized), "\033]7501;state=done:msg=");
+    memset(oversized + prefix, 'A', sizeof(oversized) - (size_t)prefix - 3);
+    oversized[sizeof(oversized) - 3] = '\007';
+    oversized[sizeof(oversized) - 2] = 0;
+    feed(vt, oversized);
+    assert(vt_program_status_count(vt) == 0);
+    expect_reply(vt, "");
+
+    // Support query replies with the query's terminator through write_pty.
+    feed(vt, "\033]7501;?\033\\");
+    expect_reply(vt, "\033]7501;?:states=idle,working,done,blocked,error"
+                     ":kinds=permission,question,auth\033\\");
+    feed(vt, "\033]7501;?\007");
+    expect_reply(vt, "\033]7501;?:states=idle,working,done,blocked,error"
+                     ":kinds=permission,question,auth\007");
+    vt_destroy(vt);
+}
+
+static void expect_tn_query_reply(GhosttyVt *vt, const char *name) {
+    char expected[512];
+    int pos = snprintf(expected, sizeof(expected), "\033P1+r544E=");
+    assert(pos > 0);
+    for (const char *p = name; *p; p++) {
+        int written = snprintf(expected + pos, sizeof(expected) - (size_t)pos, "%02X",
+                               (unsigned char)*p);
+        assert(written == 2);
+        pos += written;
+    }
+    assert((size_t)pos + 2 < sizeof(expected));
+    expected[pos++] = '\033';
+    expected[pos++] = '\\';
+    expected[pos] = 0;
+    feed(vt, "\033P+q544E\033\\");
+    expect_reply(vt, expected);
+}
+
+static void test_xtgettcap_terminfo_name(void) {
+    GhosttyVt *vt = vt_create(20, 5);
+    assert(vt);
+    assert(!vt_set_terminfo_name(NULL, (const uint8_t *)"xterm-256color", 14));
+    assert(!vt_set_terminfo_name(vt, NULL, 1));
+
+    // Unset names leave TN unanswered, while the static capability map works.
+    feed(vt, "\033P+q544E\033\\");
+    expect_reply(vt, "");
+    feed(vt, "\033P+q436F\033\\");
+    expect_reply(vt, "\033P1+r436F=323536\033\\");
+
+    const char *termux = "xterm-termux-ghostty";
+    assert(vt_set_terminfo_name(vt, (const uint8_t *)termux, strlen(termux)));
+    expect_tn_query_reply(vt, termux);
+
+    // Split DCS input still answers once complete.
+    feed(vt, "\033P+q544");
+    feed(vt, "E\033\\");
+    char expected[512];
+    int pos = snprintf(expected, sizeof(expected), "\033P1+r544E=");
+    for (const char *p = termux; *p; p++)
+        pos += snprintf(expected + pos, sizeof(expected) - (size_t)pos, "%02X", (unsigned char)*p);
+    expected[pos++] = '\033';
+    expected[pos++] = '\\';
+    expected[pos] = 0;
+    expect_reply(vt, expected);
+
+    const char *fallback = "xterm-256color";
+    assert(vt_set_terminfo_name(vt, (const uint8_t *)fallback, strlen(fallback)));
+    expect_tn_query_reply(vt, fallback);
+
+    // RIS and explicit reset preserve the configured name.
+    feed(vt, "\033c");
+    expect_tn_query_reply(vt, fallback);
+    assert(vt_reset(vt));
+    expect_tn_query_reply(vt, fallback);
+
+    // Empty and NULL clear it; names over the limit are rejected without changing state.
+    assert(vt_set_terminfo_name(vt, (const uint8_t *)"", 0));
+    feed(vt, "\033P+q544E\033\\");
+    expect_reply(vt, "");
+    char max_name[VT_TERMINFO_NAME_LIMIT + 1];
+    memset(max_name, 'a', VT_TERMINFO_NAME_LIMIT);
+    max_name[VT_TERMINFO_NAME_LIMIT] = 0;
+    assert(vt_set_terminfo_name(vt, (const uint8_t *)max_name, VT_TERMINFO_NAME_LIMIT));
+    expect_tn_query_reply(vt, max_name);
+    char too_long[VT_TERMINFO_NAME_LIMIT + 1];
+    memset(too_long, 'b', sizeof(too_long));
+    assert(!vt_set_terminfo_name(vt, (const uint8_t *)too_long, sizeof(too_long)));
+    expect_tn_query_reply(vt, max_name);
+    assert(vt_set_terminfo_name(vt, NULL, 0));
+    feed(vt, "\033P+q544E\033\\");
+    expect_reply(vt, "");
+    vt_destroy(vt);
+}
+
 int main(void) {
     test_viewport_state_modes_and_events();
     test_scrollback_and_viewport_scroll();
@@ -3665,6 +4029,9 @@ int main(void) {
     test_resize_request_and_2048();
     test_resize_request_same_write_layout();
     test_resize_request_ris_same_write();
+    test_semantic_prompt_events();
+    test_program_status_records();
+    test_xtgettcap_terminfo_name();
     test_kitty_direct_and_fetch();
     test_kitty_storage_formats_and_caps();
     test_kitty_png_header_validation();

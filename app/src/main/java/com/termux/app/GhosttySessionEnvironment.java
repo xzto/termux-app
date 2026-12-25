@@ -34,10 +34,16 @@ final class GhosttySessionEnvironment {
         return entry.isFile() || new File(directory, TERMINFO_ENTRY + ".gz").isFile();
     }
 
+    /** TERM chosen for a Ghostty session; keep environment and XTGETTCAP TN in sync. */
+    @NonNull
+    static String getTerm(boolean terminfoAvailable) {
+        return terminfoAvailable ? TERM : FALLBACK_TERM;
+    }
+
     @NonNull
     static HashMap<String, String> getEnvironment(boolean terminfoAvailable, @NonNull String version) {
         HashMap<String, String> environment = new HashMap<>();
-        environment.put(UnixShellEnvironment.ENV_TERM, terminfoAvailable ? TERM : FALLBACK_TERM);
+        environment.put(UnixShellEnvironment.ENV_TERM, getTerm(terminfoAvailable));
         environment.put(UnixShellEnvironment.ENV_COLORTERM, COLORTERM);
         environment.put("TERM_PROGRAM", TERM_PROGRAM);
         environment.put(ENV_TERM_PROGRAM_VERSION, version);

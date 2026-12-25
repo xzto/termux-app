@@ -79,6 +79,18 @@ typedef enum {
 // (possibly mid-UTF-8) and notifications beyond the queue capacity are dropped.
 #define VT_NOTIFICATION_MAX 4u
 #define VT_NOTIFICATION_TEXT_LIMIT 1024u
+// OSC 133 shell integration events are queued in order and capped per session;
+// command/error text is capped at the pinned parser's OSC payload limit.
+#define VT_SEMANTIC_PROMPT_MAX 16u
+#define VT_SEMANTIC_PROMPT_TEXT_LIMIT 2048u
+// OSC 7501 program status keeps at most 256 records (the specification maximum)
+// with the specification's per-field byte limits.
+#define VT_PROGRAM_STATUS_MAX 256u
+#define VT_PROGRAM_STATUS_ID_LIMIT 128u
+#define VT_PROGRAM_STATUS_APP_LIMIT 32u
+#define VT_PROGRAM_STATUS_TITLE_LIMIT 192u
+#define VT_PROGRAM_STATUS_MESSAGE_LIMIT 2048u
+#define VT_TERMINFO_NAME_LIMIT 128u
 // Bounded raw OSC 99 capture from the parser input boundary. Each queued
 // sequence includes the leading "99;" and fits the Java parser's 256-byte
 // metadata plus 4096-byte encoded payload limits.
@@ -214,6 +226,66 @@ bool vt_take_clipboard_reset(GhosttyVt *vt);
 
 // Latest OSC 9;4 progress report; remove, RIS and explicit reset leave valid false.
 bool vt_get_progress(const GhosttyVt *vt, int32_t *state, int32_t *percent, bool *valid);
+
+// OSC 133 semantic prompt events, matching GhosttySemanticPromptKind and
+// GhosttySemanticPromptPromptKind. A reset clears queued events and sets the
+// reset flag once; explicit reset leaves it to the host reset path.
+typedef enum {
+    VT_SEMANTIC_PROMPT_PROMPT_START = 1,
+    VT_SEMANTIC_PROMPT_INPUT_START = 2,
+    VT_SEMANTIC_PROMPT_OUTPUT_START = 3,
+    VT_SEMANTIC_PROMPT_COMMAND_END = 4,
+} VtSemanticPromptKind;
+
+typedef enum {
+    VT_SEMANTIC_PROMPT_PROMPT_PRIMARY = 0,
+    VT_SEMANTIC_PROMPT_PROMPT_RIGHT = 1,
+    VT_SEMANTIC_PROMPT_PROMPT_CONTINUATION = 2,
+    VT_SEMANTIC_PROMPT_PROMPT_SECONDARY = 3,
+} VtSemanticPromptPromptKind;
+
+size_t vt_semantic_prompt_count(const GhosttyVt *vt);
+// Caller frees command and error (NUL-terminated copies, possibly empty).
+bool vt_copy_semantic_prompt(const GhosttyVt *vt, size_t index,
+                             int32_t *kind, int32_t *prompt_kind,
+                             bool *has_exit_code, int32_t *exit_code,
+                             uint8_t **command, size_t *command_length,
+                             uint8_t **error, size_t *error_length);
+void vt_clear_semantic_prompts(GhosttyVt *vt);
+// True once after an in-stream RIS cleared queued or pending prompt state.
+bool vt_take_semantic_prompt_reset(GhosttyVt *vt);
+
+// OSC 7501 program status records, matching GhosttyProgramStatusState and
+// GhosttyProgramStatusKind. Records are bounded to VT_PROGRAM_STATUS_MAX and
+// evict the least recently updated record when a new id would exceed it.
+typedef struct {
+    int32_t state;
+    int32_t kind;
+    int32_t progress;
+    uint8_t *id;
+    uint8_t *app;
+    uint8_t *title;
+    uint8_t *message;
+    size_t id_length;
+    size_t app_length;
+    size_t title_length;
+    size_t message_length;
+} VtProgramStatusCopy;
+
+// Increments whenever a report, clear, RIS, reset or prompt cleanup changes records.
+uint64_t vt_program_status_generation(const GhosttyVt *vt);
+size_t vt_program_status_count(const GhosttyVt *vt);
+// Caller frees the copied fields with vt_free_program_status_copy. app is the
+// nearest ancestor's app when the record itself did not send one.
+bool vt_copy_program_status(const GhosttyVt *vt, size_t index, VtProgramStatusCopy *out);
+void vt_free_program_status_copy(VtProgramStatusCopy *copy);
+// Caller frees the snapshot. Big-endian u32 count, then per record: state,
+// kind, progress, id_len, app_len, title_len, message_len and UTF-8 bytes.
+uint8_t *vt_copy_program_status_snapshot(const GhosttyVt *vt, size_t *length);
+
+// Configures the XTGETTCAP TN reply name; NULL or zero length clears it.
+// Names longer than VT_TERMINFO_NAME_LIMIT are rejected.
+bool vt_set_terminfo_name(GhosttyVt *vt, const uint8_t *name, size_t len);
 bool vt_render_held(const GhosttyVt *vt);
 // Query a DEC private mode value (focus 1004, sync 2026, color scheme 2031, size 2048).
 bool vt_mode(const GhosttyVt *vt, uint16_t mode, bool *out);

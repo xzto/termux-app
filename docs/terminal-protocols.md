@@ -23,14 +23,14 @@ This summarizes terminal protocol support for the opt-in libghostty-vt Ghostty b
 - **Color scheme (2031 / CSI ? 996)**: app dark/light scheme and Termux palette/fg/bg/cursor pushed to Ghostty; CSI ? 996 queries and unsolicited mode 2031 reports use bounded FIFO replies, and OSC 4/10/11/12 queries match the Termux theme.
 - **In-band size reports (2048)**: mode 2048 size reports use the current grid and cell geometry; not gated by the resize-request preference.
 - **Resize window requests (CSI 8 t / DECCOLM) (opt-in)**: disabled by default; enable with `terminal-resize-window=true` or under Terminal Features. The native callback clamps to 1–512 and resizes the grid synchronously so trailing output in the same write uses the new width, then records the effective grid for the session main thread to update the PTY/transport; RIS and explicit reset keep the applied grid pending for host sync, while exit, close and removal discard pending requests, and Java/default sessions ignore them.
+- **OSC 133 semantic prompt marks**: bounded prompt/input/output/command-end events with sanitized, capped command and error text; current state exposed through the session and default client callback. RIS, reset, close and removal clear state; Java/default sessions emit none.
+- **OSC 7501 program status**: bounded record table (max 256, specification field limits) with id subtrees, ancestor app inheritance and sanitized text; `OSC 7501;?` support queries answered through the bounded write-PTY reply path. Prompt start drops working/blocked records; RIS, reset and close clear all; no Android notifications, intents or URL side effects.
+- **`XTGETTCAP TN`**: the native terminal reports its configured terminfo name hex-encoded; the app sets `xterm-termux-ghostty` when its terminfo entry resolves, otherwise `xterm-256color`, using the same helper as the Ghostty session environment. An unset or empty name leaves `TN` unanswered while other capabilities keep the static map.
 
 ## Planned / queued
 
 - **`XTSHIFTESCAPE`**: mouse shift-escape reporting.
 - **OSC 22 pointer shape**: not current.
-- **OSC 133 semantic prompt marks**: planned prompt boundary integration.
-- **OSC 7501 program status**: planned program status reporting.
-- **`XTGETTCAP TN`**: planned termcap name query.
 - **Identity/query callbacks (`XTVERSION`, DA, ENQ)**: planned optional query responses.
 
 ## Not supported / excluded

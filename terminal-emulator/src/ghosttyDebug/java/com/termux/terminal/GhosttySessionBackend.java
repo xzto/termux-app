@@ -20,12 +20,17 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     private final GhosttyViewport viewport;
     private static final int PENDING_NOTIFICATION_LIMIT = 8;
     private static final int PENDING_CLIPBOARD_LIMIT = 4;
+    private static final int PENDING_SEMANTIC_PROMPT_LIMIT = 16;
     private final GhosttyOscProtocol.NotificationAssembler notificationAssembler =
         new GhosttyOscProtocol.NotificationAssembler();
     private final ArrayList<TerminalNotification> pendingNotifications = new ArrayList<>();
     private boolean notificationsReset;
     private final ArrayList<TerminalClipboardCapture> pendingClipboardRequests = new ArrayList<>();
     private boolean clipboardReset;
+    private final ArrayList<TerminalSemanticPrompt> pendingSemanticPrompts = new ArrayList<>();
+    private boolean semanticPromptReset;
+    private long programStatusGeneration = -1L;
+    private List<TerminalProgramStatus> programStatus = Collections.emptyList();
     private final ImageSource imageSource = new ImageSource() {
         @Override
         public ImagePixels fetchImage(int protocol, long imageId, long generation, int maxBytes) {
@@ -85,6 +90,31 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     private void addPendingNotification(TerminalNotification notification) {
         if (notification != null && pendingNotifications.size() < PENDING_NOTIFICATION_LIMIT)
             pendingNotifications.add(notification);
+    }
+
+    private void captureSemanticPrompts() {
+        if (vt.consumeSemanticPromptReset()) {
+            pendingSemanticPrompts.clear();
+            semanticPromptReset = true;
+        }
+        int count = vt.semanticPromptCount();
+        try {
+            for (int i = 0; i < count; i++) {
+                TerminalSemanticPrompt event = vt.semanticPrompt(i);
+                if (event != null && pendingSemanticPrompts.size() < PENDING_SEMANTIC_PROMPT_LIMIT)
+                    pendingSemanticPrompts.add(event);
+            }
+        } finally {
+            if (count > 0) vt.clearSemanticPrompts();
+        }
+    }
+
+    private void captureProgramStatus() {
+        long generation = vt.programStatusGeneration();
+        if (generation == programStatusGeneration) return;
+        List<TerminalProgramStatus> snapshot = vt.programStatus();
+        programStatusGeneration = generation;
+        programStatus = snapshot;
     }
 
     private void captureNotifications() {
@@ -173,6 +203,8 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         }
         captureTitle();
         captureProgress();
+        captureSemanticPrompts();
+        captureProgramStatus();
         captureNotifications();
         captureClipboardRequests();
     }
@@ -250,6 +282,10 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
             notificationsReset = true;
             pendingClipboardRequests.clear();
             clipboardReset = true;
+            pendingSemanticPrompts.clear();
+            semanticPromptReset = true;
+            programStatusGeneration = -1L;
+            programStatus = Collections.emptyList();
         }
         mutate(vt::reset);
     }
@@ -293,6 +329,28 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
     @Override public synchronized int[] takeResizeRequest() {
         if (completed || closed) return null;
         return vt.takeResizeRequest();
+    }
+
+    @Override public synchronized void setTerminfoName(String name) {
+        if (completed || closed) return;
+        vt.setTerminfoName(name);
+    }
+
+    @Override public synchronized List<TerminalSemanticPrompt> takeSemanticPrompts() {
+        if (pendingSemanticPrompts.isEmpty()) return Collections.emptyList();
+        List<TerminalSemanticPrompt> copy = new ArrayList<>(pendingSemanticPrompts);
+        pendingSemanticPrompts.clear();
+        return copy;
+    }
+
+    @Override public synchronized boolean takeSemanticPromptReset() {
+        boolean reset = semanticPromptReset;
+        semanticPromptReset = false;
+        return reset;
+    }
+
+    @Override public synchronized List<TerminalProgramStatus> getProgramStatusRecords() {
+        return programStatus;
     }
 
     @Override public String getTitle() { return title; }
@@ -385,6 +443,10 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
                 notificationAssembler.clear();
                 pendingNotifications.clear();
                 pendingClipboardRequests.clear();
+                pendingSemanticPrompts.clear();
+                semanticPromptReset = false;
+                programStatus = Collections.emptyList();
+                programStatusGeneration = -1L;
             }
         }
     }
@@ -401,6 +463,10 @@ final class GhosttySessionBackend implements SessionBackend, TerminalGraphics {
         notificationsReset = false;
         pendingClipboardRequests.clear();
         clipboardReset = false;
+        pendingSemanticPrompts.clear();
+        semanticPromptReset = false;
+        programStatus = Collections.emptyList();
+        programStatusGeneration = -1L;
         vt.close();
     }
 }

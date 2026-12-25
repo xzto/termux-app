@@ -3,6 +3,8 @@ package com.termux.terminal;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.util.List;
+
 /**
  * The interface for communication between {@link TerminalSession} and its client. It is used to
  * send callbacks to the client when {@link TerminalSession} changes or for sending other
@@ -65,6 +67,17 @@ public interface TerminalSessionClient {
     void onColorsChanged(@NonNull TerminalSession session);
 
     default void onProgressChanged(@NonNull TerminalSession session) { }
+
+    /** OSC 133 shell integration event on the main thread; Java/default sessions emit none. */
+    default void onSemanticPrompt(@NonNull TerminalSession session,
+                                  @NonNull TerminalSemanticPrompt event) { }
+
+    /** Pending semantic prompt state was cleared by reset, RIS, close or removal. */
+    default void onSemanticPromptCleared(@NonNull TerminalSession session) { }
+
+    /** OSC 7501 program status records changed; empty means every record was cleared. */
+    default void onProgramStatusChanged(@NonNull TerminalSession session,
+                                        @NonNull List<TerminalProgramStatus> records) { }
 
     /** Synchronized output (mode 2026) hold started or ended on the main thread. */
     default void onRenderHoldChanged(@NonNull TerminalSession session, boolean held) { }

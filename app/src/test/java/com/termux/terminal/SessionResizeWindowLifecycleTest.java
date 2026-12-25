@@ -24,6 +24,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
@@ -33,6 +34,8 @@ public class SessionResizeWindowLifecycleTest {
 
     private static final class RecordingBackend implements SessionBackend {
         final List<int[]> resizes = new ArrayList<>();
+        final List<TerminalSemanticPrompt> pendingPrompts = new ArrayList<>();
+        List<TerminalProgramStatus> programStatus = Collections.emptyList();
         boolean resizeWindowEnabled;
         int[] pendingResize;
         int closes;
@@ -56,6 +59,15 @@ public class SessionResizeWindowLifecycleTest {
             int[] request = pendingResize;
             pendingResize = null;
             return request;
+        }
+        @Override public List<TerminalSemanticPrompt> takeSemanticPrompts() {
+            if (pendingPrompts.isEmpty()) return Collections.emptyList();
+            List<TerminalSemanticPrompt> copy = new ArrayList<>(pendingPrompts);
+            pendingPrompts.clear();
+            return copy;
+        }
+        @Override public List<TerminalProgramStatus> getProgramStatusRecords() {
+            return programStatus;
         }
         @Override public String getTitle() { return null; }
         @Override public TerminalEmulator getEmulator() { return null; }
@@ -177,9 +189,18 @@ public class SessionResizeWindowLifecycleTest {
     }
 
     @Test
-    public void killAllExecutionCommandsClearsPendingResizeOnRemoval() throws Exception {
+    public void killAllExecutionCommandsClearsSessionStateOnRemoval() throws Exception {
         OpenSession open = new OpenSession();
+        open.backend.pendingPrompts.add(new TerminalSemanticPrompt(
+            TerminalSemanticPrompt.Kind.PROMPT_START, TerminalSemanticPrompt.PromptKind.PRIMARY,
+            false, 0, "", ""));
+        open.backend.programStatus = Collections.singletonList(new TerminalProgramStatus(
+            "id", TerminalProgramStatus.State.WORKING, TerminalProgramStatus.Kind.NONE, 25,
+            "app", "title", "message"));
         open.session.setResizeWindowEnabled(true);
+        Assert.assertEquals(TerminalSemanticPrompt.State.PROMPT, open.session.getSemanticPromptState());
+        Assert.assertNotNull(open.session.getLastSemanticPrompt());
+        Assert.assertFalse(open.session.getProgramStatusRecords().isEmpty());
         TermuxActivity activity = Robolectric.buildActivity(TermuxActivity.class).get();
         TermuxService service = attachService(activity, open.session);
         Assert.assertNotNull(shellCommand);
@@ -195,6 +216,9 @@ public class SessionResizeWindowLifecycleTest {
         Assert.assertTrue(shellManager.mTermuxSessions.isEmpty());
         Assert.assertNull(open.backend.pendingResize);
         Assert.assertTrue(open.backend.resizes.isEmpty());
+        Assert.assertEquals(TerminalSemanticPrompt.State.NONE, open.session.getSemanticPromptState());
+        Assert.assertNull(open.session.getLastSemanticPrompt());
+        Assert.assertTrue(open.session.getProgramStatusRecords().isEmpty());
     }
 
 }

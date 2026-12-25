@@ -288,6 +288,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             termuxSessions.get(i).killIfExecuting(this, processResult);
             if (!processResult) {
                 termuxSessions.get(i).getTerminalSession().clearProgress();
+                termuxSessions.get(i).getTerminalSession().clearSemanticPromptState();
+                termuxSessions.get(i).getTerminalSession().clearProgramStatus();
                 termuxSessions.get(i).getTerminalSession().cancelPendingClipboardRequests();
                 termuxSessions.get(i).getTerminalSession().clearPendingResizeRequests();
                 mShellManager.mTermuxSessions.remove(termuxSessions.get(i));
@@ -622,6 +624,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         SessionBackendFactory backendFactory = createDebugSessionBackendFactory();
         HashMap<String, String> additionalEnvironment = null;
+        String ghosttyTerm = null;
         if (backendFactory != null) {
             boolean terminfoAvailable = GhosttySessionEnvironment.hasTerminfoEntry(
                 TermuxConstants.TERMUX_PREFIX_DIR_PATH, TermuxConstants.TERMUX_HOME_DIR_PATH);
@@ -629,6 +632,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 Logger.logWarn(LOG_TAG, "xterm-termux-ghostty terminfo entry missing; using "
                     + GhosttySessionEnvironment.FALLBACK_TERM + " for the new Ghostty session");
             }
+            ghosttyTerm = GhosttySessionEnvironment.getTerm(terminfoAvailable);
             additionalEnvironment = GhosttySessionEnvironment.getEnvironment(terminfoAvailable, BuildConfig.VERSION_NAME);
         }
 
@@ -650,6 +654,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             return null;
         }
 
+        if (ghosttyTerm != null)
+            newTermuxSession.getTerminalSession().setTerminfoName(ghosttyTerm);
         mShellManager.mTermuxSessions.add(newTermuxSession);
         applyTerminalNotificationPolicy(newTermuxSession.getTerminalSession());
         applyTerminalClipboardPolicy(newTermuxSession.getTerminalSession());
@@ -698,6 +704,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         // the execution command already reached a terminal state; remove it explicitly then.
         TerminalNotifications.clear(this, sessionToRemove);
         sessionToRemove.clearProgress();
+        sessionToRemove.clearSemanticPromptState();
+        sessionToRemove.clearProgramStatus();
         sessionToRemove.cancelPendingClipboardRequests();
         sessionToRemove.clearPendingResizeRequests();
         if (mShellManager.mTermuxSessions.remove(termuxSession)) {
@@ -723,6 +731,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
             TerminalNotifications.clear(this, termuxSession.getTerminalSession());
             termuxSession.getTerminalSession().clearProgress();
+            termuxSession.getTerminalSession().clearSemanticPromptState();
+            termuxSession.getTerminalSession().clearProgramStatus();
             termuxSession.getTerminalSession().cancelPendingClipboardRequests();
             termuxSession.getTerminalSession().clearPendingResizeRequests();
             mShellManager.mTermuxSessions.remove(termuxSession);

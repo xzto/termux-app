@@ -6,6 +6,7 @@ import com.termux.terminal.graphics.ImagePixels;
 import com.termux.terminal.graphics.ImagePlacement;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * Opt-in native owner. A handle must never escape the lock protecting close().
@@ -392,6 +393,47 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
         return request;
     }
 
+    /** Configures the XTGETTCAP TN terminfo name; null or empty clears it. */
+    synchronized void setTerminfoName(String name) {
+        byte[] bytes = name == null || name.isEmpty()
+            ? null : name.getBytes(StandardCharsets.UTF_8);
+        if (bytes != null && bytes.length > 128)
+            throw new IllegalArgumentException("Terminfo name exceeds 128 bytes");
+        if (!nativeSetTerminfoName(requireOpen(), bytes))
+            throw new IllegalStateException("VT terminfo name update failed");
+    }
+
+    synchronized int semanticPromptCount() {
+        return nativeSemanticPromptCount(requireOpen());
+    }
+
+    /** Queued OSC 133 event, or null when out of range or malformed. */
+    synchronized TerminalSemanticPrompt semanticPrompt(int index) {
+        long vt = requireOpen();
+        if (index < 0) return null;
+        return TerminalSemanticPrompt.fromBridge(nativeSemanticPrompt(vt, index));
+    }
+
+    synchronized void clearSemanticPrompts() {
+        nativeClearSemanticPrompts(requireOpen());
+    }
+
+    /** True once after an in-stream RIS cleared pending prompt state. */
+    synchronized boolean consumeSemanticPromptReset() {
+        return nativeConsumeSemanticPromptReset(requireOpen());
+    }
+
+    synchronized long programStatusGeneration() {
+        return nativeProgramStatusGeneration(requireOpen());
+    }
+
+    /** Current bounded OSC 7501 records with inherited app names resolved. */
+    synchronized List<TerminalProgramStatus> programStatus() {
+        byte[] snapshot = nativeProgramStatusSnapshot(requireOpen());
+        if (snapshot == null) throw new IllegalStateException("VT program status snapshot failed");
+        return TerminalProgramStatus.decodeSnapshot(snapshot);
+    }
+
     /** Effective foreground, background, cursor, then 256 palette entries; -1 when unset. */
     public synchronized int[] colors() {
         int[] colors = nativeColors(requireOpen());
@@ -683,5 +725,12 @@ final class GhosttyVt implements AutoCloseable, GhosttyViewportSource {
     private static native byte[] nativeEncodeColorScheme(long handle);
     private static native boolean nativeSetResizeWindowEnabled(long handle, boolean enabled);
     private static native int[] nativeTakeResizeRequest(long handle);
+    private static native boolean nativeSetTerminfoName(long handle, byte[] name);
+    private static native int nativeSemanticPromptCount(long handle);
+    private static native byte[] nativeSemanticPrompt(long handle, int index);
+    private static native void nativeClearSemanticPrompts(long handle);
+    private static native boolean nativeConsumeSemanticPromptReset(long handle);
+    private static native long nativeProgramStatusGeneration(long handle);
+    private static native byte[] nativeProgramStatusSnapshot(long handle);
     private static native void nativeDestroy(long handle);
 }

@@ -755,6 +755,134 @@ Java_com_termux_terminal_GhosttyVt_nativeProgress(JNIEnv *env, jclass cls, jlong
     return copy_int_array(env, words, 3);
 }
 
+static void write_jni_u32(uint8_t *out, uint32_t value) {
+    out[0] = (uint8_t)(value >> 24);
+    out[1] = (uint8_t)(value >> 16);
+    out[2] = (uint8_t)(value >> 8);
+    out[3] = (uint8_t)value;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeSemanticPromptCount(JNIEnv *env, jclass cls,
+                                                             jlong handle) {
+    (void)env;
+    (void)cls;
+    return (jint)vt_semantic_prompt_count(owner(handle));
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeSemanticPrompt(JNIEnv *env, jclass cls, jlong handle,
+                                                        jint index) {
+    (void)cls;
+    if (index < 0) return NULL;
+    int32_t kind = 0, prompt_kind = 0, exit_code = 0;
+    bool has_exit_code = false;
+    uint8_t *command = NULL, *error = NULL;
+    size_t command_length = 0, error_length = 0;
+    if (!vt_copy_semantic_prompt(owner(handle), (size_t)index, &kind, &prompt_kind,
+                                 &has_exit_code, &exit_code, &command, &command_length,
+                                 &error, &error_length)) return NULL;
+    jbyteArray result = NULL;
+    if (command_length <= INT_MAX && error_length <= INT_MAX &&
+        command_length <= (size_t)INT_MAX - 24 &&
+        error_length <= (size_t)INT_MAX - 24 - command_length) {
+        jsize total = (jsize)(24 + command_length + error_length);
+        result = (*env)->NewByteArray(env, total);
+        if (result) {
+            uint8_t header[24];
+            write_jni_u32(header, (uint32_t)kind);
+            write_jni_u32(header + 4, (uint32_t)prompt_kind);
+            write_jni_u32(header + 8, has_exit_code ? 1u : 0u);
+            write_jni_u32(header + 12, (uint32_t)exit_code);
+            write_jni_u32(header + 16, (uint32_t)command_length);
+            write_jni_u32(header + 20, (uint32_t)error_length);
+            (*env)->SetByteArrayRegion(env, result, 0, 24, (const jbyte *)header);
+            if (command_length)
+                (*env)->SetByteArrayRegion(env, result, 24, (jsize)command_length,
+                                           (const jbyte *)command);
+            if (error_length)
+                (*env)->SetByteArrayRegion(env, result, 24 + (jsize)command_length,
+                                           (jsize)error_length, (const jbyte *)error);
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env);
+                (*env)->DeleteLocalRef(env, result);
+                result = NULL;
+            }
+        }
+    }
+    free(command);
+    free(error);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeClearSemanticPrompts(JNIEnv *env, jclass cls,
+                                                              jlong handle) {
+    (void)env;
+    (void)cls;
+    vt_clear_semantic_prompts(owner(handle));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeConsumeSemanticPromptReset(JNIEnv *env, jclass cls,
+                                                                     jlong handle) {
+    (void)env;
+    (void)cls;
+    return vt_take_semantic_prompt_reset(owner(handle)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeProgramStatusGeneration(JNIEnv *env, jclass cls,
+                                                                  jlong handle) {
+    (void)env;
+    (void)cls;
+    return (jlong)vt_program_status_generation(owner(handle));
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeProgramStatusSnapshot(JNIEnv *env, jclass cls,
+                                                                jlong handle) {
+    (void)cls;
+    size_t length = 0;
+    uint8_t *snapshot = vt_copy_program_status_snapshot(owner(handle), &length);
+    if (!snapshot) return NULL;
+    jbyteArray result = NULL;
+    if (length <= INT_MAX) {
+        result = (*env)->NewByteArray(env, (jsize)length);
+        if (result && length)
+            (*env)->SetByteArrayRegion(env, result, 0, (jsize)length,
+                                       (const jbyte *)snapshot);
+        if (result && (*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            (*env)->DeleteLocalRef(env, result);
+            result = NULL;
+        }
+    }
+    free(snapshot);
+    return result;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_termux_terminal_GhosttyVt_nativeSetTerminfoName(JNIEnv *env, jclass cls, jlong handle,
+                                                         jbyteArray name) {
+    (void)cls;
+    uint8_t copy[VT_TERMINFO_NAME_LIMIT];
+    size_t length = 0;
+    if (name) {
+        jsize array_length = (*env)->GetArrayLength(env, name);
+        if (array_length < 0 || (size_t)array_length > sizeof(copy)) return JNI_FALSE;
+        length = (size_t)array_length;
+        if (length)
+            (*env)->GetByteArrayRegion(env, name, 0, (jsize)length, (jbyte *)copy);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            return JNI_FALSE;
+        }
+    }
+    return vt_set_terminfo_name(owner(handle), name ? copy : NULL, length)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_termux_terminal_GhosttyVt_nativeRenderHeld(JNIEnv *env, jclass cls, jlong handle) {
     (void)env;

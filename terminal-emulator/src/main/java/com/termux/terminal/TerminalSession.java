@@ -14,7 +14,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -65,6 +68,10 @@ public final class TerminalSession extends TerminalOutput {
     private String mLastTitle;
     private TerminalProgress mProgress = TerminalProgress.NONE;
     private boolean mRenderHeld;
+    private TerminalSemanticPrompt.State mSemanticPromptState = TerminalSemanticPrompt.State.NONE;
+    private TerminalSemanticPrompt mLastSemanticPrompt;
+    private List<TerminalProgramStatus> mProgramStatus = Collections.emptyList();
+    private String mTerminfoName;
     private final TerminalProtocolPolicy mProtocolPolicy = new TerminalProtocolPolicy();
     private final Thread mMainThread = Thread.currentThread();
     private boolean mNotificationPosted;
@@ -272,6 +279,9 @@ public final class TerminalSession extends TerminalOutput {
         mProgress = TerminalProgress.NONE;
         mRenderHeld = false;
         mNotificationPosted = false;
+        mSemanticPromptState = TerminalSemanticPrompt.State.NONE;
+        mLastSemanticPrompt = null;
+        mProgramStatus = Collections.emptyList();
         if (mLegacyJava) {
             mEmulator = backend.getEmulator();
         } else {
@@ -280,6 +290,7 @@ public final class TerminalSession extends TerminalOutput {
             try {
                 applyInitialColorConfig(backend);
                 applyResizeWindowPolicy(backend);
+                applyTerminfoName(backend);
             } catch (RuntimeException | Error failure) {
                 closeBackendOnStartupFailure(failure);
                 throw failure;
@@ -481,6 +492,36 @@ public final class TerminalSession extends TerminalOutput {
         return mRenderHeld;
     }
 
+    /** Current OSC 133 command step tracked from semantic prompt events; NONE for Java. */
+    public TerminalSemanticPrompt.State getSemanticPromptState() {
+        return mSemanticPromptState;
+    }
+
+    /** Latest OSC 133 event delivered on this session, or null before one or after clearing. */
+    public TerminalSemanticPrompt getLastSemanticPrompt() {
+        return mLastSemanticPrompt;
+    }
+
+    /** Current bounded OSC 7501 program status records; empty for Java and after clearing. */
+    public List<TerminalProgramStatus> getProgramStatusRecords() {
+        return mProgramStatus;
+    }
+
+    /** Clear only the session semantic prompt state, notifying the client once if needed; backend state is untouched. */
+    public void clearSemanticPromptState() {
+        if (mSemanticPromptState == TerminalSemanticPrompt.State.NONE && mLastSemanticPrompt == null) return;
+        mSemanticPromptState = TerminalSemanticPrompt.State.NONE;
+        mLastSemanticPrompt = null;
+        if (mClient != null) mClient.onSemanticPromptCleared(this);
+    }
+
+    /** Clear only the session program status view, notifying the client once if needed; backend state is untouched. */
+    public void clearProgramStatus() {
+        if (mProgramStatus.isEmpty()) return;
+        mProgramStatus = Collections.emptyList();
+        if (mClient != null) mClient.onProgramStatusChanged(this, mProgramStatus);
+    }
+
     /** Clear only the session progress view, notifying the client once if it changed; backend state is untouched. */
     public void clearProgress() {
         if (mProgress.equals(TerminalProgress.NONE)) return;
@@ -505,6 +546,21 @@ public final class TerminalSession extends TerminalOutput {
         if (Thread.currentThread() == mMainThread) return true;
         Logger.logWarn(mClient, LOG_TAG, "Ignored " + action + " off the main thread");
         return false;
+    }
+
+    /** Sets the XTGETTCAP TN terminfo name for the native backend; null or empty clears it. */
+    public void setTerminfoName(String name) {
+        if (!onMainThread("terminfo name update")) return;
+        if (name != null && name.getBytes(StandardCharsets.UTF_8).length > 128)
+            throw new IllegalArgumentException("Terminfo name exceeds 128 bytes");
+        mTerminfoName = name == null || name.isEmpty() ? null : name;
+        if (mBackend == null || mBackendClosed || mLegacyJava) return;
+        try {
+            String value = mTerminfoName;
+            mutateBackend(() -> mBackend.setTerminfoName(value));
+        } catch (RuntimeException failure) {
+            Logger.logWarn(mClient, LOG_TAG, "Failed to update terminfo name: " + failure.getMessage());
+        }
     }
 
     /** Opt in this session to CSI 8 t resize-window requests; off by default. */
@@ -678,6 +734,8 @@ public final class TerminalSession extends TerminalOutput {
         } finally {
             clearRenderHeld();
             clearProgress();
+            clearSemanticPromptState();
+            clearProgramStatus();
             clearNotifications();
             cancelPendingClipboardRequests();
         }
@@ -741,6 +799,10 @@ public final class TerminalSession extends TerminalOutput {
         } catch (RuntimeException failure) {
             Logger.logWarn(mClient, LOG_TAG, "Failed to apply resize-window policy: " + failure.getMessage());
         }
+    }
+
+    private void applyTerminfoName(SessionBackend backend) {
+        if (mTerminfoName != null) backend.setTerminfoName(mTerminfoName);
     }
 
     private void reapplyColorConfig() {
@@ -845,15 +907,23 @@ public final class TerminalSession extends TerminalOutput {
                     syncProgress();
                 } finally {
                     try {
-                        syncNotifications();
+                        syncSemanticPrompt();
                     } finally {
                         try {
-                            syncClipboard();
+                            syncProgramStatus();
                         } finally {
                             try {
-                                syncResizeRequest();
+                                syncNotifications();
                             } finally {
-                                syncRenderHeld();
+                                try {
+                                    syncClipboard();
+                                } finally {
+                                    try {
+                                        syncResizeRequest();
+                                    } finally {
+                                        syncRenderHeld();
+                                    }
+                                }
                             }
                         }
                     }
@@ -882,6 +952,27 @@ public final class TerminalSession extends TerminalOutput {
         if (progress.equals(mProgress)) return;
         mProgress = progress;
         if (mClient != null) mClient.onProgressChanged(this);
+    }
+
+    private void syncSemanticPrompt() {
+        if (mBackend.takeSemanticPromptReset()) clearSemanticPromptState();
+        List<TerminalSemanticPrompt> events = mBackend.takeSemanticPrompts();
+        if (events == null) return;
+        for (int i = 0; i < events.size(); i++) {
+            TerminalSemanticPrompt event = events.get(i);
+            if (event == null) continue;
+            mLastSemanticPrompt = event;
+            mSemanticPromptState = event.state;
+            if (mClient != null) mClient.onSemanticPrompt(this, event);
+        }
+    }
+
+    private void syncProgramStatus() {
+        List<TerminalProgramStatus> records = mBackend.getProgramStatusRecords();
+        if (records == null) records = Collections.emptyList();
+        if (records.equals(mProgramStatus)) return;
+        mProgramStatus = Collections.unmodifiableList(new ArrayList<>(records));
+        if (mClient != null) mClient.onProgramStatusChanged(this, mProgramStatus);
     }
 
     private void syncNotifications() {
@@ -1153,6 +1244,8 @@ public final class TerminalSession extends TerminalOutput {
                 clearRenderHeld();
                 clearFocusState();
                 clearProgress();
+                clearSemanticPromptState();
+                clearProgramStatus();
                 clearNotifications();
                 cancelPendingClipboardRequests();
             }
@@ -1171,6 +1264,8 @@ public final class TerminalSession extends TerminalOutput {
             clearRenderHeld();
             clearFocusState();
             clearProgress();
+            clearSemanticPromptState();
+            clearProgramStatus();
             clearNotifications();
             cancelPendingClipboardRequests();
         }

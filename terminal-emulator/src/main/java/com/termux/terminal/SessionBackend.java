@@ -112,6 +112,18 @@ interface SessionBackend extends AutoCloseable {
     /** Latest pending resize request as effective {rows, columns}, or null. */
     default int[] takeResizeRequest() { return null; }
 
+    /** Sets the XTGETTCAP TN terminfo name; the default Java backend ignores it. */
+    default void setTerminfoName(String name) { }
+
+    /** OSC 133 shell integration events since the last call; the default Java backend emits none. */
+    default List<TerminalSemanticPrompt> takeSemanticPrompts() { return Collections.emptyList(); }
+
+    /** True once after a reset or RIS that clears pending semantic prompt state. */
+    default boolean takeSemanticPromptReset() { return false; }
+
+    /** Current bounded OSC 7501 program status records; the default Java backend keeps none. */
+    default List<TerminalProgramStatus> getProgramStatusRecords() { return Collections.emptyList(); }
+
     /** Backend-neutral viewport for rendering, selection and transcript consumers. */
     TerminalViewport getViewport();
 

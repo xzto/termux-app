@@ -11,6 +11,32 @@ typedef struct {
 } VtAllocBudget;
 
 typedef struct {
+    uint8_t id[VT_PROGRAM_STATUS_ID_LIMIT];
+    uint8_t app[VT_PROGRAM_STATUS_APP_LIMIT];
+    uint8_t title[VT_PROGRAM_STATUS_TITLE_LIMIT];
+    uint8_t message[VT_PROGRAM_STATUS_MESSAGE_LIMIT];
+    size_t id_length;
+    size_t app_length;
+    size_t title_length;
+    size_t message_length;
+    int32_t state;
+    int32_t kind;
+    int32_t progress;
+    uint64_t updated;
+} VtProgramStatusRecord;
+
+typedef struct {
+    int32_t kind;
+    int32_t prompt_kind;
+    bool has_exit_code;
+    int32_t exit_code;
+    uint8_t command[VT_SEMANTIC_PROMPT_TEXT_LIMIT];
+    uint8_t error[VT_SEMANTIC_PROMPT_TEXT_LIMIT];
+    size_t command_length;
+    size_t error_length;
+} VtSemanticPromptEvent;
+
+typedef struct {
     GhosttyColorRgb foreground;
     GhosttyColorRgb background;
     GhosttyColorRgb cursor;
@@ -95,6 +121,15 @@ struct GhosttyVt {
     bool resize_request_valid;
     uint16_t resize_rows;
     uint16_t resize_columns;
+    uint8_t terminfo_name[VT_TERMINFO_NAME_LIMIT];
+    size_t terminfo_name_length;
+    size_t semantic_prompt_count;
+    VtSemanticPromptEvent semantic_prompts[VT_SEMANTIC_PROMPT_MAX];
+    bool semantic_prompt_reset;
+    size_t program_status_count;
+    uint64_t program_status_generation;
+    uint64_t program_status_sequence;
+    VtProgramStatusRecord program_status[VT_PROGRAM_STATUS_MAX];
 };
 
 GhosttyKey vt_ghostty_key(uint8_t id);

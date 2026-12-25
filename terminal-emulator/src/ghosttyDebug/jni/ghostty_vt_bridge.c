@@ -557,8 +557,255 @@ static void scan_osc52(GhosttyVt *vt, const uint8_t *bytes, size_t len) {
     }
 }
 
+static uint8_t *copy_bounded_string(const uint8_t *source, size_t length) {
+    uint8_t *copy = malloc(length + 1);
+    if (!copy) return NULL;
+    if (length) memcpy(copy, source, length);
+    copy[length] = 0;
+    return copy;
+}
+
+static bool valid_program_status_name(const uint8_t *value, size_t length) {
+    if (!value || !length) return false;
+    for (size_t i = 0; i < length; i++) {
+        uint8_t c = value[i];
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '+' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+static bool valid_program_status_id(const uint8_t *value, size_t length) {
+    if (length == 0) return true;
+    if (!value || length > VT_PROGRAM_STATUS_ID_LIMIT) return false;
+    size_t segments = 1;
+    size_t segment_length = 0;
+    for (size_t i = 0; i < length; i++) {
+        uint8_t c = value[i];
+        if (c == '/') {
+            if (segment_length == 0) return false;
+            segments++;
+            if (segments > 8) return false;
+            segment_length = 0;
+        } else if (c >= 'A' && c <= 'Z') {
+            segment_length++;
+        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                   c == '_' || c == '.' || c == '+' || c == '-') {
+            segment_length++;
+        } else {
+            return false;
+        }
+        if (segment_length > 32) return false;
+    }
+    return segment_length > 0;
+}
+
+static VtProgramStatusRecord *find_program_status(GhosttyVt *vt,
+                                                  const uint8_t *id, size_t length) {
+    for (size_t i = 0; i < vt->program_status_count; i++) {
+        VtProgramStatusRecord *record = &vt->program_status[i];
+        if (record->id_length == length &&
+            (length == 0 || memcmp(record->id, id, length) == 0))
+            return record;
+    }
+    return NULL;
+}
+
+static const VtProgramStatusRecord *find_program_status_const(const GhosttyVt *vt,
+                                                              const uint8_t *id,
+                                                              size_t length) {
+    for (size_t i = 0; i < vt->program_status_count; i++) {
+        const VtProgramStatusRecord *record = &vt->program_status[i];
+        if (record->id_length == length &&
+            (length == 0 || memcmp(record->id, id, length) == 0))
+            return record;
+    }
+    return NULL;
+}
+
+static bool clear_all_program_status(GhosttyVt *vt) {
+    if (!vt->program_status_count) return false;
+    vt->program_status_count = 0;
+    vt->program_status_generation++;
+    return true;
+}
+
+static bool program_status_in_subtree(const VtProgramStatusRecord *record,
+                                      const uint8_t *id, size_t length) {
+    if (length == 0) return true;
+    if (record->id_length < length || memcmp(record->id, id, length) != 0) return false;
+    return record->id_length == length || record->id[length] == '/';
+}
+
+static bool remove_program_status_subtree(GhosttyVt *vt, const uint8_t *id, size_t length) {
+    size_t write = 0;
+    bool removed = false;
+    for (size_t i = 0; i < vt->program_status_count; i++) {
+        if (program_status_in_subtree(&vt->program_status[i], id, length)) {
+            removed = true;
+            continue;
+        }
+        if (write != i) vt->program_status[write] = vt->program_status[i];
+        write++;
+    }
+    vt->program_status_count = write;
+    if (removed) vt->program_status_generation++;
+    return removed;
+}
+
+static bool remove_program_status_states(GhosttyVt *vt, int32_t first, int32_t second) {
+    size_t write = 0;
+    bool removed = false;
+    for (size_t i = 0; i < vt->program_status_count; i++) {
+        int32_t state = vt->program_status[i].state;
+        if (state == first || state == second) {
+            removed = true;
+            continue;
+        }
+        if (write != i) vt->program_status[write] = vt->program_status[i];
+        write++;
+    }
+    vt->program_status_count = write;
+    if (removed) vt->program_status_generation++;
+    return removed;
+}
+
+static void apply_program_status_report(GhosttyVt *vt,
+                                        const GhosttyTerminalProgramStatus *report) {
+    int32_t state = (int32_t)report->state;
+    if (state < GHOSTTY_PROGRAM_STATUS_STATE_IDLE ||
+        state > GHOSTTY_PROGRAM_STATUS_STATE_CLEAR) return;
+    GhosttyString id = report->id;
+    GhosttyString app = report->app;
+    GhosttyString title = report->title;
+    GhosttyString message = report->message;
+    if ((!id.ptr && id.len) || (!app.ptr && app.len) ||
+        (!title.ptr && title.len) || (!message.ptr && message.len)) return;
+    if (!valid_program_status_id(id.ptr, id.len)) return;
+    if (app.len > VT_PROGRAM_STATUS_APP_LIMIT ||
+        title.len > VT_PROGRAM_STATUS_TITLE_LIMIT ||
+        message.len > VT_PROGRAM_STATUS_MESSAGE_LIMIT) return;
+    if (app.len && !valid_program_status_name(app.ptr, app.len)) app = (GhosttyString){0};
+    if (state == GHOSTTY_PROGRAM_STATUS_STATE_CLEAR) {
+        if (id.len == 0) clear_all_program_status(vt);
+        else remove_program_status_subtree(vt, id.ptr, id.len);
+        return;
+    }
+    int32_t kind = (int32_t)report->kind;
+    if (state != GHOSTTY_PROGRAM_STATUS_STATE_BLOCKED ||
+        kind < GHOSTTY_PROGRAM_STATUS_KIND_NONE || kind > GHOSTTY_PROGRAM_STATUS_KIND_AUTH)
+        kind = GHOSTTY_PROGRAM_STATUS_KIND_NONE;
+    int32_t progress = (int32_t)report->progress;
+    if ((state != GHOSTTY_PROGRAM_STATUS_STATE_WORKING &&
+         state != GHOSTTY_PROGRAM_STATUS_STATE_BLOCKED) || progress < 0 || progress > 100)
+        progress = -1;
+    VtProgramStatusRecord *record = find_program_status(vt, id.ptr, id.len);
+    if (!record) {
+        if (vt->program_status_count < VT_PROGRAM_STATUS_MAX) {
+            record = &vt->program_status[vt->program_status_count++];
+        } else {
+            size_t oldest = 0;
+            for (size_t i = 1; i < vt->program_status_count; i++) {
+                if (vt->program_status[i].updated < vt->program_status[oldest].updated)
+                    oldest = i;
+            }
+            record = &vt->program_status[oldest];
+        }
+    }
+    record->id_length = id.len;
+    if (id.len) memcpy(record->id, id.ptr, id.len);
+    record->app_length = app.len;
+    if (app.len) memcpy(record->app, app.ptr, app.len);
+    record->title_length = title.len;
+    if (title.len) memcpy(record->title, title.ptr, title.len);
+    record->message_length = message.len;
+    if (message.len) memcpy(record->message, message.ptr, message.len);
+    record->state = state;
+    record->kind = kind;
+    record->progress = progress;
+    record->updated = ++vt->program_status_sequence;
+    vt->program_status_generation++;
+}
+
+static size_t effective_program_status_app(const GhosttyVt *vt,
+                                           const VtProgramStatusRecord *record,
+                                           const uint8_t **out) {
+    *out = NULL;
+    if (record->app_length) {
+        *out = record->app;
+        return record->app_length;
+    }
+    size_t length = record->id_length;
+    while (length > 0) {
+        size_t slash = length;
+        while (slash > 0 && record->id[slash - 1] != '/') slash--;
+        if (slash == 0) break;
+        length = slash - 1;
+        const VtProgramStatusRecord *ancestor = find_program_status_const(vt, record->id, length);
+        if (ancestor && ancestor->app_length) {
+            *out = ancestor->app;
+            return ancestor->app_length;
+        }
+    }
+    if (record->id_length > 0) {
+        const VtProgramStatusRecord *root = find_program_status_const(vt, NULL, 0);
+        if (root && root->app_length) {
+            *out = root->app;
+            return root->app_length;
+        }
+    }
+    return 0;
+}
+
+static void program_status_callback(GhosttyTerminal terminal, void *userdata,
+                                    const GhosttyTerminalProgramStatus *report) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    if (!vt || !report) return;
+    apply_program_status_report(vt, report);
+}
+
+static void semantic_prompt_callback(GhosttyTerminal terminal, void *userdata,
+                                     const GhosttyTerminalSemanticPrompt *event) {
+    (void)terminal;
+    GhosttyVt *vt = userdata;
+    if (!vt || !event) return;
+    int32_t kind = (int32_t)event->kind;
+    if (kind < VT_SEMANTIC_PROMPT_PROMPT_START || kind > VT_SEMANTIC_PROMPT_COMMAND_END) return;
+    if (kind == VT_SEMANTIC_PROMPT_PROMPT_START)
+        remove_program_status_states(vt, GHOSTTY_PROGRAM_STATUS_STATE_WORKING,
+                                     GHOSTTY_PROGRAM_STATUS_STATE_BLOCKED);
+    if (vt->semantic_prompt_count >= VT_SEMANTIC_PROMPT_MAX) return;
+    GhosttyString command = event->command;
+    GhosttyString error = event->error;
+    if ((!command.ptr && command.len) || (!error.ptr && error.len)) return;
+    int32_t prompt_kind = (int32_t)event->prompt_kind;
+    if (kind != VT_SEMANTIC_PROMPT_PROMPT_START ||
+        prompt_kind < VT_SEMANTIC_PROMPT_PROMPT_PRIMARY ||
+        prompt_kind > VT_SEMANTIC_PROMPT_PROMPT_SECONDARY)
+        prompt_kind = VT_SEMANTIC_PROMPT_PROMPT_PRIMARY;
+    bool has_exit_code = kind == VT_SEMANTIC_PROMPT_COMMAND_END && event->has_exit_code;
+    int32_t exit_code = has_exit_code ? event->exit_code : 0;
+    VtSemanticPromptEvent *slot = &vt->semantic_prompts[vt->semantic_prompt_count++];
+    slot->kind = kind;
+    slot->prompt_kind = prompt_kind;
+    slot->has_exit_code = has_exit_code;
+    slot->exit_code = exit_code;
+    slot->command_length = kind == VT_SEMANTIC_PROMPT_OUTPUT_START
+        ? (command.len > VT_SEMANTIC_PROMPT_TEXT_LIMIT ? VT_SEMANTIC_PROMPT_TEXT_LIMIT : command.len)
+        : 0;
+    slot->error_length = kind == VT_SEMANTIC_PROMPT_COMMAND_END
+        ? (error.len > VT_SEMANTIC_PROMPT_TEXT_LIMIT ? VT_SEMANTIC_PROMPT_TEXT_LIMIT : error.len)
+        : 0;
+    if (slot->command_length) memcpy(slot->command, command.ptr, slot->command_length);
+    if (slot->error_length) memcpy(slot->error, error.ptr, slot->error_length);
+}
+
 static void clear_transient_state(GhosttyVt *vt) {
     vt->notification_count = 0;
+    vt->semantic_prompt_count = 0;
+    (void)clear_all_program_status(vt);
     vt->progress_state = GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE;
     vt->progress_percent = -1;
     vt->progress_valid = false;
@@ -577,6 +824,7 @@ static void reset_callback(GhosttyTerminal terminal, void *userdata) {
     clear_osc52_state(vt);
     vt->notification_reset = true;
     vt->clipboard_reset = true;
+    vt->semantic_prompt_reset = true;
 }
 
 static void bell_callback(GhosttyTerminal terminal, void *userdata) {
@@ -867,12 +1115,20 @@ static bool apply_clipboard_options(GhosttyTerminal terminal, GhosttyVt *vt) {
                                 clipboard_read_callback) == GHOSTTY_SUCCESS;
 }
 
+static bool apply_terminfo_name(GhosttyTerminal terminal, const GhosttyVt *vt) {
+    if (!vt->terminfo_name_length)
+        return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_TERMINFO_NAME, NULL) == GHOSTTY_SUCCESS;
+    GhosttyString name = { .ptr = vt->terminfo_name, .len = vt->terminfo_name_length };
+    return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_TERMINFO_NAME, &name) == GHOSTTY_SUCCESS;
+}
+
 static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
     uint64_t image_limit = VT_KITTY_IMAGE_STORAGE_LIMIT;
     size_t apc_limit = VT_KITTY_APC_MAX_BYTES;
     size_t scrollback_bytes = VT_SCROLLBACK_MAX_BYTES;
     size_t scrollback_lines = VT_SCROLLBACK_MAX_LINES;
     return ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, vt) == GHOSTTY_SUCCESS &&
+           apply_terminfo_name(terminal, vt) &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, capture) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SIZE, report_size) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_BELL, bell_callback) == GHOSTTY_SUCCESS &&
@@ -893,6 +1149,10 @@ static bool configure_terminal(GhosttyTerminal terminal, GhosttyVt *vt) {
                                 color_scheme_callback) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESIZE_WINDOW,
                                 resize_window_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
+                                semantic_prompt_callback) == GHOSTTY_SUCCESS &&
+           ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
+                                program_status_callback) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
                                 &image_limit) == GHOSTTY_SUCCESS &&
            ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_APC_MAX_BYTES_KITTY,
@@ -1455,14 +1715,6 @@ bool vt_take_metadata_changed(GhosttyVt *vt, VtMetadata field) {
     return changed;
 }
 
-static uint8_t *copy_bounded_string(const uint8_t *source, size_t length) {
-    uint8_t *copy = malloc(length + 1);
-    if (!copy) return NULL;
-    if (length) memcpy(copy, source, length);
-    copy[length] = 0;
-    return copy;
-}
-
 size_t vt_notification_count(const GhosttyVt *vt) {
     return vt ? vt->notification_count : 0;
 }
@@ -1567,6 +1819,177 @@ bool vt_get_progress(const GhosttyVt *vt, int32_t *state, int32_t *percent, bool
     *valid = vt->progress_valid;
     *state = vt->progress_valid ? vt->progress_state : GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE;
     *percent = vt->progress_valid ? vt->progress_percent : -1;
+    return true;
+}
+
+size_t vt_semantic_prompt_count(const GhosttyVt *vt) {
+    return vt ? vt->semantic_prompt_count : 0;
+}
+
+bool vt_copy_semantic_prompt(const GhosttyVt *vt, size_t index,
+                             int32_t *kind, int32_t *prompt_kind,
+                             bool *has_exit_code, int32_t *exit_code,
+                             uint8_t **command, size_t *command_length,
+                             uint8_t **error, size_t *error_length) {
+    if (!vt || !kind || !prompt_kind || !has_exit_code || !exit_code ||
+        !command || !command_length || !error || !error_length) return false;
+    *kind = 0;
+    *prompt_kind = 0;
+    *has_exit_code = false;
+    *exit_code = 0;
+    *command = NULL;
+    *command_length = 0;
+    *error = NULL;
+    *error_length = 0;
+    if (index >= vt->semantic_prompt_count) return false;
+    const VtSemanticPromptEvent *event = &vt->semantic_prompts[index];
+    uint8_t *command_copy = copy_bounded_string(event->command, event->command_length);
+    uint8_t *error_copy = copy_bounded_string(event->error, event->error_length);
+    if (!command_copy || !error_copy) {
+        free(command_copy);
+        free(error_copy);
+        return false;
+    }
+    *kind = event->kind;
+    *prompt_kind = event->prompt_kind;
+    *has_exit_code = event->has_exit_code;
+    *exit_code = event->exit_code;
+    *command = command_copy;
+    *command_length = event->command_length;
+    *error = error_copy;
+    *error_length = event->error_length;
+    return true;
+}
+
+void vt_clear_semantic_prompts(GhosttyVt *vt) {
+    if (vt) vt->semantic_prompt_count = 0;
+}
+
+bool vt_take_semantic_prompt_reset(GhosttyVt *vt) {
+    if (!vt) return false;
+    bool reset = vt->semantic_prompt_reset;
+    vt->semantic_prompt_reset = false;
+    return reset;
+}
+
+uint64_t vt_program_status_generation(const GhosttyVt *vt) {
+    return vt ? vt->program_status_generation : 0;
+}
+
+size_t vt_program_status_count(const GhosttyVt *vt) {
+    return vt ? vt->program_status_count : 0;
+}
+
+bool vt_copy_program_status(const GhosttyVt *vt, size_t index, VtProgramStatusCopy *out) {
+    if (!vt || !out || index >= vt->program_status_count) return false;
+    memset(out, 0, sizeof(*out));
+    const VtProgramStatusRecord *record = &vt->program_status[index];
+    const uint8_t *app = NULL;
+    size_t app_length = effective_program_status_app(vt, record, &app);
+    out->id = copy_bounded_string(record->id, record->id_length);
+    out->app = copy_bounded_string(app, app_length);
+    out->title = copy_bounded_string(record->title, record->title_length);
+    out->message = copy_bounded_string(record->message, record->message_length);
+    if (!out->id || !out->app || !out->title || !out->message) {
+        vt_free_program_status_copy(out);
+        return false;
+    }
+    out->state = record->state;
+    out->kind = record->kind;
+    out->progress = record->progress;
+    out->id_length = record->id_length;
+    out->app_length = app_length;
+    out->title_length = record->title_length;
+    out->message_length = record->message_length;
+    return true;
+}
+
+void vt_free_program_status_copy(VtProgramStatusCopy *copy) {
+    if (!copy) return;
+    free(copy->id);
+    free(copy->app);
+    free(copy->title);
+    free(copy->message);
+    memset(copy, 0, sizeof(*copy));
+}
+
+static bool add_size(size_t *total, size_t amount) {
+    if (*total > SIZE_MAX - amount) return false;
+    *total += amount;
+    return true;
+}
+
+static void write_u32_be(uint8_t **out, uint32_t value) {
+    (*out)[0] = (uint8_t)(value >> 24);
+    (*out)[1] = (uint8_t)(value >> 16);
+    (*out)[2] = (uint8_t)(value >> 8);
+    (*out)[3] = (uint8_t)value;
+    *out += 4;
+}
+
+uint8_t *vt_copy_program_status_snapshot(const GhosttyVt *vt, size_t *length) {
+    if (!vt || !length) return NULL;
+    *length = 0;
+    size_t total = 4;
+    for (size_t i = 0; i < vt->program_status_count; i++) {
+        const VtProgramStatusRecord *record = &vt->program_status[i];
+        const uint8_t *app = NULL;
+        size_t app_length = effective_program_status_app(vt, record, &app);
+        size_t record_size = 28;
+        if (!add_size(&record_size, record->id_length) ||
+            !add_size(&record_size, app_length) ||
+            !add_size(&record_size, record->title_length) ||
+            !add_size(&record_size, record->message_length) ||
+            !add_size(&total, record_size)) return NULL;
+    }
+    uint8_t *buffer = malloc(total);
+    if (!buffer) return NULL;
+    uint8_t *out = buffer;
+    write_u32_be(&out, (uint32_t)vt->program_status_count);
+    for (size_t i = 0; i < vt->program_status_count; i++) {
+        const VtProgramStatusRecord *record = &vt->program_status[i];
+        const uint8_t *app = NULL;
+        size_t app_length = effective_program_status_app(vt, record, &app);
+        write_u32_be(&out, (uint32_t)record->state);
+        write_u32_be(&out, (uint32_t)record->kind);
+        write_u32_be(&out, (uint32_t)record->progress);
+        write_u32_be(&out, (uint32_t)record->id_length);
+        write_u32_be(&out, (uint32_t)app_length);
+        write_u32_be(&out, (uint32_t)record->title_length);
+        write_u32_be(&out, (uint32_t)record->message_length);
+        if (record->id_length) {
+            memcpy(out, record->id, record->id_length);
+            out += record->id_length;
+        }
+        if (app_length) {
+            memcpy(out, app, app_length);
+            out += app_length;
+        }
+        if (record->title_length) {
+            memcpy(out, record->title, record->title_length);
+            out += record->title_length;
+        }
+        if (record->message_length) {
+            memcpy(out, record->message, record->message_length);
+            out += record->message_length;
+        }
+    }
+    *length = (size_t)(out - buffer);
+    return buffer;
+}
+
+bool vt_set_terminfo_name(GhosttyVt *vt, const uint8_t *name, size_t len) {
+    if (!vt || (!name && len) || len > VT_TERMINFO_NAME_LIMIT) return false;
+    uint8_t previous[VT_TERMINFO_NAME_LIMIT];
+    size_t previous_length = vt->terminfo_name_length;
+    if (previous_length) memcpy(previous, vt->terminfo_name, previous_length);
+    if (len) memcpy(vt->terminfo_name, name, len);
+    vt->terminfo_name_length = len;
+    if (!apply_terminfo_name(vt->terminal, vt)) {
+        if (previous_length) memcpy(vt->terminfo_name, previous, previous_length);
+        vt->terminfo_name_length = previous_length;
+        return false;
+    }
     return true;
 }
 

@@ -21,6 +21,8 @@ public class GhosttySessionEnvironmentTest {
         HashMap<String, String> environment = GhosttySessionEnvironment.getEnvironment(true, "0.118.0");
 
         Assert.assertEquals("xterm-termux-ghostty", environment.get(UnixShellEnvironment.ENV_TERM));
+        Assert.assertEquals(environment.get(UnixShellEnvironment.ENV_TERM), GhosttySessionEnvironment.getTerm(true));
+        Assert.assertTrue(GhosttySessionEnvironment.getTerm(true).getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 128);
         Assert.assertEquals("truecolor", environment.get(UnixShellEnvironment.ENV_COLORTERM));
         Assert.assertEquals("termux-ghostty", environment.get("TERM_PROGRAM"));
         Assert.assertEquals("0.118.0", environment.get("TERM_PROGRAM_VERSION"));
@@ -32,6 +34,7 @@ public class GhosttySessionEnvironmentTest {
         HashMap<String, String> environment = GhosttySessionEnvironment.getEnvironment(false, "0.118.0");
 
         Assert.assertEquals("xterm-256color", environment.get(UnixShellEnvironment.ENV_TERM));
+        Assert.assertEquals(environment.get(UnixShellEnvironment.ENV_TERM), GhosttySessionEnvironment.getTerm(false));
         Assert.assertEquals("truecolor", environment.get(UnixShellEnvironment.ENV_COLORTERM));
         Assert.assertEquals("termux-ghostty", environment.get("TERM_PROGRAM"));
     }
