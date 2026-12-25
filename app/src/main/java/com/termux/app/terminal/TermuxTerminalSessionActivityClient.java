@@ -67,6 +67,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     private final List<PendingClipboardPrompt> mClipboardPrompts = new ArrayList<>();
     private boolean mWindowFocused;
+    private Typeface mTerminalTypeface = Typeface.MONOSPACE;
 
     private static final String LOG_TAG = "TermuxTerminalSessionActivityClient";
 
@@ -726,9 +727,14 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     }
 
 
+    /** Font file loaded by {@link #checkForFontAndColors()}; overridden in tests for deterministic paths. */
+    File getFontFile() {
+        return TermuxConstants.TERMUX_FONT_FILE;
+    }
+
     public void checkForFontAndColors() {
         try {
-            File fontFile = TermuxConstants.TERMUX_FONT_FILE;
+            File fontFile = getFontFile();
             TermuxAppSharedProperties properties = mActivity.getProperties();
             TerminalThemes.Result theme = TerminalThemes.apply(mActivity,
                 properties != null ? properties.getProperties(true) : null);
@@ -745,7 +751,9 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             updateExtraKeysColors();
 
             final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
+            mTerminalTypeface = newTypeface;
             mActivity.getTerminalView().setTypeface(newTypeface);
+            updateExtraKeysTypeface();
         } catch (Exception e) {
             Logger.logStackTraceWithMessage(LOG_TAG, "Error in checkForFontAndColors()", e);
         }
@@ -789,6 +797,12 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             extraKeysView.setBorderColor(themeColors.borderColor);
         }
         if (textInputView != null) textInputView.applyTerminalColors(themeColors);
+    }
+
+    /** Apply the active terminal typeface to the extra keys toolbar. */
+    public void updateExtraKeysTypeface() {
+        ExtraKeysView extraKeysView = mActivity.getExtraKeysView();
+        if (extraKeysView != null) extraKeysView.setButtonTypeface(mTerminalTypeface);
     }
 
 }

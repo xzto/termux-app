@@ -2,6 +2,7 @@ package com.termux.shared.termux.extrakeys;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -199,6 +200,9 @@ public final class ExtraKeysView extends GridLayout {
     /** Defines whether text for the extra keys button should be all capitalized automatically. */
     protected boolean mButtonTextAllCaps = true;
 
+    /** The typeface for the extra keys button. Defaults to {@link Typeface#MONOSPACE}. */
+    protected Typeface mButtonTypeface = Typeface.MONOSPACE;
+
 
     /**
      * Defines the duration in milliseconds before a press turns into a long press. The default
@@ -364,6 +368,30 @@ public final class ExtraKeysView extends GridLayout {
         updateBorder();
     }
 
+    /** Get {@link #mButtonTypeface}. */
+    public Typeface getButtonTypeface() {
+        return mButtonTypeface;
+    }
+
+    /** Set {@link #mButtonTypeface} and apply it to existing buttons. */
+    public void setButtonTypeface(@Nullable Typeface buttonTypeface) {
+        mButtonTypeface = buttonTypeface != null ? buttonTypeface : Typeface.MONOSPACE;
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child instanceof MaterialButton)
+                ((MaterialButton) child).setTypeface(mButtonTypeface);
+        }
+        if (mSpecialButtons != null) {
+            for (SpecialButtonState state : mSpecialButtons.values()) {
+                if (!state.isCreated) continue;
+                for (MaterialButton button : state.buttons)
+                    button.setTypeface(mButtonTypeface);
+            }
+        }
+        if (mPopupWindow != null && mPopupWindow.getContentView() instanceof MaterialButton)
+            ((MaterialButton) mPopupWindow.getContentView()).setTypeface(mButtonTypeface);
+    }
+
     void setButtonActiveState(MaterialButton button, boolean active) {
         button.setTextColor(active ? mButtonActiveTextColor : mButtonTextColor);
         button.setBackgroundColor(active ? mButtonActiveBackgroundColor : mButtonBackgroundColor);
@@ -499,6 +527,7 @@ public final class ExtraKeysView extends GridLayout {
                     if (button == null) return;
                 } else {
                     button = new MaterialButton(getContext(), null, android.R.attr.buttonBarButtonStyle);
+                    button.setTypeface(mButtonTypeface);
                 }
 
                 button.setText(buttonInfo.getDisplay());
@@ -687,6 +716,7 @@ public final class ExtraKeysView extends GridLayout {
             if (button == null) return;
         } else {
             button = new MaterialButton(getContext(), null, android.R.attr.buttonBarButtonStyle);
+            button.setTypeface(mButtonTypeface);
         }
         button.setTextColor(mButtonActiveTextColor);
         button.setText(extraButton.getDisplay());
@@ -751,6 +781,7 @@ public final class ExtraKeysView extends GridLayout {
         if (state == null) return null;
         state.setIsCreated(true);
         MaterialButton button = new MaterialButton(getContext(), null, android.R.attr.buttonBarButtonStyle);
+        button.setTypeface(mButtonTypeface);
         setButtonActiveState(button, state.isActive);
         if (needUpdate) {
             state.buttons.add(button);

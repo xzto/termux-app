@@ -93,7 +93,9 @@ locks it until tapped again; a handled shortcut or session-manager key consumes 
 one-shot state. Toggling a modifier uses the active terminal palette's cursor color for
 its active state with a readable label. Idle keys use the terminal foreground and
 background, popups use the active text/background colors, and the bar border follows
-the terminal foreground. An active `SHIFT` with `TAB`, arrow or other key buttons uses the same
+the terminal foreground. Extra-key buttons use the active terminal font
+(`~/.termux/font.ttf`, falling back to monospace) for their labels; text size,
+button height and layout are unchanged. An active `SHIFT` with `TAB`, arrow or other key buttons uses the same
 Ghostty key-encoding path as a physical Shift chord.
 
 ## Terminal feature toggles and themes

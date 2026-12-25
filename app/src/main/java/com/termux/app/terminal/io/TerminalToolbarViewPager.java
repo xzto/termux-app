@@ -49,8 +49,10 @@ public class TerminalToolbarViewPager {
                 mActivity.setExtraKeysView(extraKeysView);
                 extraKeysView.reload(mActivity.getTermuxTerminalExtraKeys().getExtraKeysInfo(),
                     mActivity.getTerminalToolbarDefaultHeight());
-                if (mActivity.getTermuxTerminalSessionClient() != null)
+                if (mActivity.getTermuxTerminalSessionClient() != null) {
                     mActivity.getTermuxTerminalSessionClient().updateExtraKeysColors();
+                    mActivity.getTermuxTerminalSessionClient().updateExtraKeysTypeface();
+                }
 
                 // apply extra keys fix if enabled in prefs
                 if (mActivity.getProperties().isUsingFullScreen() && mActivity.getProperties().isUsingFullScreenWorkAround()) {
