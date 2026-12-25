@@ -1,11 +1,15 @@
 package com.termux.app.api.file;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.util.Patterns;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -38,9 +42,11 @@ import java.util.regex.Pattern;
 
 public class FileReceiverActivity extends AppCompatActivity {
 
-    static final String TERMUX_RECEIVEDIR = TermuxConstants.TERMUX_FILES_DIR_PATH + "/home/downloads";
+    static String TERMUX_RECEIVEDIR = TermuxConstants.TERMUX_FILES_DIR_PATH + "/home/downloads";
     static final String EDITOR_PROGRAM = TermuxConstants.TERMUX_HOME_DIR_PATH + "/bin/termux-file-editor";
     static final String URL_OPENER_PROGRAM = TermuxConstants.TERMUX_HOME_DIR_PATH + "/bin/termux-url-opener";
+    static final String FILE_SHARE_COPY_PATH_ACTIVITY_CLASS_NAME = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.api.file.FileShareCopyPathReceiverActivity";
+    static final String DEFAULT_SHARED_FILE_NAME = "shared-file";
 
     /**
      * If the activity should be finished when the name input dialog is dismissed. This is disabled
@@ -49,6 +55,8 @@ public class FileReceiverActivity extends AppCompatActivity {
      * when showing the error dialog.
      */
     boolean mFinishOnDismissNameDialog = true;
+
+    boolean mHandledShareCopyPath = false;
 
     private static final String API_TAG = TermuxConstants.TERMUX_APP_NAME + "FileReceiver";
 
@@ -66,6 +74,15 @@ public class FileReceiverActivity extends AppCompatActivity {
         super.onResume();
 
         final Intent intent = getIntent();
+        if (isShareCopyPathAliasIntent(intent)) {
+            if (!mHandledShareCopyPath) {
+                mHandledShareCopyPath = true;
+                Logger.logVerbose(LOG_TAG, "Intent Received:\n" + IntentUtils.getIntentString(intent));
+                handleShareCopyPath(intent);
+            }
+            return;
+        }
+
         final String action = intent.getAction();
         final String type = intent.getType();
         final String scheme = intent.getScheme();
@@ -125,6 +142,131 @@ public class FileReceiverActivity extends AppCompatActivity {
         }
     }
 
+    static boolean isShareCopyPathAliasIntent(final Intent intent) {
+        if (intent == null) return false;
+        final ComponentName component = intent.getComponent();
+        return component != null && FILE_SHARE_COPY_PATH_ACTIVITY_CLASS_NAME.equals(component.getClassName());
+    }
+
+    static String sanitizeShareFileName(String name) {
+        if (name == null) return DEFAULT_SHARED_FILE_NAME;
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (slash >= 0) name = name.substring(slash + 1);
+        name = name.trim();
+        if (name.isEmpty() || name.contains("\0") || ".".equals(name) || "..".equals(name)) {
+            return DEFAULT_SHARED_FILE_NAME;
+        }
+        return name;
+    }
+
+    void handleShareCopyPath(final Intent intent) {
+        final String action = intent.getAction();
+        final String sharedTitle = IntentUtils.getStringExtraIfSet(intent, Intent.EXTRA_TITLE, null);
+
+        if (Intent.ACTION_SEND.equals(action)) {
+            final Uri sharedUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            final String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
+
+            if (sharedUri != null) {
+                if (UriScheme.SCHEME_FILE.equals(sharedUri.getScheme())) {
+                    handleFileUriAndCopyPath(sharedUri);
+                } else {
+                    handleContentUriAndCopyPath(sharedUri, sharedTitle);
+                }
+            } else if (sharedText != null) {
+                String subject = IntentUtils.getStringExtraIfSet(intent, Intent.EXTRA_SUBJECT, null);
+                if (subject == null) subject = sharedTitle;
+                if (subject != null) subject += ".txt";
+                saveStreamAndCopyPath(new ByteArrayInputStream(sharedText.getBytes(StandardCharsets.UTF_8)), subject);
+            } else {
+                showErrorDialogAndQuit("Send action without content - nothing to save.");
+            }
+            return;
+        }
+
+        final Uri dataUri = intent.getData();
+        if (dataUri == null) {
+            showErrorDialogAndQuit("Data uri not passed.");
+            return;
+        }
+
+        final String scheme = intent.getScheme();
+        if (UriScheme.SCHEME_CONTENT.equals(scheme)) {
+            handleContentUriAndCopyPath(dataUri, sharedTitle);
+        } else if (UriScheme.SCHEME_FILE.equals(scheme)) {
+            handleFileUriAndCopyPath(dataUri);
+        } else {
+            showErrorDialogAndQuit("Unable to receive any file or URL.");
+        }
+    }
+
+    void handleFileUriAndCopyPath(@NonNull final Uri dataUri) {
+        final String path = UriUtils.getUriFilePathWithFragment(dataUri);
+        if (DataUtils.isNullOrEmpty(path)) {
+            showErrorDialogAndQuit("File path from data uri is null, empty or invalid.");
+            return;
+        }
+
+        final File file = new File(path);
+        InputStream in = null;
+        try {
+            in = new FileInputStream(file);
+            saveStreamAndCopyPath(in, file.getName());
+        } catch (IOException e) {
+            showErrorDialogAndQuit("Cannot open file: " + e.getMessage() + ".");
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    void handleContentUriAndCopyPath(@NonNull final Uri uri, String subjectFromIntent) {
+        InputStream in = null;
+        try {
+            final String attachmentFileName = resolveContentUriFileName(uri, subjectFromIntent);
+            in = getContentResolver().openInputStream(uri);
+            if (in == null) {
+                showErrorDialogAndQuit("Unable to handle shared content:\n\nCannot open content stream.");
+                return;
+            }
+            saveStreamAndCopyPath(in, attachmentFileName);
+        } catch (Exception e) {
+            showErrorDialogAndQuit("Unable to handle shared content:\n\n" + e.getMessage());
+            Logger.logStackTraceWithMessage(LOG_TAG, "handleContentUriAndCopyPath(uri=" + uri + ") failed", e);
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    void saveStreamAndCopyPath(final InputStream in, final String attachmentFileName) {
+        final File outFile = saveStreamWithName(in, sanitizeShareFileName(attachmentFileName));
+        if (outFile == null) return;
+        copyPathToClipboardAndQuit(outFile);
+    }
+
+    void copyPathToClipboardAndQuit(@NonNull final File outFile) {
+        final String path = outFile.getAbsolutePath();
+        try {
+            final ClipboardManager clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboardManager != null) {
+                clipboardManager.setPrimaryClip(ClipData.newPlainText("Termux path", path));
+            }
+        } catch (RuntimeException e) {
+            Logger.logStackTraceWithMessage(LOG_TAG, "Failed to copy path to clipboard", e);
+        }
+        Toast.makeText(this, path, Toast.LENGTH_SHORT).show();
+        finish();
+    }
+
     void showErrorDialogAndQuit(String message) {
         mFinishOnDismissNameDialog = false;
         MessageDialogUtils.showMessage(this,
@@ -136,27 +278,31 @@ public class FileReceiverActivity extends AppCompatActivity {
 
     void handleContentUri(@NonNull final Uri uri, String subjectFromIntent) {
         try {
-            Logger.logVerbose(LOG_TAG, "uri: \"" + uri + "\", path: \"" + uri.getPath() + "\", fragment: \"" + uri.getFragment() + "\"");
-
-            String attachmentFileName = null;
-
-            String[] projection = new String[]{OpenableColumns.DISPLAY_NAME};
-            try (Cursor c = getContentResolver().query(uri, projection, null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    final int fileNameColumnId = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                    if (fileNameColumnId >= 0) attachmentFileName = c.getString(fileNameColumnId);
-                }
-            }
-
-            if (attachmentFileName == null) attachmentFileName = subjectFromIntent;
-            if (attachmentFileName == null) attachmentFileName = UriUtils.getUriFileBasename(uri, true);
-
+            final String attachmentFileName = resolveContentUriFileName(uri, subjectFromIntent);
             InputStream in = getContentResolver().openInputStream(uri);
             promptNameAndSave(in, attachmentFileName);
         } catch (Exception e) {
             showErrorDialogAndQuit("Unable to handle shared content:\n\n" + e.getMessage());
             Logger.logStackTraceWithMessage(LOG_TAG, "handleContentUri(uri=" + uri + ") failed", e);
         }
+    }
+
+    String resolveContentUriFileName(@NonNull final Uri uri, String subjectFromIntent) {
+        Logger.logVerbose(LOG_TAG, "uri: \"" + uri + "\", path: \"" + uri.getPath() + "\", fragment: \"" + uri.getFragment() + "\"");
+
+        String attachmentFileName = null;
+
+        String[] projection = new String[]{OpenableColumns.DISPLAY_NAME};
+        try (Cursor c = getContentResolver().query(uri, projection, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                final int fileNameColumnId = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (fileNameColumnId >= 0) attachmentFileName = c.getString(fileNameColumnId);
+            }
+        }
+
+        if (attachmentFileName == null) attachmentFileName = subjectFromIntent;
+        if (attachmentFileName == null) attachmentFileName = UriUtils.getUriFileBasename(uri, true);
+        return attachmentFileName;
     }
 
     void promptNameAndSave(final InputStream in, final String attachmentFileName) {
@@ -211,17 +357,29 @@ public class FileReceiverActivity extends AppCompatActivity {
             return null;
         }
 
+        File tempFile = null;
         try {
-            final File outFile = new File(receiveDir, attachmentFileName);
-            try (FileOutputStream f = new FileOutputStream(outFile)) {
+            tempFile = File.createTempFile("received-", ".tmp", receiveDir);
+            try (FileOutputStream f = new FileOutputStream(tempFile)) {
                 byte[] buffer = new byte[4096];
                 int readBytes;
                 while ((readBytes = in.read(buffer)) > 0) {
                     f.write(buffer, 0, readBytes);
                 }
             }
+            final File outFile = new File(receiveDir, attachmentFileName);
+            if (!tempFile.renameTo(outFile)) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+                showErrorDialogAndQuit("Error saving file: Cannot rename temporary file to " + attachmentFileName);
+                return null;
+            }
             return outFile;
         } catch (IOException e) {
+            if (tempFile != null) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+            }
             showErrorDialogAndQuit("Error saving file:\n\n" + e);
             Logger.logStackTraceWithMessage(LOG_TAG, "Error saving file", e);
             return null;
@@ -250,7 +408,8 @@ public class FileReceiverActivity extends AppCompatActivity {
     }
 
     /**
-     * Update {@link TERMUX_APP#FILE_SHARE_RECEIVER_ACTIVITY_CLASS_NAME} component state depending on
+     * Update {@link TERMUX_APP#FILE_SHARE_RECEIVER_ACTIVITY_CLASS_NAME} and
+     * {@link #FILE_SHARE_COPY_PATH_ACTIVITY_CLASS_NAME} component state depending on
      * {@link TermuxPropertyConstants#KEY_DISABLE_FILE_SHARE_RECEIVER} value and
      * {@link TERMUX_APP#FILE_VIEW_RECEIVER_ACTIVITY_CLASS_NAME} component state depending on
      * {@link TermuxPropertyConstants#KEY_DISABLE_FILE_VIEW_RECEIVER} value.
@@ -268,6 +427,13 @@ public class FileReceiverActivity extends AppCompatActivity {
                 Logger.logVerbose(LOG_TAG, "Setting " + TERMUX_APP.FILE_SHARE_RECEIVER_ACTIVITY_CLASS_NAME + " component state to " + state);
                 errmsg = PackageUtils.setComponentState(context,TermuxConstants.TERMUX_PACKAGE_NAME,
                     TERMUX_APP.FILE_SHARE_RECEIVER_ACTIVITY_CLASS_NAME,
+                    state, null, false, false);
+                if (errmsg != null)
+                    Logger.logError(LOG_TAG, errmsg);
+
+                Logger.logVerbose(LOG_TAG, "Setting " + FILE_SHARE_COPY_PATH_ACTIVITY_CLASS_NAME + " component state to " + state);
+                errmsg = PackageUtils.setComponentState(context, TermuxConstants.TERMUX_PACKAGE_NAME,
+                    FILE_SHARE_COPY_PATH_ACTIVITY_CLASS_NAME,
                     state, null, false, false);
                 if (errmsg != null)
                     Logger.logError(LOG_TAG, errmsg);

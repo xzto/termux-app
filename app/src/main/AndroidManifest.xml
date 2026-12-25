@@ -140,6 +140,28 @@
         </activity-alias>
 
         <activity-alias
+            android:name=".app.api.file.FileShareCopyPathReceiverActivity"
+            android:exported="true"
+            android:label="@string/action_file_share_copy_path"
+            android:targetActivity=".app.api.file.FileReceiverActivity">
+
+            <!-- Save shared files to ~/downloads and copy the resulting Termux path. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="application/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="message/*" />
+                <data android:mimeType="multipart/*" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
             android:name=".app.api.file.FileViewReceiverActivity"
             android:exported="true"
             android:targetActivity=".app.api.file.FileReceiverActivity">
