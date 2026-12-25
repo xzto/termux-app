@@ -19,7 +19,7 @@ Features are grouped by the strongest evidence currently available. Device/runti
 
 ### Host native + JVM/Robolectric + default x86_64 build; not device-runtime verified
 
-- **OSC 8 hyperlinks**: http/https links; local `file://` requires strict confirmation; tap/click or long-press offers Copy/Open/Cancel. Native hit-testing is host-tested; the Android chooser and tap UI are untested on device.
+- **OSC 8 hyperlinks**: http/https links; local `file://` requires strict validation and provider-root checks; tap/click or long-press opens the single Copy/Open/Cancel confirmation prompt, and Open launches directly. Native hit-testing is host-tested; the Android chooser and tap UI are untested on device.
 - **OSC 9 / OSC 777 notifications**: bounded display; opt-in with `terminal-notifications=true`.
 - **OSC 99 notifications (subset)**: title/body/close only with Kitty defaults `p=title` and `d=1`; `o=always` (default), `unfocused` and `invisible` control focus/visibility suppression, and `i`/`o` pairs drive chunk assembly and duplicate suppression. Unknown single-letter metadata keys (including uppercase and repeated keys, and values containing `=`) are ignored individually; `a` accepts comma-separated Kitty action lists with optional `-` prefixes (ignored, no actions are performed). A non-occasion `o=<id>` is treated as a legacy occurrence id for chunk merge/dedupe (best-effort compatibility; Kitty defines `o` as occasion). Queries, icons, buttons and sounds are ignored per chunk. The parser fix has host native and JVM/Robolectric coverage, but no device runtime verification.
 - **OSC 9;4 progress**: progress state and value exposed.

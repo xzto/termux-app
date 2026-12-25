@@ -40,7 +40,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
     }
 
     @Test
-    public void httpHyperlinkTapShowsActionsAndOpenConfirmsBeforeLaunching() {
+    public void httpHyperlinkTapShowsActionsAndOpenLaunchesWithoutSecondDialog() {
         TermuxActivity activity = buildActivity();
         TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
@@ -54,21 +54,14 @@ public class TermuxTerminalViewClientHyperlinkTest {
 
         prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
-        Assert.assertNull("Confirmation must be required after Open",
-            shadowActivity.peekNextStartedActivity());
 
-        AlertDialog confirm = ShadowAlertDialog.getLatestAlertDialog();
-        Assert.assertNotNull(confirm);
-        Assert.assertNotSame(prompt, confirm);
-        Assert.assertEquals("https://example.com/path?q=1",
-            Shadows.shadowOf(confirm).getMessage().toString());
-        confirm.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
         Intent started = shadowActivity.getNextStartedActivity();
         Assert.assertNotNull(started);
         Assert.assertEquals(Intent.ACTION_VIEW, started.getAction());
         Assert.assertEquals("https://example.com/path?q=1", started.getData().toString());
         Assert.assertNull(shadowActivity.getNextStartedActivity());
+        Assert.assertSame("Open must not show a second confirmation dialog",
+            prompt, ShadowAlertDialog.getLatestAlertDialog());
     }
 
     @Test
@@ -83,17 +76,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
         prompt.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         Assert.assertNull("Prompt cancel must not launch", shadowActivity.peekNextStartedActivity());
-
-        Assert.assertTrue(client.onHyperlinkClick("https://example.com/cancel"));
-        AlertDialog openPrompt = ShadowAlertDialog.getLatestAlertDialog();
-        Assert.assertNotNull(openPrompt);
-        openPrompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
-        AlertDialog confirm = ShadowAlertDialog.getLatestAlertDialog();
-        Assert.assertNotNull(confirm);
-        confirm.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
-        Assert.assertNull("Confirmation cancel must not launch", shadowActivity.peekNextStartedActivity());
+        Assert.assertSame(prompt, ShadowAlertDialog.getLatestAlertDialog());
     }
 
     @Test
@@ -144,7 +127,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
     }
 
     @Test
-    public void fileHyperlinkShowsResolvedPathAndCancelDoesNotLaunch() throws Exception {
+    public void fileHyperlinkPromptShowsNormalizedUriAndCancelDoesNotLaunch() throws Exception {
         TermuxActivity activity = buildActivity();
         TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
@@ -156,17 +139,12 @@ public class TermuxTerminalViewClientHyperlinkTest {
             AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
             Assert.assertNotNull(prompt);
             Assert.assertEquals(uri, Shadows.shadowOf(prompt).getMessage().toString());
-            prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-            Shadows.shadowOf(Looper.getMainLooper()).idle();
-
-            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
-            Assert.assertNotNull(dialog);
-            Assert.assertEquals(target.getCanonicalPath(), Shadows.shadowOf(dialog).getMessage().toString());
             Assert.assertNull(shadowActivity.peekNextStartedActivity());
 
-            dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+            prompt.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             Assert.assertNull(shadowActivity.peekNextStartedActivity());
+            Assert.assertSame(prompt, ShadowAlertDialog.getLatestAlertDialog());
         } finally {
             //noinspection ResultOfMethodCallIgnored
             target.delete();
@@ -174,7 +152,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
     }
 
     @Test
-    public void fileHyperlinkConfirmationOpensChooserWithReadOnlyContentGrant() throws Exception {
+    public void fileHyperlinkOpenDirectlyOpensChooserWithReadOnlyContentGrant() throws Exception {
         TermuxActivity activity = buildActivity();
         TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
@@ -188,15 +166,11 @@ public class TermuxTerminalViewClientHyperlinkTest {
             prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
 
-            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
-            Assert.assertNotNull(dialog);
-            Assert.assertEquals(target.getCanonicalPath(), Shadows.shadowOf(dialog).getMessage().toString());
-            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-            Shadows.shadowOf(Looper.getMainLooper()).idle();
-
             Intent started = shadowActivity.getNextStartedActivity();
             Assert.assertNotNull(started);
             Assert.assertEquals(Intent.ACTION_CHOOSER, started.getAction());
+            Assert.assertSame("Open must not show a second confirmation dialog",
+                prompt, ShadowAlertDialog.getLatestAlertDialog());
             Uri contentUri = TerminalHyperlinkOpener.contentUriFor(target.getCanonicalFile());
             assertReadOnlyGrant(started, contentUri);
             Intent view = started.getParcelableExtra(Intent.EXTRA_INTENT);
@@ -219,7 +193,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
     }
 
     @Test
-    public void directoryHyperlinkConfirmationOpensFileManagerWithReadOnlyGrant() throws Exception {
+    public void directoryHyperlinkOpenDirectlyOpensFileManagerWithReadOnlyGrant() throws Exception {
         TermuxActivity activity = buildActivity();
         TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
@@ -233,16 +207,12 @@ public class TermuxTerminalViewClientHyperlinkTest {
             prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
 
-            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
-            Assert.assertNotNull(dialog);
-            Assert.assertEquals(target.getCanonicalPath(), Shadows.shadowOf(dialog).getMessage().toString());
-            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-            Shadows.shadowOf(Looper.getMainLooper()).idle();
-
             Intent started = shadowActivity.getNextStartedActivity();
             Assert.assertNotNull(started);
             Assert.assertEquals(Intent.ACTION_VIEW, started.getAction());
             Assert.assertEquals(DocumentsContract.Document.MIME_TYPE_DIR, started.getType());
+            Assert.assertSame("Open must not show a second confirmation dialog",
+                prompt, ShadowAlertDialog.getLatestAlertDialog());
             Uri contentUri = TerminalHyperlinkOpener.contentUriFor(target.getCanonicalFile());
             Assert.assertEquals(contentUri, started.getData());
             assertReadOnlyGrant(started, contentUri);
@@ -297,7 +267,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
     }
 
     @Test
-    public void hyperlinkPromptOpenRunsConfirmationFlowBeforeLaunching() {
+    public void hyperlinkPromptOpenLaunchesWithoutSecondDialog() {
         TermuxActivity activity = buildActivity();
         TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
@@ -309,21 +279,13 @@ public class TermuxTerminalViewClientHyperlinkTest {
             Shadows.shadowOf(prompt).getMessage().toString());
         prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
-        Assert.assertNull("Confirmation must be required after prompt Open",
-            shadowActivity.peekNextStartedActivity());
-
-        AlertDialog confirm = ShadowAlertDialog.getLatestAlertDialog();
-        Assert.assertNotNull(confirm);
-        Assert.assertNotSame(prompt, confirm);
-        Assert.assertEquals("https://example.com/prompt-open",
-            Shadows.shadowOf(confirm).getMessage().toString());
-        confirm.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
 
         Intent started = shadowActivity.getNextStartedActivity();
         Assert.assertNotNull(started);
         Assert.assertEquals(Intent.ACTION_VIEW, started.getAction());
         Assert.assertEquals("https://example.com/prompt-open", started.getData().toString());
+        Assert.assertSame("Open must not show a second confirmation dialog",
+            prompt, ShadowAlertDialog.getLatestAlertDialog());
     }
 
     @Test
@@ -341,6 +303,7 @@ public class TermuxTerminalViewClientHyperlinkTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         Assert.assertEquals("No app can open this link.", ShadowToast.getTextOfLatestToast());
         Assert.assertNull(shadowActivity.peekNextStartedActivity());
+        Assert.assertSame(prompt, ShadowAlertDialog.getLatestAlertDialog());
     }
 
     @Test

@@ -264,14 +264,11 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 showHyperlinkFailureToast();
                 return;
             }
-            final String resolvedTarget = file.getAbsolutePath();
-            showHyperlinkConfirmationDialog(resolvedTarget,
-                () -> TerminalHyperlinkOpener.openLocalFile(mActivity, file));
+            TerminalHyperlinkOpener.openLocalFile(mActivity, file);
             return;
         }
 
-        final String normalizedUri = result.getNormalizedUri();
-        showHyperlinkConfirmationDialog(normalizedUri, () -> ShareUtils.openUrl(mActivity, normalizedUri));
+        ShareUtils.openUrl(mActivity, result.getNormalizedUri());
     }
 
     @Override
@@ -312,15 +309,6 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             if (mHyperlinkActionsDialog.isShowing()) mHyperlinkActionsDialog.dismiss();
             mHyperlinkActionsDialog = null;
         }
-    }
-
-    private void showHyperlinkConfirmationDialog(final String target, final Runnable openAction) {
-        new AlertDialog.Builder(mActivity)
-            .setTitle(R.string.title_open_hyperlink)
-            .setMessage(target)
-            .setPositiveButton(R.string.action_open_hyperlink, (dialog, which) -> openAction.run())
-            .setNegativeButton(android.R.string.cancel, null)
-            .show();
     }
 
     @Override
