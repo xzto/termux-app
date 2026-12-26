@@ -14,20 +14,27 @@ public final class TerminalThemeStore {
 
     private final File mThemesDir;
     private final File mColorsPropertiesFile;
+    private final File mAllowedRoot;
 
     public TerminalThemeStore(@NonNull File themesDir, @NonNull File colorsPropertiesFile) {
+        this(themesDir, colorsPropertiesFile, null);
+    }
+
+    public TerminalThemeStore(@NonNull File themesDir, @NonNull File colorsPropertiesFile,
+                              @Nullable File allowedRoot) {
         mThemesDir = themesDir;
         mColorsPropertiesFile = colorsPropertiesFile;
+        mAllowedRoot = allowedRoot;
     }
 
     @NonNull
     public List<TerminalTheme.ThemeInfo> listForMode(@NonNull TerminalTheme.Mode mode) {
-        return TerminalTheme.listThemesForMode(mThemesDir, mode);
+        return TerminalTheme.listThemesForMode(mThemesDir, mode, mAllowedRoot);
     }
 
     @Nullable
     public TerminalTheme.ColorsPropertiesMetadata readMetadata() {
-        return TerminalTheme.readColorsPropertiesMetadata(mColorsPropertiesFile);
+        return TerminalTheme.readColorsPropertiesMetadata(mColorsPropertiesFile, mAllowedRoot);
     }
 
     /** Update or remove a theme key in place, preserving concrete entries and unrelated keys. */

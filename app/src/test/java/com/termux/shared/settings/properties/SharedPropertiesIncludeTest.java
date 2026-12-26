@@ -289,6 +289,47 @@ public class SharedPropertiesIncludeTest {
     }
 
     @Test
+    public void symlinkedPropertiesAndIncludesInsideAllowedRootOnly() throws Exception {
+        File rootDir = newDir();
+        File outsideDir = newDir();
+        File allowedRoot = new File(rootDir, "files");
+        File termuxDir = new File(allowedRoot, "home/.termux");
+        File dotfiles = new File(allowedRoot, "home/dotfiles/termux");
+        Assert.assertTrue(termuxDir.mkdirs());
+        Assert.assertTrue(dotfiles.mkdirs());
+        File includedTarget = write(dotfiles, "extra.properties", "included=yes\n");
+        File includedLink = new File(termuxDir, "extra.properties");
+        File outsideInclude = write(outsideDir, "outside.properties", "outside=no\n");
+        File escapingInclude = new File(termuxDir, "escaping.properties");
+        try {
+            Files.createSymbolicLink(includedLink.toPath(), includedTarget.toPath());
+            Files.createSymbolicLink(escapingInclude.toPath(), outsideInclude.toPath());
+        } catch (UnsupportedOperationException | java.io.IOException e) {
+            Assume.assumeNoException(e);
+        }
+        File rootTarget = write(dotfiles, "termux.properties",
+            "base=yes\ninclude = extra.properties\ninclude = escaping.properties\n");
+        File rootLink = new File(termuxDir, "termux.properties");
+        File outsideRoot = write(outsideDir, "termux.properties", "outsideRoot=no\n");
+        File escapingRootLink = new File(termuxDir, "escaping-root.properties");
+        try {
+            Files.createSymbolicLink(rootLink.toPath(), rootTarget.toPath());
+            Files.createSymbolicLink(escapingRootLink.toPath(), outsideRoot.toPath());
+        } catch (UnsupportedOperationException | java.io.IOException e) {
+            Assume.assumeNoException(e);
+        }
+
+        Properties properties = SharedProperties.getPropertiesFromFile(null, rootLink, null, allowedRoot);
+        Assert.assertNotNull(properties);
+        Assert.assertEquals("yes", properties.getProperty("base"));
+        Assert.assertEquals("yes", properties.getProperty("included"));
+        Assert.assertNull(properties.getProperty("outside"));
+
+        Assert.assertNull(SharedProperties.getPropertiesFromFile(null, escapingRootLink, null, allowedRoot));
+        Assert.assertNull(SharedProperties.getPropertiesFromFile(null, rootLink, null, outsideDir));
+    }
+
+    @Test
     public void uriAndShellExpansionIncludesAreIgnored() throws Exception {
         File dir = newDir();
         File fileTarget = write(dir, "file-target.properties", "fileUri=no\n");

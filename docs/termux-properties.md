@@ -36,9 +36,12 @@ include: extra/keys.properties
 Termux reads included files from the local filesystem only. It never performs network
 access, runs a shell, follows URLs, creates files, or opens dialogs for an include.
 
-An include is logged and ignored when it is:
+The primary and secondary `termux.properties` files may be symlinks when their canonical
+target stays inside the Termux app files directory. An include is logged and ignored when
+it is:
 
-- missing, unreadable, or not a regular local file (directories and symlinks are rejected);
+- missing, unreadable, or not a regular local file (directories are rejected; a symlink
+  is accepted only when its canonical target stays inside the Termux app files directory);
 - a URI/URL, or starts with shell-expansion syntax (`~`, `$` or a backtick);
 - cyclic, detected using canonical paths against the active include chain (including
   symlink-resolved paths);
@@ -204,9 +207,13 @@ selection=#4a4a5a
   background luminance, otherwise from `night-mode-terminal`. A comment-only file is
   an explicit reset to the built-in palette for the resolved terminal mode.
 
-The size limit, safe path validation and read-before-replace behavior for theme files
-remain unchanged. See [Termux:Styling compatibility](termux-styling-compatibility.md)
-for the shared file contract and its signing-key caveat.
+The 16 KiB size limit, safe name/path validation, bounded reads and read-before-replace
+behavior for theme files remain unchanged. Theme files in `~/.termux/themes/`,
+`colors.properties`, `termux.properties` (and its includes) and `font.ttf` may be
+symlinks when their canonical target stays inside the Termux app files directory (for
+example `~/dotfiles/...`); a symlink whose target escapes that directory is rejected.
+See [Termux:Styling compatibility](termux-styling-compatibility.md) for the shared file
+contract and its signing-key caveat.
 
 ## Editing and settings
 

@@ -6,6 +6,7 @@ import androidx.annotation.Nullable;
 import com.termux.shared.file.FileUtils;
 import com.termux.shared.file.filesystem.FileType;
 import com.termux.shared.logger.Logger;
+import com.termux.terminal.ConfigFilePolicy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -34,20 +35,33 @@ final class PropertiesFileLoader {
     private final Properties mProperties = new Properties();
     private final Set<String> mMultiValueKeys;
     private final Set<String> mActiveCanonicalPaths = new HashSet<>();
+    private final File mAllowedCanonicalRoot;
     private long mTotalBytesRead;
 
-    private PropertiesFileLoader(@NonNull Set<String> multiValueKeys) {
+    private PropertiesFileLoader(@NonNull Set<String> multiValueKeys, @Nullable File allowedRoot) {
         mMultiValueKeys = multiValueKeys;
+        mAllowedCanonicalRoot = ConfigFilePolicy.canonicalRoot(allowedRoot);
     }
 
     @NonNull
     static Properties load(@NonNull File propertiesFile) throws IOException {
-        return load(propertiesFile, Collections.emptySet());
+        return load(propertiesFile, Collections.emptySet(), null);
     }
 
     @NonNull
     static Properties load(@NonNull File propertiesFile, @NonNull Set<String> multiValueKeys) throws IOException {
-        PropertiesFileLoader loader = new PropertiesFileLoader(multiValueKeys);
+        return load(propertiesFile, multiValueKeys, null);
+    }
+
+    @NonNull
+    static Properties load(@NonNull File propertiesFile, @NonNull Set<String> multiValueKeys,
+                           @Nullable File allowedRoot) throws IOException {
+        PropertiesFileLoader loader = new PropertiesFileLoader(multiValueKeys, allowedRoot);
+        if (loader.mAllowedCanonicalRoot != null
+            && ConfigFilePolicy.resolveAllowedFile(propertiesFile, allowedRoot) == null) {
+            throw new IOException("Properties file is not an allowed regular file: \""
+                + propertiesFile.getPath() + "\"");
+        }
         loader.loadFileContents(propertiesFile, propertiesFile.getCanonicalPath(), 0, loader.mProperties);
         return loader.mProperties;
     }
@@ -168,13 +182,19 @@ final class PropertiesFileLoader {
             return;
         }
 
-        if (symlink) {
+        if (mAllowedCanonicalRoot != null) {
+            if (!ConfigFilePolicy.isInside(new File(canonicalPath), mAllowedCanonicalRoot)) {
+                Logger.logWarn(LOG_TAG, "Ignoring include \"" + includeFile.getPath() + "\" in \""
+                    + includingFile.getAbsolutePath() + "\": target is outside the allowed directory");
+                return;
+            }
+        } else if (symlink) {
             Logger.logWarn(LOG_TAG, "Ignoring include \"" + includeFile.getPath() + "\" in \""
                 + includingFile.getAbsolutePath() + "\": symlinks are not supported");
             return;
         }
 
-        FileType fileType = FileUtils.getFileType(includeFile.getPath(), false);
+        FileType fileType = FileUtils.getFileType(includeFile.getPath(), mAllowedCanonicalRoot != null);
         if (fileType != FileType.REGULAR) {
             Logger.logWarn(LOG_TAG, "Ignoring include \"" + includeFile.getPath() + "\" in \""
                 + includingFile.getAbsolutePath() + "\": not a regular file (" + fileType.getName() + ")");

@@ -37,7 +37,11 @@ built-in palette.
   - `theme-light` / `theme-dark` select a light or dark scheme file or a
     built-in name (`builtin-light`, `builtin-dark`);
   - `mode=light|dark` declares a file's mode;
-  - optional `selection=#...` sets the opaque selection background.
+  - optional `selection=#...` sets the opaque selection background;
+  - theme files in `~/.termux/themes/` may be symlinks when their canonical target
+    stays inside the Termux app files directory (for example `~/dotfiles/...`);
+    symlinks escaping that directory are rejected. `colors.properties`,
+    `termux.properties` and `font.ttf` follow the same symlink containment rule.
 - `night-mode-terminal` in `termux.properties` controls the terminal
   light/dark palette independently of UI `night-mode`. Values are
   `light`, `dark`, `system` and `follow-ui`; unset or invalid values default
@@ -79,8 +83,11 @@ been built or installed. The fork's consumer-side file contract was exercised
 on the x86_64 API 33 lab: `colors.properties` theme keys with Catppuccin
 Latte/Mocha, `mode` filtering, `night-mode-terminal` light/dark reporting,
 concrete-scheme fallback, comment-only Default reset, and the settings theme
-pickers/warnings. Selection rendering was visually confirmed in both light and
-dark mode by the user on the x86_64 API 33 device; automated pixel-level
-selection contrast tests remain JVM-only, and ARM64 runtime is unverified. Treat
+pickers/warnings. Symlinked theme files, `colors.properties`, `termux.properties` and
+an included properties file inside the Termux files directory were verified on the
+x86_64 API 33 lab, along with rejection of an escaping theme symlink. Selection
+rendering was visually confirmed in both light and dark mode by the user on the
+x86_64 API 33 device; automated pixel-level selection contrast tests remain JVM-only,
+and ARM64 runtime is unverified. Treat
 Termux:Styling interoperability above as the intended file contract, not a tested
 integration.

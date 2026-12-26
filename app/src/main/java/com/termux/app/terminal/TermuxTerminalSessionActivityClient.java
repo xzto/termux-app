@@ -29,6 +29,7 @@ import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.io.BellHandler;
 import com.termux.shared.logger.Logger;
+import com.termux.terminal.ConfigFilePolicy;
 import com.termux.terminal.TerminalClipboardRequest;
 import com.termux.terminal.TerminalColors;
 import com.termux.terminal.TerminalNotification;
@@ -739,7 +740,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     public void checkForFontAndColors() {
         try {
-            File fontFile = getFontFile();
+            File fontFile = ConfigFilePolicy.resolveAllowedFile(getFontFile(),
+                TermuxConstants.TERMUX_FILES_DIR);
             TermuxAppSharedProperties properties = mActivity.getProperties();
             TerminalThemes.Result theme = TerminalThemes.apply(mActivity,
                 properties != null ? properties.getProperties(true) : null);
@@ -755,7 +757,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             updateBackgroundColor();
             updateExtraKeysColors();
 
-            final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
+            final Typeface newTypeface = (fontFile != null && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
             mTerminalTypeface = newTypeface;
             mActivity.getTerminalView().setTypeface(newTypeface);
             updateExtraKeysTypeface();

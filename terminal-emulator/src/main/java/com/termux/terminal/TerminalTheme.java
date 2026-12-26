@@ -147,6 +147,16 @@ public final class TerminalTheme {
      * missing/unreadable themes.
      */
     public static File resolveThemeFile(File themesDir, String rawName) {
+        return resolveThemeFile(themesDir, rawName, null);
+    }
+
+    /**
+     * Resolve a theme name like {@link #resolveThemeFile(File, String)}, additionally allowing a
+     * symlinked theme file whose canonical target stays inside {@code allowedRoot} (for example
+     * the Termux home directory for dotfiles). A null root keeps strict themes-directory
+     * containment.
+     */
+    public static File resolveThemeFile(File themesDir, String rawName, File allowedRoot) {
         if (themesDir == null || rawName == null) return null;
         String trimmed = rawName.trim();
         if (isBuiltinThemeName(trimmed)) return null;
@@ -155,10 +165,11 @@ public final class TerminalTheme {
         try {
             File canonicalDir = themesDir.getCanonicalFile();
             if (!canonicalDir.isDirectory()) return null;
+            File canonicalRoot = ConfigFilePolicy.canonicalRoot(allowedRoot);
             File candidate = new File(canonicalDir, fileName).getCanonicalFile();
-            String dirPrefix = canonicalDir.getPath();
-            if (!dirPrefix.endsWith(File.separator)) dirPrefix += File.separator;
-            if (!candidate.getPath().startsWith(dirPrefix)) return null;
+            if (!ConfigFilePolicy.isInside(candidate, canonicalDir)
+                && (canonicalRoot == null
+                    || !ConfigFilePolicy.isInside(candidate, canonicalRoot))) return null;
             if (!candidate.isFile() || !candidate.canRead()) return null;
             long length = candidate.length();
             if (length < 0 || length > MAX_THEME_FILE_BYTES) return null;
@@ -174,9 +185,19 @@ public final class TerminalTheme {
      * @param terminalDark resolved terminal light/dark mode passed by the app layer
      */
     public static Resolution resolve(File themesDir, File colorsPropertiesFile, boolean terminalDark) {
+        return resolve(themesDir, colorsPropertiesFile, terminalDark, null);
+    }
+
+    /**
+     * Resolve the terminal palette like {@link #resolve(File, File, boolean)} with an allowed
+     * symlink target root; see {@link #resolveThemeFile(File, String, File)}.
+     */
+    public static Resolution resolve(File themesDir, File colorsPropertiesFile, boolean terminalDark,
+                                     File allowedRoot) {
         List<String> warnings = new ArrayList<>();
         Mode terminalMode = terminalDark ? Mode.DARK : Mode.LIGHT;
-        ParsedFile root = readParsedFile(colorsPropertiesFile);
+        ParsedFile root = readParsedFile(
+            ConfigFilePolicy.resolveAllowedFile(colorsPropertiesFile, allowedRoot));
         if (root == null) {
             return new Resolution(TerminalColorScheme.builtinColors(terminalDark), terminalMode,
                 false, false, warnings);
@@ -192,7 +213,8 @@ public final class TerminalTheme {
             }
 
             String selectedName = terminalDark ? root.themeDark : root.themeLight;
-            ResolvedTheme theme = resolveSelectedTheme(themesDir, selectedName, terminalMode, warnings);
+            ResolvedTheme theme = resolveSelectedTheme(themesDir, allowedRoot, selectedName,
+                terminalMode, warnings);
             if (theme != null) {
                 return new Resolution(theme.colors, theme.mode, theme.mismatch, coexistence, warnings);
             }
@@ -216,6 +238,11 @@ public final class TerminalTheme {
 
     /** List selectable themes: safe, bounded, parseable files in themesDir plus both builtins. */
     public static List<ThemeInfo> listThemes(File themesDir) {
+        return listThemes(themesDir, null);
+    }
+
+    /** List selectable themes with an allowed symlink target root. */
+    public static List<ThemeInfo> listThemes(File themesDir, File allowedRoot) {
         List<ThemeInfo> files = new ArrayList<>();
         if (themesDir != null && themesDir.isDirectory()) {
             File[] children = themesDir.listFiles();
@@ -226,7 +253,7 @@ public final class TerminalTheme {
                     String name = fileName.substring(0,
                         fileName.length() - THEME_FILE_EXTENSION.length());
                     if (isBuiltinThemeName(name)) continue;
-                    File file = resolveThemeFile(themesDir, name);
+                    File file = resolveThemeFile(themesDir, name, allowedRoot);
                     if (file == null) continue;
                     ParsedFile parsed = readParsedFile(file);
                     if (parsed == null) continue;
@@ -250,9 +277,14 @@ public final class TerminalTheme {
 
     /** List themes valid for a light/dark picker; unmarked legacy files appear in both. */
     public static List<ThemeInfo> listThemesForMode(File themesDir, Mode mode) {
+        return listThemesForMode(themesDir, mode, null);
+    }
+
+    /** List themes for a picker with an allowed symlink target root. */
+    public static List<ThemeInfo> listThemesForMode(File themesDir, Mode mode, File allowedRoot) {
         if (mode == null) return Collections.emptyList();
         List<ThemeInfo> filtered = new ArrayList<>();
-        for (ThemeInfo info : listThemes(themesDir)) {
+        for (ThemeInfo info : listThemes(themesDir, allowedRoot)) {
             if (info.declaredMode == null || info.declaredMode == mode) filtered.add(info);
         }
         return Collections.unmodifiableList(filtered);
@@ -263,7 +295,14 @@ public final class TerminalTheme {
      * oversized, unreadable or invalid.
      */
     public static ColorsPropertiesMetadata readColorsPropertiesMetadata(File colorsPropertiesFile) {
-        ParsedFile parsed = readParsedFile(colorsPropertiesFile);
+        return readColorsPropertiesMetadata(colorsPropertiesFile, null);
+    }
+
+    /** Read settings metadata from colors.properties with an allowed symlink target root. */
+    public static ColorsPropertiesMetadata readColorsPropertiesMetadata(File colorsPropertiesFile,
+                                                                        File allowedRoot) {
+        ParsedFile parsed = readParsedFile(
+            ConfigFilePolicy.resolveAllowedFile(colorsPropertiesFile, allowedRoot));
         if (parsed == null) return null;
         boolean hasThemeKeys = parsed.hasThemeLight || parsed.hasThemeDark;
         return new ColorsPropertiesMetadata(
@@ -277,12 +316,17 @@ public final class TerminalTheme {
 
     /** Load a named theme file using its declared mode, defaulting to dark when unmarked. */
     public static int[] loadThemeColors(File themesDir, String rawName) {
+        return loadThemeColors(themesDir, rawName, null);
+    }
+
+    /** Load a named theme file with an allowed symlink target root. */
+    public static int[] loadThemeColors(File themesDir, String rawName, File allowedRoot) {
         if (rawName == null) return null;
         String name = rawName.trim();
         if (isBuiltinThemeName(name)) {
             return TerminalColorScheme.builtinColors(BUILTIN_DARK.equals(name));
         }
-        File file = resolveThemeFile(themesDir, name);
+        File file = resolveThemeFile(themesDir, name, allowedRoot);
         if (file == null) return null;
         ParsedFile parsed = readParsedFile(file);
         if (parsed == null) return null;
@@ -295,7 +339,13 @@ public final class TerminalTheme {
      * invalid, leaving the caller to fall back without mutating the current palette.
      */
     public static int[] loadColorsFile(File file) {
-        ParsedFile parsed = readParsedFile(file);
+        return loadColorsFile(file, null);
+    }
+
+    /** Load a colors.properties file with an allowed symlink target root. */
+    public static int[] loadColorsFile(File file, File allowedRoot) {
+        ParsedFile parsed = readParsedFile(
+            ConfigFilePolicy.resolveAllowedFile(file, allowedRoot));
         return parsed == null ? null : buildConcreteColors(parsed, true);
     }
 
@@ -368,7 +418,8 @@ public final class TerminalTheme {
         return terminalDark ? Mode.DARK : Mode.LIGHT;
     }
 
-    private static ResolvedTheme resolveSelectedTheme(File themesDir, String rawName, Mode slotMode,
+    private static ResolvedTheme resolveSelectedTheme(File themesDir, File allowedRoot,
+                                                      String rawName, Mode slotMode,
                                                       List<String> warnings) {
         if (rawName == null) return null;
         String name = rawName.trim();
@@ -382,7 +433,7 @@ public final class TerminalTheme {
                 builtinMode, mismatch);
         }
 
-        File file = resolveThemeFile(themesDir, name);
+        File file = resolveThemeFile(themesDir, name, allowedRoot);
         if (file == null) return null;
         ParsedFile parsed = readParsedFile(file);
         if (parsed == null) return null;

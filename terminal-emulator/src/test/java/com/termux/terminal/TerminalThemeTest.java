@@ -142,6 +142,84 @@ public class TerminalThemeTest {
     }
 
     @Test
+    public void allowsSymlinkedThemesInsideAllowedRootOnly() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File home = new File(files.dir, "home");
+            File themes = new File(home, ".termux/themes");
+            themes.mkdirs();
+            files.write("home/dotfiles/termux/.termux/themes/mocha.properties",
+                "mode=dark\n" + theme("#123456", "#1e1e2e", "#abcdef", "#45475a"));
+            Files.createSymbolicLink(new File(themes, "mocha.properties").toPath(),
+                new File(home, "dotfiles/termux/.termux/themes/mocha.properties").toPath());
+            files.write("outside.properties",
+                theme("#ffffff", "#000000", "#111111", "#222222"));
+            Files.createSymbolicLink(new File(themes, "escape.properties").toPath(),
+                new File(files.dir, "outside.properties").toPath());
+            File directoryTarget = new File(home, "dir-theme");
+            directoryTarget.mkdirs();
+            Files.createSymbolicLink(new File(themes, "dir.properties").toPath(),
+                directoryTarget.toPath());
+            files.write("home/oversized.properties",
+                repeat('x', TerminalTheme.MAX_THEME_FILE_BYTES + 1));
+            Files.createSymbolicLink(new File(themes, "oversized.properties").toPath(),
+                new File(home, "oversized.properties").toPath());
+            File unreadable = files.write("home/unreadable.properties",
+                theme("#ffffff", "#000000", "#111111", "#222222"));
+            Files.createSymbolicLink(new File(themes, "unreadable.properties").toPath(),
+                unreadable.toPath());
+            File colors = files.write("home/colors.properties", "theme-dark=mocha\n");
+            files.write("home/dotfiles/termux/.termux/colors.properties", "theme-dark=mocha\n");
+            File symlinkedColors = new File(home, ".termux/colors.properties");
+            Files.createSymbolicLink(symlinkedColors.toPath(),
+                new File(home, "dotfiles/termux/.termux/colors.properties").toPath());
+            File outsideColors = files.write("outside-colors.properties", "color0=#112233\n");
+            File escapingColors = new File(home, ".termux/colors-escape.properties");
+            Files.createSymbolicLink(escapingColors.toPath(), outsideColors.toPath());
+
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "mocha"));
+            Assert.assertNotNull(TerminalTheme.resolveThemeFile(themes, "mocha", home));
+            int[] colorsLoaded = TerminalTheme.loadThemeColors(themes, "mocha", home);
+            Assert.assertNotNull(colorsLoaded);
+            Assert.assertEquals(0xff1e1e2e, colorsLoaded[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertEquals(0xff45475a, colorsLoaded[0]);
+            TerminalTheme.Resolution resolution = TerminalTheme.resolve(themes, colors, true, home);
+            Assert.assertEquals(0xff1e1e2e, resolution.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            TerminalTheme.Resolution symlinkColors = TerminalTheme.resolve(themes, symlinkedColors, true, home);
+            Assert.assertEquals(0xff1e1e2e, symlinkColors.colors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            Assert.assertNotNull(TerminalTheme.readColorsPropertiesMetadata(symlinkedColors, home));
+            Assert.assertNull(TerminalTheme.readColorsPropertiesMetadata(escapingColors, home));
+            Assert.assertNotNull(TerminalTheme.loadColorsFile(symlinkedColors, home));
+            Assert.assertNull(TerminalTheme.loadColorsFile(escapingColors, home));
+            TerminalTheme.Resolution escapedColors = TerminalTheme.resolve(themes, escapingColors, true, home);
+            Assert.assertArrayEquals(builtinDark(), escapedColors.colors);
+
+            List<String> legacyNames = names(TerminalTheme.listThemes(themes));
+            Assert.assertFalse(legacyNames.contains("mocha"));
+            List<String> allowedNames = names(TerminalTheme.listThemes(themes, home));
+            Assert.assertTrue(allowedNames.contains("mocha"));
+            Assert.assertFalse(allowedNames.contains("escape"));
+            Assert.assertFalse(allowedNames.contains("dir"));
+            Assert.assertFalse(allowedNames.contains("oversized"));
+            Assert.assertTrue(names(TerminalTheme.listThemesForMode(themes, TerminalTheme.Mode.DARK, home))
+                .contains("mocha"));
+
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "escape", home));
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "dir", home));
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "oversized", home));
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "../outside", home));
+            try {
+                Assert.assertTrue(unreadable.setReadable(false, false));
+                Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "unreadable", home));
+            } finally {
+                unreadable.setReadable(true, false);
+            }
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
     public void parsesValidThemeAndRejectsInvalidContent() throws Exception {
         TempFiles files = new TempFiles();
         try {

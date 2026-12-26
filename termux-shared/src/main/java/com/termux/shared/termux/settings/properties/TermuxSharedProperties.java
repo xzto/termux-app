@@ -49,9 +49,11 @@ public abstract class TermuxSharedProperties {
         // Properties files must be searched everytime since no file may exist when constructor is
         // called or a higher priority file may have been created afterward. Otherwise, if no file
         // was found, then default props would keep loading, since mSharedProperties would be null. #2836
-        mPropertiesFile = SharedProperties.getPropertiesFileFromList(mPropertiesFilePaths, LOG_TAG);
+        mPropertiesFile = SharedProperties.getPropertiesFileFromList(mPropertiesFilePaths, LOG_TAG,
+            TermuxConstants.TERMUX_FILES_DIR);
         mSharedProperties = null;
-        mSharedProperties = new SharedProperties(mContext, mPropertiesFile, mPropertiesList, mSharedPropertiesParser);
+        mSharedProperties = new SharedProperties(mContext, mPropertiesFile, mPropertiesList,
+            mSharedPropertiesParser, TermuxConstants.TERMUX_FILES_DIR);
 
         mSharedProperties.loadPropertiesFromDisk();
         dumpPropertiesToLog();
@@ -203,8 +205,9 @@ public abstract class TermuxSharedProperties {
      */
     public static Object getTermuxInternalPropertyValue(Context context, String key) {
         return SharedProperties.getInternalProperty(context,
-            SharedProperties.getPropertiesFileFromList(TermuxConstants.TERMUX_PROPERTIES_FILE_PATHS_LIST, LOG_TAG),
-            key, new SharedPropertiesParserClient());
+            SharedProperties.getPropertiesFileFromList(TermuxConstants.TERMUX_PROPERTIES_FILE_PATHS_LIST,
+                LOG_TAG, TermuxConstants.TERMUX_FILES_DIR),
+            key, new SharedPropertiesParserClient(), TermuxConstants.TERMUX_FILES_DIR);
     }
 
     /**

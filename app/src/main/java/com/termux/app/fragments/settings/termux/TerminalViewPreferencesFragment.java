@@ -38,7 +38,8 @@ public class TerminalViewPreferencesFragment extends PreferenceFragmentCompat {
 
     private void configureThemePreferences(Context context) {
         TerminalThemeStore store = new TerminalThemeStore(
-            TermuxConstants.TERMUX_THEMES_DIR, TermuxConstants.TERMUX_COLOR_PROPERTIES_FILE);
+            TermuxConstants.TERMUX_THEMES_DIR, TermuxConstants.TERMUX_COLOR_PROPERTIES_FILE,
+            TermuxConstants.TERMUX_FILES_DIR);
         List<ThemePreference> themePreferences = new ArrayList<>();
         addThemePreference(context, store, themePreferences, "theme-light",
             TerminalTheme.PROPERTY_THEME_LIGHT, TerminalTheme.Mode.LIGHT);

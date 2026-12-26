@@ -39,13 +39,24 @@ public final class TerminalThemes {
 
     public static Result apply(Context context, Properties termuxProperties,
                                File themesDir, File fallbackColorsFile) {
+        return apply(context, termuxProperties, themesDir, fallbackColorsFile,
+            TermuxConstants.TERMUX_FILES_DIR);
+    }
+
+    public static Result apply(Context context, Properties termuxProperties,
+                               File themesDir, File fallbackColorsFile, File allowedRoot) {
         boolean dark = resolveTerminalDark(context, termuxProperties);
-        return apply(themesDir, fallbackColorsFile, dark);
+        return apply(themesDir, fallbackColorsFile, dark, allowedRoot);
     }
 
     public static Result apply(File themesDir, File colorsPropertiesFile, boolean terminalDark) {
+        return apply(themesDir, colorsPropertiesFile, terminalDark, null);
+    }
+
+    public static Result apply(File themesDir, File colorsPropertiesFile, boolean terminalDark,
+                               File allowedRoot) {
         TerminalTheme.Resolution resolution = TerminalTheme.resolve(
-            themesDir, colorsPropertiesFile, terminalDark);
+            themesDir, colorsPropertiesFile, terminalDark, allowedRoot);
         for (String warning : resolution.warnings) {
             Logger.logWarn(LOG_TAG, warning);
         }

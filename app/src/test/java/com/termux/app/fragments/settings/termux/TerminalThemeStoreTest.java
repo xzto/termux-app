@@ -124,6 +124,25 @@ public class TerminalThemeStoreTest {
     }
 
     @Test
+    public void listsSymlinkedThemesOnlyWithAllowedRoot() throws Exception {
+        File dir = tempDir();
+        File home = new File(dir, "home");
+        File themes = new File(home, ".termux/themes");
+        File colors = new File(home, ".termux/colors.properties");
+        write(new File(home, "dotfiles/termux/.termux/themes/mocha.properties"),
+            "mode=dark\nbackground=#000000\n");
+        themes.mkdirs();
+        Files.createSymbolicLink(new File(themes, "mocha.properties").toPath(),
+            new File(home, "dotfiles/termux/.termux/themes/mocha.properties").toPath());
+
+        TerminalThemeStore strict = new TerminalThemeStore(themes, colors);
+        Assert.assertFalse(names(strict.listForMode(TerminalTheme.Mode.DARK)).contains("mocha"));
+
+        TerminalThemeStore store = new TerminalThemeStore(themes, colors, home);
+        Assert.assertTrue(names(store.listForMode(TerminalTheme.Mode.DARK)).contains("mocha"));
+    }
+
+    @Test
     public void rejectsOversizedColorsPropertiesWithoutChangingFile() throws Exception {
         File dir = tempDir();
         StringBuilder content = new StringBuilder("color0=#112233\n");

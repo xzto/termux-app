@@ -12,6 +12,7 @@ import com.google.common.primitives.Primitives;
 import com.termux.shared.file.FileUtils;
 import com.termux.shared.file.filesystem.FileType;
 import com.termux.shared.logger.Logger;
+import com.termux.terminal.ConfigFilePolicy;
 
 import java.io.File;
 import java.util.Collections;
@@ -62,6 +63,7 @@ public class SharedProperties {
     private final File mPropertiesFile;
     private final Set<String> mPropertiesList;
     private final SharedPropertiesParser mSharedPropertiesParser;
+    private final File mAllowedRoot;
 
     private final Object mLock = new Object();
 
@@ -92,10 +94,15 @@ public class SharedProperties {
      * @param sharedPropertiesParser The implementation of the {@link SharedPropertiesParser} interface.
      */
     public SharedProperties(@NonNull Context context, @Nullable File propertiesFile, Set<String> propertiesList, @NonNull SharedPropertiesParser sharedPropertiesParser) {
+        this(context, propertiesFile, propertiesList, sharedPropertiesParser, null);
+    }
+
+    public SharedProperties(@NonNull Context context, @Nullable File propertiesFile, Set<String> propertiesList, @NonNull SharedPropertiesParser sharedPropertiesParser, @Nullable File allowedRoot) {
         mContext = context.getApplicationContext();
         mPropertiesFile = propertiesFile;
         mPropertiesList = propertiesList;
         mSharedPropertiesParser = sharedPropertiesParser;
+        mAllowedRoot = allowedRoot;
 
         mProperties = new Properties();
         mMap = new HashMap<>();
@@ -161,7 +168,7 @@ public class SharedProperties {
                 if (mProperties == null) mProperties = new Properties();
                 return getPropertiesCopy(mProperties);
             } else {
-                return getPropertiesFromFile(mContext, mPropertiesFile, mSharedPropertiesParser);
+                return getPropertiesFromFile(mContext, mPropertiesFile, mSharedPropertiesParser, mAllowedRoot);
             }
         }
     }
@@ -229,6 +236,10 @@ public class SharedProperties {
      * raised while reading the file.
      */
     public static Properties getPropertiesFromFile(Context context, File propertiesFile, @Nullable SharedPropertiesParser sharedPropertiesParser) {
+        return getPropertiesFromFile(context, propertiesFile, sharedPropertiesParser, null);
+    }
+
+    public static Properties getPropertiesFromFile(Context context, File propertiesFile, @Nullable SharedPropertiesParser sharedPropertiesParser, @Nullable File allowedRoot) {
         Properties properties = new Properties();
 
         if (propertiesFile == null) {
@@ -241,7 +252,7 @@ public class SharedProperties {
             Set<String> multiValueKeys = sharedPropertiesParser != null
                 ? sharedPropertiesParser.getMultiValuePropertyKeys()
                 : Collections.emptySet();
-            properties = PropertiesFileLoader.load(propertiesFile, multiValueKeys);
+            properties = PropertiesFileLoader.load(propertiesFile, multiValueKeys, allowedRoot);
         } catch (Exception e) {
             if (context != null)
                 Toast.makeText(context, "Could not open properties file \"" + propertiesFile.getAbsolutePath() + "\": " + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -265,19 +276,37 @@ public class SharedProperties {
      * @return Returns the {@link File} object for Termux:Float app properties.
      */
     public static File getPropertiesFileFromList(List<String> propertiesFilePaths, @NonNull String logTag) {
+        return getPropertiesFileFromList(propertiesFilePaths, logTag, null);
+    }
+
+    public static File getPropertiesFileFromList(List<String> propertiesFilePaths, @NonNull String logTag,
+                                                 @Nullable File allowedRoot) {
         if (propertiesFilePaths == null || propertiesFilePaths.size() == 0)
             return null;
 
         for(String propertiesFilePath : propertiesFilePaths) {
             File propertiesFile = new File(propertiesFilePath);
 
-            // Symlinks **will not** be followed.
-            FileType fileType = FileUtils.getFileType(propertiesFilePath, false);
+            if (allowedRoot == null) {
+                // Symlinks **will not** be followed.
+                FileType fileType = FileUtils.getFileType(propertiesFilePath, false);
+                if (fileType == FileType.REGULAR) {
+                    if (propertiesFile.canRead())
+                        return propertiesFile;
+                    else
+                        Logger.logWarn(logTag, "Ignoring properties file at \"" + propertiesFilePath + "\" since it is not readable");
+                } else if (fileType != FileType.NO_EXIST) {
+                    Logger.logWarn(logTag, "Ignoring properties file at \"" + propertiesFilePath + "\" of type: \"" + fileType.getName() + "\"");
+                }
+                continue;
+            }
+
+            FileType fileType = FileUtils.getFileType(propertiesFilePath, true);
             if (fileType == FileType.REGULAR) {
-                if (propertiesFile.canRead())
-                    return propertiesFile;
-                else
-                    Logger.logWarn(logTag, "Ignoring properties file at \"" + propertiesFilePath + "\" since it is not readable");
+                File resolved = ConfigFilePolicy.resolveAllowedFile(propertiesFile, allowedRoot);
+                if (resolved != null)
+                    return resolved;
+                Logger.logWarn(logTag, "Ignoring properties file at \"" + propertiesFilePath + "\" since its target is outside the allowed directory or not readable");
             } else if (fileType != FileType.NO_EXIST) {
                 Logger.logWarn(logTag, "Ignoring properties file at \"" + propertiesFilePath + "\" of type: \"" + fileType.getName() + "\"");
             }
@@ -320,7 +349,11 @@ public class SharedProperties {
      * {@link SharedPropertiesParser#getInternalPropertyValueFromValue(Context,String,String)}.
      */
     public static Object getInternalProperty(Context context, File propertiesFile, String key, @NonNull SharedPropertiesParser sharedPropertiesParser) {
-        String value = (String) getDefaultIfNull(getPropertiesFromFile(context, propertiesFile, sharedPropertiesParser), new Properties()).get(key);
+        return getInternalProperty(context, propertiesFile, key, sharedPropertiesParser, null);
+    }
+
+    public static Object getInternalProperty(Context context, File propertiesFile, String key, @NonNull SharedPropertiesParser sharedPropertiesParser, @Nullable File allowedRoot) {
+        String value = (String) getDefaultIfNull(getPropertiesFromFile(context, propertiesFile, sharedPropertiesParser, allowedRoot), new Properties()).get(key);
 
         // Call the {@link SharedPropertiesParser#getInternalPropertyValueFromValue(Context,String,String)}
         // interface method to get the internal value to return.
