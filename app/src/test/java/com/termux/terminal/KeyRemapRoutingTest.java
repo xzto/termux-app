@@ -528,6 +528,62 @@ public class KeyRemapRoutingTest {
     }
 
     @Test
+    public void extraKeyPlainCharUsesRemapAndUnmatchedPassesThrough() throws Exception {
+        Harness harness = new Harness(true, "a=b");
+        clickExtraKey(harness.view, "a");
+        Assert.assertEquals(2, harness.backend.events.size());
+        TerminalKeyEvent press = harness.backend.events.get(0);
+        Assert.assertEquals(TerminalKeyEvent.Key.B, press.key);
+        Assert.assertEquals(TerminalKeyEvent.Action.PRESS, press.action);
+        Assert.assertEquals(0, press.mods);
+        Assert.assertArrayEquals(new byte[]{'b'}, press.getUtf8());
+        Assert.assertEquals(TerminalKeyEvent.Key.B, harness.backend.events.get(1).key);
+        Assert.assertEquals(TerminalKeyEvent.Action.RELEASE,
+            harness.backend.events.get(1).action);
+        Assert.assertTrue(harness.writes.isEmpty());
+
+        harness.clearOutput();
+        clickMacro(harness.view, "a");
+        Assert.assertEquals(2, harness.backend.events.size());
+        Assert.assertEquals(TerminalKeyEvent.Key.B, harness.backend.events.get(0).key);
+        Assert.assertTrue(harness.writes.isEmpty());
+
+        harness.clearOutput();
+        clickExtraKey(harness.view, "c");
+        Assert.assertTrue(harness.backend.events.isEmpty());
+        assertBytes(harness.writes, new byte[]{'c'});
+    }
+
+    @Test
+    public void extraKeyStickyModifiersUseActionRemaps() throws Exception {
+        Harness copy = new Harness(true, "ctrl+shift+c=copy");
+        clipboard(copy.activity).setPrimaryClip(ClipData.newPlainText("before", "before"));
+        selectText(copy.view, "selected");
+        copy.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
+        clickExtraKey(copy.view, "c");
+        Assert.assertEquals("selected", clipboardText(copy));
+        Assert.assertFalse(copy.view.isSelectingText());
+        Assert.assertTrue(copy.backend.events.isEmpty());
+        Assert.assertTrue(copy.writes.isEmpty());
+
+        Harness paste = new Harness(true, "ctrl+shift+v=paste");
+        clipboard(paste.activity).setPrimaryClip(ClipData.newPlainText("paste", "pasted"));
+        paste.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
+        clickExtraKey(paste.view, "v");
+        Assert.assertEquals(1, paste.backend.pasteCalls);
+        Assert.assertEquals("pasted", paste.backend.pastedText);
+        Assert.assertTrue(paste.backend.events.isEmpty());
+        Assert.assertTrue(paste.writes.isEmpty());
+
+        Harness alt = new Harness(true, "alt+e=ctrl+escape");
+        alt.enableExtraKeyModifiers(SpecialButton.ALT);
+        clickExtraKey(alt.view, "e");
+        assertPressAndRelease(alt, TerminalKeyEvent.Key.ESCAPE, TerminalKeyEvent.MOD_CTRL);
+        Assert.assertFalse(alt.isExtraKeyActive(SpecialButton.ALT));
+        Assert.assertTrue(alt.writes.isEmpty());
+    }
+
+    @Test
     public void extraKeyShiftTabSendsBackTabForJavaAndGhostty() throws Exception {
         for (boolean keyEncoding : new boolean[]{true}) {
             Harness harness = new Harness(keyEncoding, null);
@@ -871,6 +927,20 @@ public class KeyRemapRoutingTest {
             Assert.assertTrue(harness.backend.events.isEmpty());
             Assert.assertTrue(harness.writes.isEmpty());
         }
+    }
+
+    @Test
+    public void extraKeyStickyModifiersTriggerConfiguredShortcut() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
+        clickExtraKey(harness.view, "t");
+
+        Assert.assertEquals(Collections.singletonList(null), harness.sessionClient.added);
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
     }
 
     @Test

@@ -1294,18 +1294,25 @@ public final class TerminalView extends View {
         return true;
     }
 
-    /** Emit one extra-key tap through the session key encoder. */
-    public void sendExtraKey(int keyCode, int metaState) {
+    /** Run remaps and client shortcuts for a synthetic extra-key event; returns true if consumed. */
+    public boolean handleExtraKeyChord(int keyCode, int metaState) {
         KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
         if (handleRemappedKeyTap(keyCode, event)) {
             invalidate();
-            return;
+            return true;
         }
-        if (mClient.onKeyDown(keyCode, event, mTermSession)) {
+        if (mClient != null && mClient.onKeyDown(keyCode, event, mTermSession)) {
             mClient.onKeyUp(keyCode, event);
             invalidate();
-            return;
+            return true;
         }
+        return false;
+    }
+
+    /** Emit one extra-key tap through the session key encoder. */
+    public void sendExtraKey(int keyCode, int metaState) {
+        if (handleExtraKeyChord(keyCode, metaState)) return;
+        KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
         int keyMod = 0;
         if (event.isCtrlPressed() || mClient.readControlKey()) keyMod |= TerminalKeyEvent.MOD_CTRL;
         if (event.isAltPressed() || mClient.readAltKey()) keyMod |= TerminalKeyEvent.MOD_ALT;

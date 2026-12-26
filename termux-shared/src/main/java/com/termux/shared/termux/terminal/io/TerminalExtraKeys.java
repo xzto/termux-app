@@ -70,18 +70,23 @@ public class TerminalExtraKeys implements ExtraKeysView.IExtraKeysView {
         } else {
             TerminalSession terminalSession = mTerminalView.getCurrentSession();
             if (terminalSession != null && key.length() > 0
-                && key.codePointCount(0, key.length()) == 1 && (ctrlDown || altDown || shiftDown)) {
+                && key.codePointCount(0, key.length()) == 1) {
                 int codePoint = key.codePointAt(0);
                 int keyCode = AndroidKeyEventAdapter.keyCodeForPrintableChar(codePoint);
                 if (keyCode != 0) {
-                    int metaState = 0;
-                    if (ctrlDown) metaState |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
-                    if (altDown) metaState |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
-                    if (shiftDown || AndroidKeyEventAdapter.printableCharNeedsShift(codePoint))
-                        metaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
-                    if (fnDown) metaState |= KeyEvent.META_FUNCTION_ON;
-                    mTerminalView.sendExtraKey(keyCode, metaState);
-                    return;
+                    if (ctrlDown || altDown || shiftDown) {
+                        int metaState = 0;
+                        if (ctrlDown) metaState |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
+                        if (altDown) metaState |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
+                        if (shiftDown || AndroidKeyEventAdapter.printableCharNeedsShift(codePoint))
+                            metaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+                        if (fnDown) metaState |= KeyEvent.META_FUNCTION_ON;
+                        mTerminalView.sendExtraKey(keyCode, metaState);
+                        return;
+                    }
+                    int metaState = AndroidKeyEventAdapter.printableCharNeedsShift(codePoint)
+                        ? KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON : 0;
+                    if (mTerminalView.handleExtraKeyChord(keyCode, metaState)) return;
                 }
             }
             // not a control char

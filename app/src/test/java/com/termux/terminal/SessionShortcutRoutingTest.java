@@ -163,6 +163,7 @@ public class SessionShortcutRoutingTest {
     private static final class RecordingActivityClient extends TermuxTerminalSessionActivityClient {
         final List<Integer> switched = new ArrayList<>();
         final List<TerminalSession> closed = new ArrayList<>();
+        final List<String> added = new ArrayList<>();
 
         RecordingActivityClient(TermuxActivity activity) {
             super(activity);
@@ -176,6 +177,11 @@ public class SessionShortcutRoutingTest {
         @Override
         public void closeSession(TerminalSession session) {
             closed.add(session);
+        }
+
+        @Override
+        public void addNewSession(boolean isFailSafe, String sessionName) {
+            added.add(sessionName);
         }
     }
 
@@ -438,6 +444,26 @@ public class SessionShortcutRoutingTest {
 
             Assert.assertEquals("Ghostty",
                 Collections.singletonList(0), actual.sessionClient.switched);
+            Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+            Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
+        }
+    }
+
+    @Test
+    public void extraKeyCtrlShiftLetterMacroCreatesSession() throws Exception {
+        for (boolean keyEncoding : new boolean[]{true}) {
+            Harness harness = harness(keyEncoding, Collections.emptyList());
+            ActualClient actual = useActualClient(harness);
+            TerminalExtraKeys extraKeys = new TerminalExtraKeys(harness.view);
+            ExtraKeyButton button = new ExtraKeyButton(
+                new JSONObject("{\"macro\":\"CTRL SHIFT T\"}"),
+                ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+                ExtraKeysConstants.CONTROL_CHARS_ALIASES);
+
+            extraKeys.onExtraKeyButtonClick(null, button, null);
+
+            Assert.assertEquals("Ghostty",
+                Collections.singletonList(null), actual.sessionClient.added);
             Assert.assertTrue("Ghostty", harness.writes.isEmpty());
             Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }

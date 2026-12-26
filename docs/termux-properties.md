@@ -101,6 +101,10 @@ key-remap = ctrl+shift+v = paste
   Ctrl+Shift+T/N/P/R/S/Q and Ctrl+Shift+digit continue to work unless explicitly
   remapped. Session shortcuts are unbound unless set with `shortcut.*` properties;
   the original Ctrl+Alt hardware shortcuts remain available.
+- Extra-key toolbar buttons and macros use the same remap and shortcut routing as
+  equivalent hardware chords, including sticky `CTRL`/`ALT`/`SHIFT` modifiers and
+  unmodified printable-key remaps. Unmatched extra keys keep their normal extra-key
+  input behavior.
 - Duplicate `shortcut.*` chords are allowed. When multiple configured shortcuts
   share a chord, the later entry in the shortcut definition order takes precedence
   (the number shortcuts are defined first, so an explicit action shortcut overrides
@@ -121,7 +125,9 @@ background, popups use the active text/background colors, and the bar border fol
 the terminal foreground. Extra-key buttons use the active terminal font
 (`~/.termux/font.ttf`, falling back to monospace) for their labels; text size,
 button height and layout are unchanged. An active `SHIFT` with `TAB`, arrow or other key buttons uses the same
-Ghostty key-encoding path as a physical Shift chord.
+Ghostty key-encoding path as a physical Shift chord. Extra-key button and macro taps
+run configured `key-remap` and `shortcut.*` matching before normal input; unmatched
+keys still send the normal terminal key sequence to the PTY.
 
 ## Terminal feature toggles
 
