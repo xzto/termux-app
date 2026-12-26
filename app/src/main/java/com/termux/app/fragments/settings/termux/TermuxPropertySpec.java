@@ -269,6 +269,9 @@ public final class TermuxPropertySpec {
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_RENAME_SESSION);
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER);
         addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE);
+        addShortcut(specs, TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET);
 
         addKeyRemap(specs, TermuxPropertyConstants.KEY_KEY_REMAP,
             TermuxPropertyConstants.DEFAULT_IVALUE_KEY_REMAP);

@@ -521,8 +521,9 @@ public abstract class TermuxSharedProperties {
 
     /**
      * Parses a session shortcut in the format {@code Ctrl+<key>} or {@code Ctrl+Shift+<key>}.
-     * Format and modifiers are case-insensitive. Absent, disabled and invalid values return
-     * {@code null} so unconfigured shortcuts stay unbound.
+     * Format and modifiers are case-insensitive. Named keys equal, plus, minus and backspace
+     * are accepted in addition to single-character keys. Absent, disabled and invalid values
+     * return {@code null} so unconfigured shortcuts stay unbound.
      *
      * @param key The key for session shortcut.
      * @param value The {@link String} value to convert.
@@ -545,12 +546,32 @@ public abstract class TermuxSharedProperties {
             return null;
         }
 
-        if (input.isEmpty() || input.codePointCount(0, input.length()) != 1) {
+        int codePoint = -1;
+        if (input.codePointCount(0, input.length()) == 1) {
+            codePoint = input.codePointAt(0);
+        } else {
+            switch (input) {
+                case "equal":
+                case "plus":
+                    codePoint = '=';
+                    break;
+                case "minus":
+                    codePoint = '-';
+                    break;
+                case "backspace":
+                    codePoint = TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        if (codePoint < 0) {
             Logger.logError(LOG_TAG, "Keyboard shortcut '" + key + "' is not Ctrl+<key> or Ctrl+Shift+<key>");
             return null;
         }
 
-        return new SessionShortcut(input.codePointAt(0), shiftRequired);
+        return new SessionShortcut(codePoint, shiftRequired);
     }
 
     /**

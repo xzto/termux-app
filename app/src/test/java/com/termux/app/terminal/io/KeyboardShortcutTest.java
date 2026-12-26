@@ -50,4 +50,31 @@ public class KeyboardShortcutTest {
         Assert.assertFalse(ctrlShiftOne.matches('1', true, true, true));
     }
 
+    @Test
+    public void matchesShiftedPunctuationForKeyNames() {
+        KeyboardShortcut increase = new KeyboardShortcut('=', true,
+            TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_INCREASE);
+        Assert.assertTrue(increase.matches('=', true, true, false));
+        Assert.assertTrue(increase.matches('+', true, true, false));
+        Assert.assertFalse(increase.matches('=', true, false, false));
+        Assert.assertFalse(increase.matches('=', true, true, true));
+
+        KeyboardShortcut decrease = new KeyboardShortcut('-', true,
+            TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_DECREASE);
+        Assert.assertTrue(decrease.matches('-', true, true, false));
+        Assert.assertTrue(decrease.matches('_', true, true, false));
+        Assert.assertFalse(decrease.matches('_', true, false, false));
+    }
+
+    @Test
+    public void matchesBackspaceCodePoint() {
+        KeyboardShortcut reset = new KeyboardShortcut(
+            TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT, true,
+            TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_RESET);
+        Assert.assertTrue(reset.matches(127, true, true, false));
+        Assert.assertTrue(reset.matches('\b', true, true, false));
+        Assert.assertFalse(reset.matches(127, true, false, false));
+        Assert.assertFalse(reset.matches('h', true, true, false));
+    }
+
 }

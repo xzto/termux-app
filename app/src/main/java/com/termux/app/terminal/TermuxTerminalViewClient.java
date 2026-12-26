@@ -679,7 +679,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             // Hardware KeyEvents are matched in onKeyDown with full modifiers. This fallback keeps
             // virtual keyboard and extra-key code point input working; shifted code points only
             // match Ctrl+Shift+<key>.
-            boolean shiftDown = codePoint != Character.toLowerCase(codePoint) || readShiftKey();
+            boolean shiftDown = codePoint != Character.toLowerCase(codePoint)
+                || isShiftedPunctuationCodePoint(codePoint) || readShiftKey();
             KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts, codePoint, true, shiftDown, altDown);
             if (shortcut != null && handleSessionShortcut(shortcut)) {
                 consumeExtraKeyModifiers();
@@ -706,6 +707,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     private static int getSessionShortcutCodePoint(int keyCode, KeyEvent event) {
         int sessionNumber = getSessionNumberForKeyCode(keyCode);
         if (sessionNumber >= 1) return getSessionDigitCodePoint(sessionNumber);
+        if (keyCode == KeyEvent.KEYCODE_DEL) return TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT;
         int codePoint = event.getUnicodeChar(0);
         if (codePoint > 0) return codePoint;
         if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z)
@@ -756,6 +758,10 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             default:
                 return false;
         }
+    }
+
+    private static boolean isShiftedPunctuationCodePoint(int codePoint) {
+        return codePoint == '+' || codePoint == '_';
     }
 
     private void switchToSession(int index) {
@@ -974,6 +980,15 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
                 if (mTermuxTerminalSessionActivityClient != null)
                     mTermuxTerminalSessionActivityClient.showKillSessionDialog(mActivity.getCurrentSession());
                 return true;
+            case TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_INCREASE:
+                changeFontSize(true);
+                return true;
+            case TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_DECREASE:
+                changeFontSize(false);
+                return true;
+            case TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_RESET:
+                resetFontSize();
+                return true;
             default:
                 if (shortcut.shortcutAction >= TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_1
                     && shortcut.shortcutAction <= TermuxPropertyConstants.ACTION_SHORTCUT_SELECT_SESSION_10) {
@@ -1025,8 +1040,17 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
 
     public void changeFontSize(boolean increase) {
+        if (mActivity == null || mActivity.getPreferences() == null) return;
         mActivity.getPreferences().changeFontSize(increase);
-        mActivity.getTerminalView().setTextSize(mActivity.getPreferences().getFontSize());
+        if (mActivity.getTerminalView() != null)
+            mActivity.getTerminalView().setTextSize(mActivity.getPreferences().getFontSize());
+    }
+
+    public void resetFontSize() {
+        if (mActivity == null || mActivity.getPreferences() == null) return;
+        mActivity.getPreferences().resetFontSize();
+        if (mActivity.getTerminalView() != null)
+            mActivity.getTerminalView().setTextSize(mActivity.getPreferences().getFontSize());
     }
 
 

@@ -33,7 +33,7 @@ public class TermuxPropertySpecTest {
 
     @Test
     public void coversEveryUserEditableTermuxProperty() {
-        Assert.assertEquals(51, TermuxPropertySpec.getSpecs().size());
+        Assert.assertEquals(54, TermuxPropertySpec.getSpecs().size());
         Assert.assertEquals(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.size(),
             TermuxPropertySpec.getSpecs().size());
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
@@ -138,6 +138,13 @@ public class TermuxPropertySpecTest {
             String key = TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_PREFIX + digit;
             Assert.assertEquals(key, "", TermuxPropertySpec.get(key).defaultValue);
         }
+        for (String key : new String[]{
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE,
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE,
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET
+        }) {
+            Assert.assertEquals(key, "", TermuxPropertySpec.get(key).defaultValue);
+        }
         Assert.assertEquals("false",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_NOTIFICATIONS).defaultValue);
         Assert.assertEquals("false",
@@ -223,6 +230,11 @@ public class TermuxPropertySpecTest {
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION, "Ctrl+Shift+Q"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+1"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "ctrl+shift+t"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+Equal"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+="));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE, "Ctrl+Shift+Minus"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET, "Ctrl+Shift+Backspace"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET, "Ctrl+Shift+Unknown"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, ""));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, "disabled"));
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_SHORTCUT_SELECT_SESSION_1, "DISABLED"));

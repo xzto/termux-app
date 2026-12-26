@@ -20,7 +20,18 @@ public class KeyboardShortcut {
 
     public boolean matches(int eventCodePoint, boolean ctrlDown, boolean shiftDown, boolean altDown) {
         return ctrlDown && !altDown && shiftRequired == shiftDown
-            && Character.toLowerCase(eventCodePoint) == codePoint;
+            && Character.toLowerCase(normalizeCodePoint(eventCodePoint, shiftDown))
+                == Character.toLowerCase(normalizeCodePoint(codePoint, shiftRequired));
+    }
+
+    private static int normalizeCodePoint(int codePoint, boolean shiftDown) {
+        if (codePoint == '\b') return 127;
+        if (shiftDown) {
+            // US-layout shifted punctuation share the Kitty key names equal/minus.
+            if (codePoint == '+') return '=';
+            if (codePoint == '_') return '-';
+        }
+        return codePoint;
     }
 
     public static KeyboardShortcut find(List<KeyboardShortcut> shortcuts, int eventCodePoint,

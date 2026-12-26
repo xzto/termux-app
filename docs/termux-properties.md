@@ -120,6 +120,27 @@ key-remap = ctrl+shift+v = paste
   **Settings -> Termux -> Terminal I/O -> Input Keys -> Keyboard Key Remapping**
   and applies on properties reload.
 
+## Session and font-size shortcuts
+
+`shortcut.*` properties bind `Ctrl+<key>` or `Ctrl+Shift+<key>` chords to session
+and terminal actions. Single-character keys and the named keys `equal`, `plus`,
+`minus` and `backspace` are accepted (`Ctrl+Shift+Equal`, `Ctrl+Shift+Minus`,
+`Ctrl+Shift+Backspace` match Kitty's font-size defaults). Values are
+case-insensitive; empty values and `disabled` leave the shortcut unbound.
+Shortcuts default to disabled and are edited under
+**Settings -> Termux -> Shortcuts**.
+
+Font-size shortcuts use the same two-pixel step and min/max clamps as pinch zoom;
+reset restores the default font size for the current display density. Matched
+chords consume key down/up and sticky extra-key modifiers instead of reaching the
+PTY.
+
+```properties
+shortcut.font-size-increase = Ctrl+Shift+Equal
+shortcut.font-size-decrease = Ctrl+Shift+Minus
+shortcut.font-size-reset = Ctrl+Shift+Backspace
+```
+
 ## Extra keys toolbar
 
 The built-in default two-row `extra-keys` layout includes `CTRL` and `ALT`; custom layouts (including the lab config) can add `SHIFT` and reorder keys. `SHIFT` and the other modifiers are sticky toggles: tapping a modifier arms it for the next key, and long-pressing

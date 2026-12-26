@@ -169,6 +169,10 @@ public class TermuxAppSharedPreferences extends AppSharedPreferences {
         setFontSize(fontSize);
     }
 
+    public void resetFontSize() {
+        setFontSize(DEFAULT_FONTSIZE);
+    }
+
 
 
     public String getCurrentSession() {

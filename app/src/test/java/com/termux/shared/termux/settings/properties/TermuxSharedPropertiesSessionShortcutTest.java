@@ -80,10 +80,44 @@ public class TermuxSharedPropertiesSessionShortcutTest {
             TermuxPropertyConstants.KEY_SHORTCUT_PREVIOUS_SESSION,
             TermuxPropertyConstants.KEY_SHORTCUT_RENAME_SESSION,
             TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER,
-            TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION
+            TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION,
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE,
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE,
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET
         }) {
             Assert.assertNull(key, TermuxSharedProperties.parseSessionShortcut(key, null));
         }
+    }
+
+    @Test
+    public void parsesKittyNamedFontSizeKeys() {
+        SessionShortcut increase = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+Equal");
+        Assert.assertNotNull(increase);
+        Assert.assertEquals('=', increase.codePoint);
+        Assert.assertTrue(increase.shiftRequired);
+
+        SessionShortcut symbol = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+=");
+        Assert.assertNotNull(symbol);
+        Assert.assertEquals('=', symbol.codePoint);
+        Assert.assertTrue(symbol.shiftRequired);
+
+        SessionShortcut plus = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+Plus");
+        Assert.assertNotNull(plus);
+        Assert.assertEquals('=', plus.codePoint);
+
+        SessionShortcut decrease = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE, "Ctrl+Shift+Minus");
+        Assert.assertNotNull(decrease);
+        Assert.assertEquals('-', decrease.codePoint);
+
+        SessionShortcut reset = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET, "Ctrl+Shift+Backspace");
+        Assert.assertNotNull(reset);
+        Assert.assertEquals(TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT, reset.codePoint);
+        Assert.assertTrue(reset.shiftRequired);
     }
 
     @Test
@@ -105,7 +139,8 @@ public class TermuxSharedPropertiesSessionShortcutTest {
     public void rejectsUnsupportedShortcutFormats() {
         for (String value : new String[]{
             null, "", "t", "Ctrl", "Shift+t", "Alt+t", "Ctrl+Alt+t", "Ctrl+Shift+Alt+t",
-            "Ctrl+", "Ctrl+Shift+", "Ctrl+tt", "Ctrl+Shift+tt", "Ctrl+Shift+Shift+t"
+            "Ctrl+", "Ctrl+Shift+", "Ctrl+tt", "Ctrl+Shift+tt", "Ctrl+Shift+Shift+t",
+            "Ctrl+Shift+Unknown", "Ctrl+Shift+Foo"
         }) {
             Assert.assertNull(String.valueOf(value),
                 TermuxSharedProperties.parseSessionShortcut("test", value));

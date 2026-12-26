@@ -20,6 +20,7 @@ import com.termux.shared.termux.terminal.io.TerminalExtraKeys;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.TermuxTerminalViewClient;
 import com.termux.app.terminal.io.KeyboardShortcut;
+import com.termux.shared.termux.settings.preferences.TermuxAppSharedPreferences;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase;
@@ -236,6 +237,17 @@ public class SessionShortcutRoutingTest {
         setField(viewClient, "mSessionShortcuts", shortcuts);
         harness.view.setTerminalViewClient(viewClient);
         return new ActualClient(viewClient, sessionClient, activity);
+    }
+
+    private static ActualClient useFontSizeActualClient(Harness harness) throws Exception {
+        List<KeyboardShortcut> shortcuts = Arrays.asList(
+            new KeyboardShortcut('=', true, TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_INCREASE),
+            new KeyboardShortcut('-', true, TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_DECREASE),
+            new KeyboardShortcut(TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT, true,
+                TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_RESET));
+        ActualClient actual = useActualClient(harness, false, shortcuts);
+        setField(actual.activity, "mPreferences", TermuxAppSharedPreferences.build(actual.activity, true));
+        return actual;
     }
 
     private static DrawerLayout attachOpenDrawer(TermuxActivity activity, int sessionCount) {
@@ -526,6 +538,83 @@ public class SessionShortcutRoutingTest {
             Assert.assertTrue("Ghostty", harness.writes.isEmpty());
             Assert.assertTrue("Ghostty", harness.backend.events.isEmpty());
         }
+    }
+
+    @Test
+    public void fontSizeShortcutsChangeAndResetFontSizeWithoutReachingTerminal() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useFontSizeActualClient(harness);
+        TermuxAppSharedPreferences preferences = actual.activity.getPreferences();
+        int initial = preferences.getFontSize();
+
+        harness.keyDown(KeyEvent.KEYCODE_EQUALS, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_EQUALS, CTRL_SHIFT);
+        Assert.assertEquals(initial + 2, preferences.getFontSize());
+
+        harness.keyDown(KeyEvent.KEYCODE_MINUS, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_MINUS, CTRL_SHIFT);
+        Assert.assertEquals(initial, preferences.getFontSize());
+
+        harness.keyDown(KeyEvent.KEYCODE_EQUALS, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_EQUALS, CTRL_SHIFT);
+        harness.keyDown(KeyEvent.KEYCODE_EQUALS, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_EQUALS, CTRL_SHIFT);
+        Assert.assertEquals(initial + 4, preferences.getFontSize());
+
+        harness.keyDown(KeyEvent.KEYCODE_DEL, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_DEL, CTRL_SHIFT);
+        Assert.assertEquals(initial, preferences.getFontSize());
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+    }
+
+    @Test
+    public void fontSizeExtraKeyMacrosAreConsumed() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useFontSizeActualClient(harness);
+        TermuxAppSharedPreferences preferences = actual.activity.getPreferences();
+        int initial = preferences.getFontSize();
+        TerminalExtraKeys extraKeys = new TerminalExtraKeys(harness.view);
+
+        extraKeys.onExtraKeyButtonClick(null, new ExtraKeyButton(
+            new JSONObject("{\"macro\":\"CTRL SHIFT =\"}"),
+            ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+            ExtraKeysConstants.CONTROL_CHARS_ALIASES), null);
+        Assert.assertEquals(initial + 2, preferences.getFontSize());
+
+        extraKeys.onExtraKeyButtonClick(null, new ExtraKeyButton(
+            new JSONObject("{\"macro\":\"CTRL SHIFT -\"}"),
+            ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+            ExtraKeysConstants.CONTROL_CHARS_ALIASES), null);
+        Assert.assertEquals(initial, preferences.getFontSize());
+
+        extraKeys.onExtraKeyButtonClick(null, new ExtraKeyButton(
+            new JSONObject("{\"macro\":\"CTRL SHIFT =\"}"),
+            ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+            ExtraKeysConstants.CONTROL_CHARS_ALIASES), null);
+        extraKeys.onExtraKeyButtonClick(null, new ExtraKeyButton(
+            new JSONObject("{\"macro\":\"CTRL SHIFT BKSP\"}"),
+            ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+            ExtraKeysConstants.CONTROL_CHARS_ALIASES), null);
+        Assert.assertEquals(initial, preferences.getFontSize());
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+    }
+
+    @Test
+    public void fontSizeCodePointFallbackHandlesShiftedPunctuation() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useFontSizeActualClient(harness);
+        TermuxAppSharedPreferences preferences = actual.activity.getPreferences();
+        int initial = preferences.getFontSize();
+
+        Assert.assertTrue(actual.viewClient.onCodePoint('+', true, false, harness.session));
+        Assert.assertEquals(initial + 2, preferences.getFontSize());
+
+        Assert.assertTrue(actual.viewClient.onCodePoint('_', true, false, harness.session));
+        Assert.assertEquals(initial, preferences.getFontSize());
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
     }
 
     @Test

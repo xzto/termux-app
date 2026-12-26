@@ -93,6 +93,28 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory
+        app:key="font_size_shortcuts"
+        app:title="@string/termux_font_size_shortcuts_header"
+        app:summary="@string/termux_font_size_shortcuts_header_summary">
+
+        <EditTextPreference
+            app:key="shortcut.font-size-increase"
+            app:summary="@string/termux_shortcut_summary"
+            app:title="@string/termux_shortcut_font_size_increase_title" />
+
+        <EditTextPreference
+            app:key="shortcut.font-size-decrease"
+            app:summary="@string/termux_shortcut_summary"
+            app:title="@string/termux_shortcut_font_size_decrease_title" />
+
+        <EditTextPreference
+            app:key="shortcut.font-size-reset"
+            app:summary="@string/termux_shortcut_summary"
+            app:title="@string/termux_shortcut_font_size_reset_title" />
+
+    </PreferenceCategory>
+
     <Preference
         app:key="reset_properties"
         app:persistent="false"

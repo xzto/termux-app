@@ -317,10 +317,19 @@ public final class TermuxPropertyConstants {
     public static final String KEY_SHORTCUT_SESSION_MANAGER =  "shortcut.session-manager"; // Default: "shortcut.session-manager"
     /** Defines the key for kill session shortcut */
     public static final String KEY_SHORTCUT_KILL_SESSION =  "shortcut.kill-session"; // Default: "shortcut.kill-session"
+    /** Defines the key for increasing terminal font size shortcut */
+    public static final String KEY_SHORTCUT_FONT_SIZE_INCREASE = "shortcut.font-size-increase";
+    /** Defines the key for decreasing terminal font size shortcut */
+    public static final String KEY_SHORTCUT_FONT_SIZE_DECREASE = "shortcut.font-size-decrease";
+    /** Defines the key for resetting terminal font size shortcut */
+    public static final String KEY_SHORTCUT_FONT_SIZE_RESET = "shortcut.font-size-reset";
     // Ctrl+Shift+W is reserved for a future pane-kill shortcut and is intentionally not consumed yet.
 
     /** Defines the explicit value that disables a session shortcut */
     public static final String IVALUE_SHORTCUT_DISABLED = "disabled";
+
+    /** Code point used by shortcut matching for named Backspace bindings */
+    public static final int SHORTCUT_KEY_BACKSPACE_CODEPOINT = 127;
 
     /**
      * Defines the keys for selecting sessions by number. Digits 1-9 select sessions 1-9 and
@@ -355,6 +364,9 @@ public final class TermuxPropertyConstants {
     public static final int ACTION_SHORTCUT_SELECT_SESSION_8 = 14;
     public static final int ACTION_SHORTCUT_SELECT_SESSION_9 = 15;
     public static final int ACTION_SHORTCUT_SELECT_SESSION_10 = 16;
+    public static final int ACTION_SHORTCUT_FONT_SIZE_INCREASE = 17;
+    public static final int ACTION_SHORTCUT_FONT_SIZE_DECREASE = 18;
+    public static final int ACTION_SHORTCUT_FONT_SIZE_RESET = 19;
 
     /** Defines the bidirectional map for session shortcut values and their internal actions */
     public static final ImmutableBiMap<String, Integer> MAP_SESSION_SHORTCUTS =
@@ -376,6 +388,9 @@ public final class TermuxPropertyConstants {
             .put(KEY_SHORTCUT_RENAME_SESSION, ACTION_SHORTCUT_RENAME_SESSION)
             .put(KEY_SHORTCUT_SESSION_MANAGER, ACTION_SHORTCUT_SESSION_MANAGER)
             .put(KEY_SHORTCUT_KILL_SESSION, ACTION_SHORTCUT_KILL_SESSION)
+            .put(KEY_SHORTCUT_FONT_SIZE_INCREASE, ACTION_SHORTCUT_FONT_SIZE_INCREASE)
+            .put(KEY_SHORTCUT_FONT_SIZE_DECREASE, ACTION_SHORTCUT_FONT_SIZE_DECREASE)
+            .put(KEY_SHORTCUT_FONT_SIZE_RESET, ACTION_SHORTCUT_FONT_SIZE_RESET)
             .build();
 
 
@@ -552,6 +567,9 @@ public final class TermuxPropertyConstants {
         KEY_SHORTCUT_RENAME_SESSION,
         KEY_SHORTCUT_SESSION_MANAGER,
         KEY_SHORTCUT_KILL_SESSION,
+        KEY_SHORTCUT_FONT_SIZE_INCREASE,
+        KEY_SHORTCUT_FONT_SIZE_DECREASE,
+        KEY_SHORTCUT_FONT_SIZE_RESET,
 
         /* String */
         KEY_BACK_KEY_BEHAVIOUR,
