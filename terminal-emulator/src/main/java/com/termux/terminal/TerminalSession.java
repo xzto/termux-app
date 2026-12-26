@@ -3,6 +3,7 @@ package com.termux.terminal;
 import android.annotation.SuppressLint;
 import android.os.Handler;
 import android.os.Message;
+import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -48,7 +49,22 @@ public final class TerminalSession extends TerminalOutput {
 
     public final String mHandle = UUID.randomUUID().toString();
 
+    /** Monotonic millisecond clock; tests inject a fake clock instead of sleeping. */
+    public interface TimeSource {
+        long elapsedRealtimeMs();
+    }
+
+    private static final TimeSource SYSTEM_TIME_SOURCE = new TimeSource() {
+        @Override
+        public long elapsedRealtimeMs() {
+            return SystemClock.elapsedRealtime();
+        }
+    };
+
     private final SessionBackendFactory mBackendFactory;
+    private final TimeSource mTimeSource;
+    private long mProcessStartRealtimeMs;
+    private long mProcessExitRealtimeMs = -1;
     private SessionBackend mBackend;
     private SessionTransport mTransport;
     OutboundSink mOutboundSink;
@@ -132,6 +148,12 @@ public final class TerminalSession extends TerminalOutput {
     /** Create a session with an explicit backend factory for tests. */
     public TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows,
                            TerminalSessionClient client, SessionBackendFactory backendFactory) {
+        this(shellPath, cwd, args, env, transcriptRows, client, backendFactory, SYSTEM_TIME_SOURCE);
+    }
+
+    /** Test seam: select the monotonic clock used to measure process lifetime. */
+    public TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows,
+                           TerminalSessionClient client, SessionBackendFactory backendFactory, TimeSource timeSource) {
         this.mShellPath = shellPath;
         this.mCwd = cwd;
         this.mArgs = args;
@@ -139,6 +161,8 @@ public final class TerminalSession extends TerminalOutput {
         this.mTranscriptRows = transcriptRows;
         this.mClient = client;
         this.mBackendFactory = Objects.requireNonNull(backendFactory, "backendFactory");
+        this.mTimeSource = Objects.requireNonNull(timeSource, "timeSource");
+        this.mProcessStartRealtimeMs = mTimeSource.elapsedRealtimeMs();
     }
 
     /**
@@ -277,6 +301,8 @@ public final class TerminalSession extends TerminalOutput {
             throw failure;
         }
         mShellPid = processId[0];
+        mProcessStartRealtimeMs = mTimeSource.elapsedRealtimeMs();
+        mProcessExitRealtimeMs = -1;
 
         SessionOutputQueue outbound = null;
         try {
@@ -1255,6 +1281,15 @@ public final class TerminalSession extends TerminalOutput {
         return mShellExitStatus;
     }
 
+    /**
+     * Milliseconds from session start (or spawn) to process exit, or so far while running.
+     * Monotonic, used to keep startup errors visible instead of closing them immediately.
+     */
+    public synchronized long getProcessLifetimeMs() {
+        long end = mProcessExitRealtimeMs >= 0 ? mProcessExitRealtimeMs : mTimeSource.elapsedRealtimeMs();
+        return Math.max(0, end - mProcessStartRealtimeMs);
+    }
+
     @Override
     public void onCopyTextToClipboard(String text) {
         mClient.onCopyTextToClipboard(this, text);
@@ -1381,6 +1416,7 @@ public final class TerminalSession extends TerminalOutput {
             mReaped = true;
             mTransport = null;
             mOutboundSink = null;
+            mProcessExitRealtimeMs = mTimeSource.elapsedRealtimeMs();
         }
         try {
             mutateBackend(() -> mBackend.complete(exitCode));

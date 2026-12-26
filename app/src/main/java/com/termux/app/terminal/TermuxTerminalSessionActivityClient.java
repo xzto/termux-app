@@ -50,6 +50,9 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     private static final int MAX_SESSIONS = 10;
 
+    /** Exits sooner than this after process start keep the finished buffer visible for startup errors. */
+    static final long RECENT_EXIT_THRESHOLD_MS = 500;
+
     private SoundPool mBellSoundPool;
 
     private int mBellSoundId;
@@ -224,9 +227,11 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 removeFinishedSession(finishedSession);
             }
         } else {
-            // Once we have a separate launcher icon for the failsafe session, it
-            // should be safe to auto-close session on exit code '0' or '130'.
-            if (finishedSession.getExitStatus() == 0 || finishedSession.getExitStatus() == 130 || isPluginExecutionCommandWithPendingResult) {
+            // Keep the finished buffer for processes that exit almost immediately (likely startup
+            // errors with logs on screen); otherwise auto-close on any exit code.
+            boolean isNormalExit = finishedSession.getExitStatus() == 0 || finishedSession.getExitStatus() == 130;
+            boolean exitedRecently = finishedSession.getProcessLifetimeMs() < RECENT_EXIT_THRESHOLD_MS;
+            if (isNormalExit || isPluginExecutionCommandWithPendingResult || !exitedRecently) {
                 removeFinishedSession(finishedSession);
             }
         }
@@ -676,6 +681,10 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         TermuxService service = mActivity.getTermuxService();
         if (service == null || session == null) return;
 
+        // Removing a background session must not switch away from the current one.
+        TerminalSession currentSession = mActivity.getCurrentSession();
+        boolean wasCurrent = currentSession == null || currentSession == session;
+
         session.setWindowFocused(false);
         int index = service.removeTermuxSession(session);
 
@@ -683,7 +692,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         if (size == 0) {
             // There are no sessions to show, so finish the activity.
             mActivity.finishActivityIfNotFinishing();
-        } else {
+        } else if (wasCurrent) {
             if (index >= size) {
                 index = size - 1;
             }
