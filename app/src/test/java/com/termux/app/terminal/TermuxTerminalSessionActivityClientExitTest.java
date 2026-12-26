@@ -188,6 +188,27 @@ public class TermuxTerminalSessionActivityClientExitTest {
     }
 
     @Test
+    public void closeSessionRollsCurrentToClampedIndex() throws Exception {
+        Harness harness = new Harness();
+        TerminalSession first = harness.newSession(harness.client);
+        TerminalSession middle = harness.newSession(harness.client);
+        TerminalSession last = harness.newSession(harness.client);
+        harness.addSession(first, false);
+        harness.addSession(middle, false);
+        harness.addSession(last, false);
+        attachCurrentSession(harness.activity, last);
+        markFinished(last, 0);
+
+        harness.client.closeSession(last);
+
+        Assert.assertEquals(2, harness.service.getTermuxSessionsSize());
+        Assert.assertSame(first, harness.service.getTermuxSession(0).getTerminalSession());
+        Assert.assertSame(middle, harness.service.getTermuxSession(1).getTerminalSession());
+        Assert.assertSame(middle, harness.activity.getCurrentSession());
+        Assert.assertFalse(harness.activity.isFinishing());
+    }
+
+    @Test
     public void nonCurrentFinishedSessionDoesNotSwitchCurrentSession() throws Exception {
         Harness harness = new Harness();
         TerminalSession finished = harness.newSession(harness.client);
@@ -224,6 +245,40 @@ public class TermuxTerminalSessionActivityClientExitTest {
         client.onSessionFinished(session);
 
         Assert.assertTrue(client.closed.isEmpty());
+    }
+
+    @Test
+    public void leanbackClosesFinishedSessionWhenAnotherRemains() throws Exception {
+        Harness harness = new Harness();
+        Shadows.shadowOf(harness.activity.getPackageManager())
+            .setSystemFeature(PackageManager.FEATURE_LEANBACK, true);
+        RecordingSessionClient client = new RecordingSessionClient(harness.activity);
+        TerminalSession finished = harness.newSession(client);
+        TerminalSession other = harness.newSession(client);
+        harness.addSession(finished, false);
+        harness.addSession(other, false);
+        markFinished(finished, 1);
+        harness.clock.addAndGet(600);
+
+        client.onSessionFinished(finished);
+
+        Assert.assertEquals(Arrays.asList(finished), client.closed);
+    }
+
+    @Test
+    public void leanbackPluginPendingClosesFinishedSession() throws Exception {
+        Harness harness = new Harness();
+        Shadows.shadowOf(harness.activity.getPackageManager())
+            .setSystemFeature(PackageManager.FEATURE_LEANBACK, true);
+        RecordingSessionClient client = new RecordingSessionClient(harness.activity);
+        TerminalSession session = harness.newSession(client);
+        harness.addSession(session, true);
+        markFinished(session, 1);
+        harness.clock.addAndGet(100);
+
+        client.onSessionFinished(session);
+
+        Assert.assertEquals(Arrays.asList(session), client.closed);
     }
 
     @Test

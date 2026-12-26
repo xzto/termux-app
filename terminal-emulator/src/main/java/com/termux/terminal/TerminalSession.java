@@ -318,9 +318,7 @@ public final class TerminalSession extends TerminalOutput {
 
                 @Override
                 public void onProcessReaped() {
-                    synchronized (TerminalSession.this) {
-                        mReaped = true;
-                    }
+                    markProcessReaped();
                 }
 
                 @Override
@@ -1281,6 +1279,13 @@ public final class TerminalSession extends TerminalOutput {
         return mShellExitStatus;
     }
 
+    /** Stamps exit time when the waiter reaps the process, before PTY drain and handler delays. */
+    synchronized void markProcessReaped() {
+        mReaped = true;
+        if (mProcessExitRealtimeMs < 0)
+            mProcessExitRealtimeMs = mTimeSource.elapsedRealtimeMs();
+    }
+
     /**
      * Milliseconds from session start (or spawn) to process exit, or so far while running.
      * Monotonic, used to keep startup errors visible instead of closing them immediately.
@@ -1416,7 +1421,8 @@ public final class TerminalSession extends TerminalOutput {
             mReaped = true;
             mTransport = null;
             mOutboundSink = null;
-            mProcessExitRealtimeMs = mTimeSource.elapsedRealtimeMs();
+            if (mProcessExitRealtimeMs < 0)
+                mProcessExitRealtimeMs = mTimeSource.elapsedRealtimeMs();
         }
         try {
             mutateBackend(() -> mBackend.complete(exitCode));
