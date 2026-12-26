@@ -453,7 +453,7 @@
             <string name="termux_terminal_onclick_url_open_on">Open terminal URLs on single click/tap.</string>
 
             <string name="termux_terminal_exit_retain_ms_title">Exit Retain Threshold (ms)</string>
-            <string name="termux_terminal_exit_retain_ms_summary">Retain the finished buffer when a process exits non-zero (not 130) within this many ms of start (0-60000; 0 closes immediately). Exit 0/130, plugin commands with pending results and Leanback still close immediately. Default: 500.</string>
+            <string name="termux_terminal_exit_retain_ms_summary">Retain the finished buffer when a process exits with any status within this many ms of start (0-60000; 0 closes immediately). Plugin commands with pending results and Leanback still close immediately. Default: 500.</string>
 
 
         <!-- Reset Preference -->
