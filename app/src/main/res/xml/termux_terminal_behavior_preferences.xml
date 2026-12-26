@@ -69,6 +69,11 @@
             app:summaryOn="@string/termux_terminal_onclick_url_open_on"
             app:title="@string/termux_terminal_onclick_url_open_title" />
 
+        <EditTextPreference
+            app:key="terminal-exit-retain-ms"
+            app:summary="@string/termux_terminal_exit_retain_ms_summary"
+            app:title="@string/termux_terminal_exit_retain_ms_title" />
+
     </PreferenceCategory>
 
     <Preference

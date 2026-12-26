@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Set;
 
 /*
- * Version: v0.20.0
+ * Version: v0.21.0
  * SPDX-License-Identifier: MIT
  *
  * Changelog
@@ -89,6 +89,9 @@ import java.util.Set;
  *
  * - 0.20.0 (2026-12-25)
  *      - Add `KEY_NIGHT_MODE_TERMINAL` and remove `KEY_THEME_LIGHT` and `KEY_THEME_DARK`.
+ *
+ * - 0.21.0 (2026-12-26)
+ *      - Add `KEY_TERMINAL_EXIT_RETAIN_MS`.
  */
 
 /**
@@ -221,6 +224,17 @@ public final class TermuxPropertyConstants {
             .put(VALUE_BELL_BEHAVIOUR_BEEP, IVALUE_BELL_BEHAVIOUR_BEEP)
             .put(VALUE_BELL_BEHAVIOUR_IGNORE, IVALUE_BELL_BEHAVIOUR_IGNORE)
             .build();
+
+
+
+    /**
+     * Defines the key for how long after process start an exit retains the finished buffer.
+     * `0` closes immediately, otherwise exits sooner than this many ms are kept visible.
+     */
+    public static final String KEY_TERMINAL_EXIT_RETAIN_MS =  "terminal-exit-retain-ms"; // Default: "terminal-exit-retain-ms"
+    public static final int IVALUE_TERMINAL_EXIT_RETAIN_MS_MIN = 0;
+    public static final int IVALUE_TERMINAL_EXIT_RETAIN_MS_MAX = 60000;
+    public static final int DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS = 500;
 
 
 
@@ -543,6 +557,7 @@ public final class TermuxPropertyConstants {
         KEY_DELETE_TMPDIR_FILES_OLDER_THAN_X_DAYS_ON_EXIT,
         KEY_TERMINAL_CURSOR_BLINK_RATE,
         KEY_TERMINAL_CURSOR_STYLE,
+        KEY_TERMINAL_EXIT_RETAIN_MS,
         KEY_TERMINAL_MARGIN_HORIZONTAL,
         KEY_TERMINAL_MARGIN_VERTICAL,
         KEY_TERMINAL_TRANSCRIPT_ROWS,

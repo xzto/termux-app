@@ -452,6 +452,9 @@
             <string name="termux_terminal_onclick_url_open_off">Require long press to open URLs. (Default)</string>
             <string name="termux_terminal_onclick_url_open_on">Open terminal URLs on single click/tap.</string>
 
+            <string name="termux_terminal_exit_retain_ms_title">Exit Retain Threshold (ms)</string>
+            <string name="termux_terminal_exit_retain_ms_summary">Retain the finished buffer when a process exits within this many ms of start (0-60000; 0 closes immediately). Default: 500.</string>
+
 
         <!-- Reset Preference -->
         <string name="termux_reset_properties_title">Reset termux.properties</string>

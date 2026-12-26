@@ -226,6 +226,11 @@ public final class TermuxPropertySpec {
             TermuxPropertyConstants.IVALUE_TERMINAL_CURSOR_BLINK_RATE_MIN,
             TermuxPropertyConstants.IVALUE_TERMINAL_CURSOR_BLINK_RATE_MAX);
 
+        addInteger(specs, TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS,
+            TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS,
+            TermuxPropertyConstants.IVALUE_TERMINAL_EXIT_RETAIN_MS_MIN,
+            TermuxPropertyConstants.IVALUE_TERMINAL_EXIT_RETAIN_MS_MAX);
+
         addChoice(specs, TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE,
             TermuxPropertyConstants.VALUE_TERMINAL_CURSOR_STYLE_BLOCK,
             TermuxPropertyConstants.VALUE_TERMINAL_CURSOR_STYLE_BLOCK,

@@ -33,7 +33,7 @@ public class TermuxPropertySpecTest {
 
     @Test
     public void coversEveryUserEditableTermuxProperty() {
-        Assert.assertEquals(54, TermuxPropertySpec.getSpecs().size());
+        Assert.assertEquals(55, TermuxPropertySpec.getSpecs().size());
         Assert.assertEquals(TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST.size(),
             TermuxPropertySpec.getSpecs().size());
         for (String key : TermuxPropertyConstants.TERMUX_APP_PROPERTIES_LIST) {
@@ -126,6 +126,8 @@ public class TermuxPropertySpecTest {
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL).defaultValue);
         Assert.assertEquals("0",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE).defaultValue);
+        Assert.assertEquals("500",
+            TermuxPropertySpec.get(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS).defaultValue);
         Assert.assertEquals("system",
             TermuxPropertySpec.get(TermuxPropertyConstants.KEY_NIGHT_MODE).defaultValue);
         Assert.assertEquals("dark",
@@ -202,6 +204,14 @@ public class TermuxPropertySpecTest {
         Assert.assertNull(validate(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE, "2000"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE, "50"));
         Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_BLINK_RATE, "2001"));
+
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "0"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "500"));
+        Assert.assertNull(validate(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "60000"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "-1"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "60001"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "1.5"));
+        Assert.assertNotNull(validate(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "abc"));
     }
 
     @Test

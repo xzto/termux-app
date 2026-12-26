@@ -289,6 +289,8 @@ public abstract class TermuxSharedProperties {
                 return (int) getTerminalCursorBlinkRateInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE:
                 return (int) getTerminalCursorStyleInternalPropertyValueFromValue(value);
+            case TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS:
+                return (int) getTerminalExitRetainMsInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_HORIZONTAL:
                 return (int) getTerminalMarginHorizontalInternalPropertyValueFromValue(value);
             case TermuxPropertyConstants.KEY_TERMINAL_MARGIN_VERTICAL:
@@ -409,6 +411,35 @@ public abstract class TermuxSharedProperties {
             TermuxPropertyConstants.IVALUE_TERMINAL_CURSOR_BLINK_RATE_MIN,
             TermuxPropertyConstants.IVALUE_TERMINAL_CURSOR_BLINK_RATE_MAX,
             true, true, LOG_TAG);
+    }
+
+    /**
+     * Returns the int for the value if it is a valid integer between
+     * {@link TermuxPropertyConstants#IVALUE_TERMINAL_EXIT_RETAIN_MS_MIN} and
+     * {@link TermuxPropertyConstants#IVALUE_TERMINAL_EXIT_RETAIN_MS_MAX}, otherwise logs and
+     * returns {@link TermuxPropertyConstants#DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS}.
+     *
+     * @param value The {@link String} value to convert.
+     * @return Returns the internal value for value.
+     */
+    public static int getTerminalExitRetainMsInternalPropertyValueFromValue(String value) {
+        int parsed = TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS;
+        if (value != null) {
+            try {
+                parsed = Integer.parseInt(value.trim());
+            } catch (NumberFormatException e) {
+                Logger.logError(LOG_TAG, "The value \"" + value + "\" for the key \"" +
+                    TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS +
+                    "\" is not a valid integer. Using default value \"" + parsed + "\" instead.");
+                return parsed;
+            }
+        }
+        return SharedProperties.getDefaultIfNotInRange(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS,
+            parsed,
+            TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS,
+            TermuxPropertyConstants.IVALUE_TERMINAL_EXIT_RETAIN_MS_MIN,
+            TermuxPropertyConstants.IVALUE_TERMINAL_EXIT_RETAIN_MS_MAX,
+            true, false, LOG_TAG);
     }
 
     /**
@@ -772,6 +803,10 @@ public abstract class TermuxSharedProperties {
 
     public int getTerminalCursorStyle() {
         return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_TERMINAL_CURSOR_STYLE, true);
+    }
+
+    public int getTerminalExitRetainMs() {
+        return (int) getInternalPropertyValue(TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, true);
     }
 
     public int getTerminalMarginHorizontal() {

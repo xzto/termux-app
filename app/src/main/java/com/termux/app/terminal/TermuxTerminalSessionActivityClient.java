@@ -50,9 +50,6 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     private static final int MAX_SESSIONS = 10;
 
-    /** Exits sooner than this after process start keep the finished buffer visible for startup errors. */
-    static final long RECENT_EXIT_THRESHOLD_MS = 500;
-
     private SoundPool mBellSoundPool;
 
     private int mBellSoundId;
@@ -227,14 +224,21 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 removeFinishedSession(finishedSession);
             }
         } else {
-            // Keep the finished buffer for processes that exit almost immediately (likely startup
-            // errors with logs on screen); otherwise auto-close on any exit code.
+            // Keep the finished buffer for processes that exit within terminal-exit-retain-ms of
+            // start (likely startup errors with logs on screen); otherwise auto-close on any exit code.
             boolean isNormalExit = finishedSession.getExitStatus() == 0 || finishedSession.getExitStatus() == 130;
-            boolean exitedRecently = finishedSession.getProcessLifetimeMs() < RECENT_EXIT_THRESHOLD_MS;
+            boolean exitedRecently = finishedSession.getProcessLifetimeMs() < getExitRetainThresholdMs();
             if (isNormalExit || isPluginExecutionCommandWithPendingResult || !exitedRecently) {
                 removeFinishedSession(finishedSession);
             }
         }
+    }
+
+    private long getExitRetainThresholdMs() {
+        TermuxAppSharedProperties properties = mActivity.getProperties();
+        return properties != null
+            ? properties.getTerminalExitRetainMs()
+            : TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS;
     }
 
     @Override

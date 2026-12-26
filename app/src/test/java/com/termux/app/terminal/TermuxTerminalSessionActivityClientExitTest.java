@@ -2,21 +2,26 @@ package com.termux.app.terminal;
 
 import android.content.pm.PackageManager;
 
+import com.termux.app.TerminalTestProperties;
 import com.termux.app.TermuxActivity;
 import com.termux.app.TermuxService;
 import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
+import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.shell.TermuxShellManager;
 import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.terminal.GhosttyBackendFactory;
 import com.termux.terminal.TerminalSession;
 import com.termux.view.TerminalView;
 
+import org.junit.After;
 import org.junit.Assert;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowToast;
 
@@ -29,6 +34,18 @@ import java.util.concurrent.atomic.AtomicLong;
 
 @RunWith(RobolectricTestRunner.class)
 public class TermuxTerminalSessionActivityClientExitTest {
+
+    private TermuxAppSharedProperties mProperties;
+
+    @Before
+    public void setUp() throws Exception {
+        mProperties = TerminalTestProperties.install(RuntimeEnvironment.getApplication());
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        TerminalTestProperties.restore();
+    }
 
     private static final class RecordingSessionClient extends TermuxTerminalSessionActivityClient {
         final List<TerminalSession> closed = new ArrayList<>();
@@ -142,7 +159,7 @@ public class TermuxTerminalSessionActivityClientExitTest {
         TerminalSession retained = retainedHarness.newSession(retainedHarness.client);
         retainedHarness.addSession(retained, false);
         markFinished(retained, 1);
-        retainedHarness.clock.addAndGet(TermuxTerminalSessionActivityClient.RECENT_EXIT_THRESHOLD_MS - 1);
+        retainedHarness.clock.addAndGet(TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS - 1);
         retainedHarness.client.onSessionFinished(retained);
         Assert.assertEquals(1, retainedHarness.service.getTermuxSessionsSize());
 
@@ -150,10 +167,68 @@ public class TermuxTerminalSessionActivityClientExitTest {
         TerminalSession removed = removedHarness.newSession(removedHarness.client);
         removedHarness.addSession(removed, false);
         markFinished(removed, 1);
-        removedHarness.clock.addAndGet(TermuxTerminalSessionActivityClient.RECENT_EXIT_THRESHOLD_MS);
+        removedHarness.clock.addAndGet(TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS);
         removedHarness.client.onSessionFinished(removed);
         Assert.assertEquals(0, removedHarness.service.getTermuxSessionsSize());
         Assert.assertTrue(removedHarness.activity.isFinishing());
+    }
+
+    @Test
+    public void configuredExitRetainThresholdIsRespectedAtBoundary() throws Exception {
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "800");
+
+        Harness retainedHarness = new Harness();
+        TerminalSession retained = retainedHarness.newSession(retainedHarness.client);
+        retainedHarness.addSession(retained, false);
+        markFinished(retained, 1);
+        retainedHarness.clock.addAndGet(799);
+        retainedHarness.client.onSessionFinished(retained);
+        Assert.assertEquals(1, retainedHarness.service.getTermuxSessionsSize());
+
+        Harness removedHarness = new Harness();
+        TerminalSession removed = removedHarness.newSession(removedHarness.client);
+        removedHarness.addSession(removed, false);
+        markFinished(removed, 1);
+        removedHarness.clock.addAndGet(800);
+        removedHarness.client.onSessionFinished(removed);
+        Assert.assertEquals(0, removedHarness.service.getTermuxSessionsSize());
+        Assert.assertTrue(removedHarness.activity.isFinishing());
+    }
+
+    @Test
+    public void zeroExitRetainThresholdClosesImmediatelyWithoutRetention() throws Exception {
+        TerminalTestProperties.setProperty(mProperties,
+            TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, "0");
+        Harness harness = new Harness();
+        TerminalSession session = harness.newSession(harness.client);
+        harness.addSession(session, false);
+        attachCurrentSession(harness.activity, session);
+        markFinished(session, 1);
+
+        harness.client.onSessionFinished(session);
+
+        Assert.assertEquals(0, harness.service.getTermuxSessionsSize());
+        Assert.assertTrue(harness.activity.isFinishing());
+    }
+
+    @Test
+    public void invalidOrNegativeExitRetainThresholdFallsBackToDefault() throws Exception {
+        for (String value : new String[]{"not-a-number", "-1", "60001"}) {
+            TerminalTestProperties.setProperty(mProperties,
+                TermuxPropertyConstants.KEY_TERMINAL_EXIT_RETAIN_MS, value);
+            Assert.assertEquals(value,
+                TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS,
+                mProperties.getTerminalExitRetainMs());
+
+            Harness harness = new Harness();
+            TerminalSession session = harness.newSession(harness.client);
+            harness.addSession(session, false);
+            markFinished(session, 1);
+            harness.clock.addAndGet(100);
+            harness.client.onSessionFinished(session);
+            Assert.assertEquals(value, 1, harness.service.getTermuxSessionsSize());
+        }
     }
 
     @Test
