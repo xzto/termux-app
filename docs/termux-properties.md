@@ -130,7 +130,7 @@ unshifted `=` key, while `plus` implies Shift (`Ctrl+Plus` and `Ctrl+Shift+Plus`
 both bind `Ctrl+Shift+=`); the literal `Ctrl++` form is rejected. Values are
 case-insensitive; empty values and `disabled` leave the shortcut unbound.
 Shortcuts default to disabled and are edited under
-**Settings -> Termux -> Shortcuts**.
+**Settings -> Termux -> Session and Font Size Shortcuts**.
 
 Font-size shortcuts use the same two-pixel step and min/max clamps as pinch zoom;
 reset restores the default font size for the current display density. Matched
