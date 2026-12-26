@@ -125,7 +125,9 @@ key-remap = ctrl+shift+v = paste
 `shortcut.*` properties bind `Ctrl+<key>` or `Ctrl+Shift+<key>` chords to session
 and terminal actions. Single-character keys and the named keys `equal`, `plus`,
 `minus` and `backspace` are accepted (`Ctrl+Shift+Equal`, `Ctrl+Shift+Minus`,
-`Ctrl+Shift+Backspace` match Kitty's font-size defaults). Values are
+`Ctrl+Shift+Backspace` match Kitty's font-size defaults). `equal` binds the
+unshifted `=` key, while `plus` implies Shift (`Ctrl+Plus` and `Ctrl+Shift+Plus`
+both bind `Ctrl+Shift+=`); the literal `Ctrl++` form is rejected. Values are
 case-insensitive; empty values and `disabled` leave the shortcut unbound.
 Shortcuts default to disabled and are edited under
 **Settings -> Termux -> Shortcuts**.

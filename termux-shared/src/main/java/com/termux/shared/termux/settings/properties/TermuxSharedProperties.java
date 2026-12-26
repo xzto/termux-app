@@ -317,6 +317,9 @@ public abstract class TermuxSharedProperties {
             case TermuxPropertyConstants.KEY_SHORTCUT_RENAME_SESSION:
             case TermuxPropertyConstants.KEY_SHORTCUT_SESSION_MANAGER:
             case TermuxPropertyConstants.KEY_SHORTCUT_KILL_SESSION:
+            case TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE:
+            case TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE:
+            case TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET:
                 return (Integer) getCodePointForSessionShortcuts(key, value);
 
             /* String (may be null) */
@@ -522,8 +525,9 @@ public abstract class TermuxSharedProperties {
     /**
      * Parses a session shortcut in the format {@code Ctrl+<key>} or {@code Ctrl+Shift+<key>}.
      * Format and modifiers are case-insensitive. Named keys equal, plus, minus and backspace
-     * are accepted in addition to single-character keys. Absent, disabled and invalid values
-     * return {@code null} so unconfigured shortcuts stay unbound.
+     * are accepted in addition to single-character keys. The named plus key implies Shift since
+     * it is a shifted symbol, so Ctrl+Plus and Ctrl+Shift+Plus both require Shift. Absent,
+     * disabled and invalid values return {@code null} so unconfigured shortcuts stay unbound.
      *
      * @param key The key for session shortcut.
      * @param value The {@link String} value to convert.
@@ -552,8 +556,11 @@ public abstract class TermuxSharedProperties {
         } else {
             switch (input) {
                 case "equal":
+                    codePoint = '=';
+                    break;
                 case "plus":
                     codePoint = '=';
+                    shiftRequired = true;
                     break;
                 case "minus":
                     codePoint = '-';

@@ -16,6 +16,10 @@ import com.termux.R;
 import com.termux.app.TermuxActivity;
 import com.termux.shared.termux.extrakeys.ExtraKeyButton;
 import com.termux.shared.termux.extrakeys.ExtraKeysConstants;
+import com.termux.shared.termux.extrakeys.ExtraKeysInfo;
+import com.termux.shared.termux.extrakeys.ExtraKeysView;
+import com.termux.shared.termux.extrakeys.SpecialButton;
+import com.termux.shared.termux.extrakeys.SpecialButtonState;
 import com.termux.shared.termux.terminal.io.TerminalExtraKeys;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.TermuxTerminalViewClient;
@@ -248,6 +252,18 @@ public class SessionShortcutRoutingTest {
         ActualClient actual = useActualClient(harness, false, shortcuts);
         setField(actual.activity, "mPreferences", TermuxAppSharedPreferences.build(actual.activity, true));
         return actual;
+    }
+
+    private static ExtraKeysView enableShiftExtraKey(TermuxActivity activity) throws Exception {
+        ExtraKeysView extraKeysView = new ExtraKeysView(activity, null);
+        extraKeysView.reload(new ExtraKeysInfo("[[\"SHIFT\"]]",
+            ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+            ExtraKeysConstants.CONTROL_CHARS_ALIASES), 100f);
+        SpecialButtonState state = extraKeysView.getSpecialButtons().get(SpecialButton.SHIFT);
+        Assert.assertNotNull(state);
+        state.setIsActive(true);
+        activity.setExtraKeysView(extraKeysView);
+        return extraKeysView;
     }
 
     private static DrawerLayout attachOpenDrawer(TermuxActivity activity, int sessionCount) {
@@ -613,6 +629,48 @@ public class SessionShortcutRoutingTest {
 
         Assert.assertTrue(actual.viewClient.onCodePoint('_', true, false, harness.session));
         Assert.assertEquals(initial, preferences.getFontSize());
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+    }
+
+    @Test
+    public void unmatchedShiftedPunctuationConsumesOneShotShiftExtraKey() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+        ExtraKeysView extraKeysView = enableShiftExtraKey(actual.activity);
+        Assert.assertEquals(Boolean.TRUE, extraKeysView.readSpecialButton(SpecialButton.SHIFT, false));
+
+        Assert.assertFalse(actual.viewClient.onCodePoint('+', true, false, harness.session));
+
+        Assert.assertEquals(Boolean.FALSE, extraKeysView.readSpecialButton(SpecialButton.SHIFT, false));
+        Assert.assertTrue(harness.writes.isEmpty());
+        Assert.assertTrue(harness.backend.events.isEmpty());
+    }
+
+    @Test
+    public void fontSizeShortcutsClampAtMinAndMaxAndResetToDefault() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useFontSizeActualClient(harness);
+        TermuxAppSharedPreferences preferences = actual.activity.getPreferences();
+        int[] defaultSizes = TermuxAppSharedPreferences.getDefaultFontSizes(actual.activity);
+        int min = defaultSizes[1];
+        int max = defaultSizes[2];
+        int defaultSize = defaultSizes[0];
+
+        preferences.setFontSize(min);
+        harness.keyDown(KeyEvent.KEYCODE_MINUS, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_MINUS, CTRL_SHIFT);
+        Assert.assertEquals(min, preferences.getFontSize());
+
+        preferences.setFontSize(max);
+        harness.keyDown(KeyEvent.KEYCODE_EQUALS, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_EQUALS, CTRL_SHIFT);
+        Assert.assertEquals(max, preferences.getFontSize());
+
+        preferences.setFontSize(max);
+        harness.keyDown(KeyEvent.KEYCODE_DEL, CTRL_SHIFT);
+        harness.keyUp(KeyEvent.KEYCODE_DEL, CTRL_SHIFT);
+        Assert.assertEquals(defaultSize, preferences.getFontSize());
         Assert.assertTrue(harness.writes.isEmpty());
         Assert.assertTrue(harness.backend.events.isEmpty());
     }

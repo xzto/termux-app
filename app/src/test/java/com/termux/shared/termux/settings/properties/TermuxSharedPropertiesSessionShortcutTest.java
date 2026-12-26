@@ -6,6 +6,7 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 
 @RunWith(RobolectricTestRunner.class)
 public class TermuxSharedPropertiesSessionShortcutTest {
@@ -107,6 +108,7 @@ public class TermuxSharedPropertiesSessionShortcutTest {
             TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+Plus");
         Assert.assertNotNull(plus);
         Assert.assertEquals('=', plus.codePoint);
+        Assert.assertTrue(plus.shiftRequired);
 
         SessionShortcut decrease = TermuxSharedProperties.parseSessionShortcut(
             TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE, "Ctrl+Shift+Minus");
@@ -118,6 +120,59 @@ public class TermuxSharedPropertiesSessionShortcutTest {
         Assert.assertNotNull(reset);
         Assert.assertEquals(TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT, reset.codePoint);
         Assert.assertTrue(reset.shiftRequired);
+    }
+
+    @Test
+    public void namedPlusImpliesShift() {
+        SessionShortcut plus = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Plus");
+        Assert.assertNotNull(plus);
+        Assert.assertEquals('=', plus.codePoint);
+        Assert.assertTrue(plus.shiftRequired);
+
+        SessionShortcut equal = TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Equal");
+        Assert.assertNotNull(equal);
+        Assert.assertEquals('=', equal.codePoint);
+        Assert.assertFalse(equal.shiftRequired);
+
+        Assert.assertNull(TermuxSharedProperties.parseSessionShortcut(
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl++"));
+    }
+
+    @Test
+    public void convertsFontSizeShortcutInternalProperties() {
+        Object increase = TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(
+            RuntimeEnvironment.getApplication(),
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+Equal");
+        Assert.assertTrue(increase instanceof Integer);
+        Assert.assertEquals(Integer.valueOf('='), increase);
+
+        Object decrease = TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(
+            RuntimeEnvironment.getApplication(),
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE, "Ctrl+Shift+Minus");
+        Assert.assertTrue(decrease instanceof Integer);
+        Assert.assertEquals(Integer.valueOf('-'), decrease);
+
+        Object reset = TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(
+            RuntimeEnvironment.getApplication(),
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET, "Ctrl+Shift+Backspace");
+        Assert.assertTrue(reset instanceof Integer);
+        Assert.assertEquals(Integer.valueOf(TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT), reset);
+
+        Assert.assertNull(TermuxSharedProperties.getInternalTermuxPropertyValueFromValue(
+            RuntimeEnvironment.getApplication(),
+            TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+Unknown"));
+
+        Assert.assertEquals(Integer.valueOf('='),
+            TermuxSharedProperties.getCodePointForSessionShortcuts(
+                TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, "Ctrl+Shift+Equal"));
+        Assert.assertEquals(Integer.valueOf('-'),
+            TermuxSharedProperties.getCodePointForSessionShortcuts(
+                TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE, "Ctrl+Shift+Minus"));
+        Assert.assertEquals(Integer.valueOf(TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT),
+            TermuxSharedProperties.getCodePointForSessionShortcuts(
+                TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET, "Ctrl+Shift+Backspace"));
     }
 
     @Test

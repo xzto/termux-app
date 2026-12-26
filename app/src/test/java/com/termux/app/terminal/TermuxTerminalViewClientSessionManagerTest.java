@@ -494,6 +494,40 @@ public class TermuxTerminalViewClientSessionManagerTest {
     }
 
     @Test
+    public void setSessionShortcutsLoadsFontSizeShortcuts() throws Exception {
+        File file = File.createTempFile("termux-properties-test", ".properties");
+        file.deleteOnExit();
+        Files.write(file.toPath(),
+            ("shortcut.font-size-increase=Ctrl+Shift+Equal\n"
+                + "shortcut.font-size-decrease=Ctrl+Shift+Minus\n"
+                + "shortcut.font-size-reset=Ctrl+Shift+Backspace\n").getBytes(StandardCharsets.UTF_8));
+        Harness harness = createHarness(0, Collections.emptyList());
+        TermuxSharedProperties properties = propertiesFrom(harness.activity, file);
+
+        Assert.assertEquals(Integer.valueOf('='),
+            properties.getInternalPropertyValue(TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_INCREASE, true));
+        Assert.assertEquals(Integer.valueOf('-'),
+            properties.getInternalPropertyValue(TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_DECREASE, true));
+        Assert.assertEquals(Integer.valueOf(TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT),
+            properties.getInternalPropertyValue(TermuxPropertyConstants.KEY_SHORTCUT_FONT_SIZE_RESET, true));
+
+        harness.client.setSessionShortcuts(properties);
+        Field shortcutsField = TermuxTerminalViewClient.class.getDeclaredField("mSessionShortcuts");
+        shortcutsField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        List<KeyboardShortcut> shortcuts = (List<KeyboardShortcut>) shortcutsField.get(harness.client);
+        Assert.assertEquals(3, shortcuts.size());
+        Assert.assertEquals(TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_INCREASE,
+            KeyboardShortcut.find(shortcuts, '=', true, true, false).shortcutAction);
+        Assert.assertEquals(TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_DECREASE,
+            KeyboardShortcut.find(shortcuts, '-', true, true, false).shortcutAction);
+        Assert.assertEquals(TermuxPropertyConstants.ACTION_SHORTCUT_FONT_SIZE_RESET,
+            KeyboardShortcut.find(shortcuts, TermuxPropertyConstants.SHORTCUT_KEY_BACKSPACE_CODEPOINT,
+                true, true, false).shortcutAction);
+        Assert.assertNull(KeyboardShortcut.find(shortcuts, '=', true, false, false));
+    }
+
+    @Test
     public void maxSessionsLimitAllowsSessionsNineAndTen() throws Exception {
         Field maxSessionsField = TermuxTerminalSessionActivityClient.class.getDeclaredField("MAX_SESSIONS");
         maxSessionsField.setAccessible(true);

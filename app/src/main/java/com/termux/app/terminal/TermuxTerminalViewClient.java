@@ -679,8 +679,9 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             // Hardware KeyEvents are matched in onKeyDown with full modifiers. This fallback keeps
             // virtual keyboard and extra-key code point input working; shifted code points only
             // match Ctrl+Shift+<key>.
-            boolean shiftDown = codePoint != Character.toLowerCase(codePoint)
-                || isShiftedPunctuationCodePoint(codePoint) || readShiftKey();
+            boolean shiftDown = readShiftKey()
+                || codePoint != Character.toLowerCase(codePoint)
+                || isShiftedPunctuationCodePoint(codePoint);
             KeyboardShortcut shortcut = KeyboardShortcut.find(mSessionShortcuts, codePoint, true, shiftDown, altDown);
             if (shortcut != null && handleSessionShortcut(shortcut)) {
                 consumeExtraKeyModifiers();

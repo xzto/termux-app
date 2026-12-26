@@ -374,11 +374,11 @@
 
 
         <!-- Session Shortcuts Preferences -->
-        <string name="termux_session_shortcuts_preferences_title">Session Shortcuts</string>
-        <string name="termux_session_shortcuts_preferences_summary">Ctrl+key or Ctrl+Shift+key shortcuts for session actions</string>
+        <string name="termux_session_shortcuts_preferences_title">Session and Font Size Shortcuts</string>
+        <string name="termux_session_shortcuts_preferences_summary">Ctrl+key or Ctrl+Shift+key shortcuts for session and font size actions</string>
 
             <string name="termux_shortcuts_header">Session Shortcuts</string>
-            <string name="termux_shortcut_summary">Format: Ctrl+&lt;key&gt; or Ctrl+Shift+&lt;key&gt; (key names equal, plus, minus, backspace also accepted), or disabled. Leave empty to disable. Default: disabled.</string>
+            <string name="termux_shortcut_summary">Format: Ctrl+&lt;key&gt; or Ctrl+Shift+&lt;key&gt; (key names equal, plus, minus, backspace also accepted; plus implies Shift), or disabled. Leave empty to disable. Default: disabled.</string>
 
             <string name="termux_shortcut_create_session_title">Create Session Shortcut</string>
             <string name="termux_shortcut_next_session_title">Next Session Shortcut</string>
