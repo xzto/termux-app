@@ -7,7 +7,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Pure-Java security policy for OSC 8 hyperlink URIs.
+ * Pure-Java security policy for OSC 8 and plain-text link URIs.
  *
  * <p>Only {@code http}, {@code https} and strict local {@code file} links are
  * accepted. Accepted URIs are bounded to {@link #MAX_URI_LENGTH}, contain no

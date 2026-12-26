@@ -9,10 +9,18 @@ import android.net.Uri;
 import android.os.Environment;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.view.MotionEvent;
 
+import com.termux.app.TerminalTestProperties;
 import com.termux.app.TermuxActivity;
 import com.termux.shared.termux.TermuxConstants;
+import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
+import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
+import com.termux.terminal.TerminalSession;
+import com.termux.terminal.TerminalViewport;
+import com.termux.view.TerminalView;
 
+import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -24,6 +32,8 @@ import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowToast;
 
 import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 
 @RunWith(RobolectricTestRunner.class)
 public class TermuxTerminalViewClientHyperlinkTest {
@@ -361,6 +371,128 @@ public class TermuxTerminalViewClientHyperlinkTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         Assert.assertFalse(dialog.isShowing());
         Assert.assertNull(shadowActivity.peekNextStartedActivity());
+    }
+
+    @Test
+    public void plainUrlTapShowsConfirmationDialogAndOpensOnlyAfterConfirm() throws Exception {
+        TermuxActivity activity = buildActivity();
+        TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
+        ShadowActivity shadowActivity = Shadows.shadowOf(activity);
+
+        tapTranscriptWord(activity, client, "see HTTPS://EXAMPLE.COM/plain?x=1 now");
+        AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(prompt);
+        Assert.assertEquals("https://example.com/plain?x=1",
+            Shadows.shadowOf(prompt).getMessage().toString());
+        Assert.assertNull("Plain URL tap must not launch directly", shadowActivity.peekNextStartedActivity());
+
+        prompt.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Intent started = shadowActivity.getNextStartedActivity();
+        Assert.assertNotNull(started);
+        Assert.assertEquals(Intent.ACTION_VIEW, started.getAction());
+        Assert.assertEquals("https://example.com/plain?x=1", started.getData().toString());
+        Assert.assertSame("Open must not show a second confirmation dialog",
+            prompt, ShadowAlertDialog.getLatestAlertDialog());
+    }
+
+    @Test
+    public void plainUrlTapCancelDoesNotLaunch() throws Exception {
+        TermuxActivity activity = buildActivity();
+        TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
+        ShadowActivity shadowActivity = Shadows.shadowOf(activity);
+
+        tapTranscriptWord(activity, client, "https://example.com/plain-cancel");
+        AlertDialog prompt = ShadowAlertDialog.getLatestAlertDialog();
+        Assert.assertNotNull(prompt);
+        prompt.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertNull("Prompt cancel must not launch", shadowActivity.peekNextStartedActivity());
+        Assert.assertSame(prompt, ShadowAlertDialog.getLatestAlertDialog());
+    }
+
+    @Test
+    public void plainUrlTapRejectedByPolicyShowsFailureToastWithoutDialogOrLaunch() throws Exception {
+        TermuxActivity activity = buildActivity();
+        TermuxTerminalViewClient client = new TermuxTerminalViewClient(activity, null);
+        ShadowActivity shadowActivity = Shadows.shadowOf(activity);
+
+        tapTranscriptWord(activity, client, "ftp://example.com/archive");
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertEquals("No app can open this link.", ShadowToast.getTextOfLatestToast());
+        Assert.assertNull(ShadowAlertDialog.getLatestAlertDialog());
+        Assert.assertNull(shadowActivity.peekNextStartedActivity());
+    }
+
+    private static void tapTranscriptWord(TermuxActivity activity, TermuxTerminalViewClient client,
+                                          String wordAtTap) throws Exception {
+        TerminalView view = new TerminalView(activity, null);
+        setField(activity, "mTerminalView", view);
+        TermuxAppSharedProperties properties = TerminalTestProperties.install(activity);
+        TerminalTestProperties.setProperty(properties,
+            TermuxPropertyConstants.KEY_TERMINAL_ONCLICK_URL_OPEN, "true");
+        setField(activity, "mProperties", properties);
+
+        TerminalViewport viewport = (TerminalViewport) Proxy.newProxyInstance(
+            TerminalViewport.class.getClassLoader(),
+            new Class<?>[]{TerminalViewport.class},
+            (proxy, method, args) -> {
+                switch (method.getName()) {
+                    case "getColumns": return 80;
+                    case "getRows": return 24;
+                    case "getActiveTranscriptRows": return 0;
+                    case "getActiveRows": return 24;
+                    case "getWordAtLocation": return wordAtTap;
+                    case "isMouseTrackingActive": return false;
+                    default:
+                        Class<?> returnType = method.getReturnType();
+                        if (returnType == boolean.class) return false;
+                        if (returnType == int.class) return 0;
+                        return null;
+                }
+            });
+
+        TerminalSession session = new TerminalSession("/bin/sh", "/", null, null, 100, null);
+        Class<?> backendInterface = Class.forName("com.termux.terminal.SessionBackend");
+        Object backend = Proxy.newProxyInstance(
+            backendInterface.getClassLoader(),
+            new Class<?>[]{backendInterface},
+            (proxy, method, args) -> "getViewport".equals(method.getName()) ? viewport : null);
+        setField(session, "mBackend", backend);
+        setField(view, "mTermSession", session);
+        Assert.assertSame(viewport, session.getViewport());
+        Assert.assertTrue(activity.getProperties().shouldOpenTerminalTranscriptURLOnClick());
+
+        view.setTextSize(12);
+        Object renderer = getField(view, "mRenderer");
+        Assert.assertNotNull(renderer);
+        setField(renderer, "mFontWidth", 10f);
+        setField(renderer, "mFontLineSpacing", 20);
+        setField(renderer, "mFontLineSpacingAndAscent", 0);
+
+        MotionEvent event = MotionEvent.obtain(0, 0, MotionEvent.ACTION_UP, 5, 5, 0);
+        try {
+            client.onSingleTapUp(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private static Object getField(Object target, String name) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
+    }
+
+    private static void setField(Object target, String name, Object value) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
+    }
+
+    @After
+    public void restoreProperties() throws Exception {
+        TerminalTestProperties.restore();
     }
 
     private static File createAllowedFile(String name) throws Exception {

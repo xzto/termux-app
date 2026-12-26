@@ -224,7 +224,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
             if (!urlSet.isEmpty()) {
                 String url = (String) urlSet.iterator().next();
-                ShareUtils.openUrl(mActivity, url);
+                showHyperlinkActionsDialog(url);
                 return;
             }
         }
@@ -252,7 +252,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     private void openHyperlink(String uri) {
         TerminalLinkPolicy.Result result = TerminalLinkPolicy.validate(uri);
         if (!result.isAllowed()) {
-            Logger.logWarn(LOG_TAG, "Rejected OSC 8 hyperlink: " + result.getRejectionReason());
+            Logger.logWarn(LOG_TAG, "Rejected hyperlink: " + result.getRejectionReason());
             showHyperlinkFailureToast();
             return;
         }
@@ -283,7 +283,7 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
     private void showHyperlinkActionsDialog(final String uri) {
         TerminalLinkPolicy.Result result = TerminalLinkPolicy.validate(uri);
         if (!result.isAllowed()) {
-            Logger.logWarn(LOG_TAG, "Rejected OSC 8 hyperlink prompt: " + result.getRejectionReason());
+            Logger.logWarn(LOG_TAG, "Rejected hyperlink prompt: " + result.getRejectionReason());
             showHyperlinkFailureToast();
             return;
         }
