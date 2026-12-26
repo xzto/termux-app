@@ -57,12 +57,19 @@ final class PropertiesFileLoader {
     static Properties load(@NonNull File propertiesFile, @NonNull Set<String> multiValueKeys,
                            @Nullable File allowedRoot) throws IOException {
         PropertiesFileLoader loader = new PropertiesFileLoader(multiValueKeys, allowedRoot);
-        if (loader.mAllowedCanonicalRoot != null
-            && ConfigFilePolicy.resolveAllowedFile(propertiesFile, allowedRoot) == null) {
-            throw new IOException("Properties file is not an allowed regular file: \""
-                + propertiesFile.getPath() + "\"");
+        File rootFile = propertiesFile;
+        if (loader.mAllowedCanonicalRoot != null) {
+            rootFile = ConfigFilePolicy.resolveAllowedFile(propertiesFile, allowedRoot);
+            if (rootFile == null) {
+                throw new IOException("Properties file is not an allowed regular file: \""
+                    + propertiesFile.getPath() + "\"");
+            }
+        } else {
+            // Includes resolve relative to the canonical root file, so a symlinked
+            // termux.properties uses the directory of its real target.
+            rootFile = propertiesFile.getCanonicalFile();
         }
-        loader.loadFileContents(propertiesFile, propertiesFile.getCanonicalPath(), 0, loader.mProperties);
+        loader.loadFileContents(rootFile, rootFile.getCanonicalPath(), 0, loader.mProperties);
         return loader.mProperties;
     }
 
@@ -194,14 +201,15 @@ final class PropertiesFileLoader {
             return;
         }
 
-        FileType fileType = FileUtils.getFileType(includeFile.getPath(), mAllowedCanonicalRoot != null);
+        File resolvedInclude = new File(canonicalPath);
+        FileType fileType = FileUtils.getFileType(canonicalPath, false);
         if (fileType != FileType.REGULAR) {
             Logger.logWarn(LOG_TAG, "Ignoring include \"" + includeFile.getPath() + "\" in \""
                 + includingFile.getAbsolutePath() + "\": not a regular file (" + fileType.getName() + ")");
             return;
         }
 
-        if (!includeFile.canRead()) {
+        if (!resolvedInclude.canRead()) {
             Logger.logWarn(LOG_TAG, "Ignoring include \"" + includeFile.getPath() + "\" in \""
                 + includingFile.getAbsolutePath() + "\": not readable");
             return;
@@ -209,7 +217,7 @@ final class PropertiesFileLoader {
 
         Properties included = new Properties();
         try {
-            loadFileContents(includeFile, canonicalPath, depth + 1, included);
+            loadFileContents(resolvedInclude, canonicalPath, depth + 1, included);
             target.putAll(included);
         } catch (Exception e) {
             Logger.logWarn(LOG_TAG, "Ignoring include \"" + includeFile.getPath() + "\" in \""

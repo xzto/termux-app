@@ -220,6 +220,36 @@ public class TerminalThemeTest {
     }
 
     @Test
+    public void rejectsThemesDirectorySymlinkOutsideAllowedRootAndAllowsInside() throws Exception {
+        TempFiles files = new TempFiles();
+        try {
+            File home = new File(files.dir, "home");
+            File termuxDir = new File(home, ".termux");
+            Assert.assertTrue(termuxDir.mkdirs());
+            File outsideThemes = new File(files.dir, "outside-themes");
+            outsideThemes.mkdirs();
+            files.write("outside-themes/mocha.properties",
+                "mode=dark\n" + theme("#123456", "#1e1e2e", "#abcdef", "#45475a"));
+            File themesLink = new File(termuxDir, "themes");
+            Files.createSymbolicLink(themesLink.toPath(), outsideThemes.toPath());
+
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themesLink, "mocha", home));
+            Assert.assertFalse(names(TerminalTheme.listThemes(themesLink, home)).contains("mocha"));
+
+            File insideThemes = new File(home, "dotfiles/themes");
+            files.write("home/dotfiles/themes/mocha.properties",
+                "mode=dark\n" + theme("#123456", "#1e1e2e", "#abcdef", "#45475a"));
+            Files.delete(themesLink.toPath());
+            Files.createSymbolicLink(themesLink.toPath(), insideThemes.toPath());
+
+            Assert.assertNotNull(TerminalTheme.resolveThemeFile(themesLink, "mocha", home));
+            Assert.assertTrue(names(TerminalTheme.listThemes(themesLink, home)).contains("mocha"));
+        } finally {
+            files.delete();
+        }
+    }
+
+    @Test
     public void parsesValidThemeAndRejectsInvalidContent() throws Exception {
         TempFiles files = new TempFiles();
         try {

@@ -330,6 +330,33 @@ public class SharedPropertiesIncludeTest {
     }
 
     @Test
+    public void symlinkedRootResolvesRelativeIncludesFromCanonicalTarget() throws Exception {
+        File rootDir = newDir();
+        File allowedRoot = new File(rootDir, "files");
+        File home = new File(allowedRoot, "home");
+        File termuxDir = new File(home, ".termux");
+        File dotfiles = new File(home, "dotfiles/termux");
+        Assert.assertTrue(termuxDir.mkdirs());
+        Assert.assertTrue(dotfiles.mkdirs());
+        write(dotfiles, "extra.properties", "source=canonical\n");
+        write(termuxDir, "extra.properties", "source=symlink-dir\n");
+        File rootTarget = write(dotfiles, "termux.properties",
+            "base=yes\ninclude=extra.properties\n");
+        File rootLink = new File(termuxDir, "termux.properties");
+        try {
+            Files.createSymbolicLink(rootLink.toPath(), rootTarget.toPath());
+        } catch (UnsupportedOperationException | java.io.IOException e) {
+            Assume.assumeNoException(e);
+        }
+
+        Properties properties = SharedProperties.getPropertiesFromFile(null, rootLink, null,
+            allowedRoot);
+        Assert.assertNotNull(properties);
+        Assert.assertEquals("yes", properties.getProperty("base"));
+        Assert.assertEquals("canonical", properties.getProperty("source"));
+    }
+
+    @Test
     public void uriAndShellExpansionIncludesAreIgnored() throws Exception {
         File dir = newDir();
         File fileTarget = write(dir, "file-target.properties", "fileUri=no\n");

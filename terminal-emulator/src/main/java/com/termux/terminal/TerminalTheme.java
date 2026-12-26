@@ -17,8 +17,8 @@ import java.util.Properties;
 /**
  * Loads Termux color files ({@code ~/.termux/colors.properties} and named theme files in
  * {@code ~/.termux/themes/}), resolves the active light/dark palette and exposes settings-facing
- * theme metadata. Names are restricted to plain file names inside the themes directory and all
- * reads are bounded.
+ * theme metadata. Names are restricted to plain file names in the themes directory; symlinked
+ * targets are allowed only inside an explicitly provided allowed root. All reads are bounded.
  */
 public final class TerminalTheme {
 
@@ -154,7 +154,8 @@ public final class TerminalTheme {
      * Resolve a theme name like {@link #resolveThemeFile(File, String)}, additionally allowing a
      * symlinked theme file whose canonical target stays inside {@code allowedRoot} (for example
      * the Termux home directory for dotfiles). A null root keeps strict themes-directory
-     * containment.
+     * containment; when the root canonicalizes, containment is against the root only so a
+     * symlinked themes directory cannot escape it.
      */
     public static File resolveThemeFile(File themesDir, String rawName, File allowedRoot) {
         if (themesDir == null || rawName == null) return null;
@@ -165,11 +166,13 @@ public final class TerminalTheme {
         try {
             File canonicalDir = themesDir.getCanonicalFile();
             if (!canonicalDir.isDirectory()) return null;
-            File canonicalRoot = ConfigFilePolicy.canonicalRoot(allowedRoot);
             File candidate = new File(canonicalDir, fileName).getCanonicalFile();
-            if (!ConfigFilePolicy.isInside(candidate, canonicalDir)
-                && (canonicalRoot == null
-                    || !ConfigFilePolicy.isInside(candidate, canonicalRoot))) return null;
+            File canonicalRoot = ConfigFilePolicy.canonicalRoot(allowedRoot);
+            if (canonicalRoot == null) {
+                if (!ConfigFilePolicy.isInside(candidate, canonicalDir)) return null;
+            } else if (!ConfigFilePolicy.isInside(candidate, canonicalRoot)) {
+                return null;
+            }
             if (!candidate.isFile() || !candidate.canRead()) return null;
             long length = candidate.length();
             if (length < 0 || length > MAX_THEME_FILE_BYTES) return null;

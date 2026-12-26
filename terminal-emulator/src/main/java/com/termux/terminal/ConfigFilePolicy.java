@@ -27,13 +27,14 @@ public final class ConfigFilePolicy {
 
     /**
      * Canonicalize a config file and require it to be a readable regular file inside
-     * {@code allowedRoot}. A null root skips containment and keeps legacy direct-file behavior.
+     * {@code allowedRoot}. A null root, or a root that is missing/not a directory and therefore
+     * cannot be canonicalized, skips containment and keeps legacy direct-file behavior.
      */
     public static File resolveAllowedFile(File file, File allowedRoot) {
         if (file == null) return null;
         try {
-            File canonicalRoot = canonicalRoot(allowedRoot);
             File canonicalFile = file.getCanonicalFile();
+            File canonicalRoot = canonicalRoot(allowedRoot);
             if (canonicalRoot != null && !isInside(canonicalFile, canonicalRoot)) return null;
             if (!canonicalFile.isFile() || !canonicalFile.canRead()) return null;
             return canonicalFile;

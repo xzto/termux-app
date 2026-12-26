@@ -143,6 +143,37 @@ public class TerminalThemeStoreTest {
     }
 
     @Test
+    public void selectThemeWritesThroughSymlinkedColorsInsideRootAndRejectsEscaping()
+        throws Exception {
+        File dir = tempDir();
+        File home = new File(dir, "home");
+        File termuxDir = new File(home, ".termux");
+        File themes = new File(termuxDir, "themes");
+        File target = write(new File(home, "dotfiles/colors.properties"),
+            "# keep\ncolor0=#112233\n");
+        Assert.assertTrue(termuxDir.mkdirs());
+        File colorsLink = new File(termuxDir, "colors.properties");
+        Files.createSymbolicLink(colorsLink.toPath(), target.toPath());
+        TerminalThemeStore store = new TerminalThemeStore(themes, colorsLink, home);
+
+        Assert.assertTrue(store.selectTheme(TerminalTheme.PROPERTY_THEME_DARK, "mocha"));
+        Assert.assertTrue(Files.isSymbolicLink(colorsLink.toPath()));
+        String content = new String(Files.readAllBytes(target.toPath()), StandardCharsets.UTF_8);
+        Assert.assertTrue(content.contains("# keep"));
+        Assert.assertTrue(content.contains("color0=#112233"));
+        Assert.assertTrue(content.contains("theme-dark=mocha"));
+
+        File outside = write(new File(dir, "outside.properties"), "color0=#445566\n");
+        File escaping = new File(termuxDir, "escaping.properties");
+        Files.createSymbolicLink(escaping.toPath(), outside.toPath());
+        TerminalThemeStore escapingStore = new TerminalThemeStore(themes, escaping, home);
+        Assert.assertFalse(escapingStore.selectTheme(TerminalTheme.PROPERTY_THEME_DARK, "mocha"));
+        Assert.assertTrue(Files.isSymbolicLink(escaping.toPath()));
+        Assert.assertEquals("color0=#445566\n",
+            new String(Files.readAllBytes(outside.toPath()), StandardCharsets.UTF_8));
+    }
+
+    @Test
     public void rejectsOversizedColorsPropertiesWithoutChangingFile() throws Exception {
         File dir = tempDir();
         StringBuilder content = new StringBuilder("color0=#112233\n");

@@ -17,6 +17,7 @@ include: extra/keys.properties
   `=`, `:` or properties whitespace can separate the key from the value, matching the
   Java properties parser. `include` is not added to the loaded property set.
 - Paths are resolved relative to the directory of the file containing the directive.
+  For a symlinked `termux.properties`, that is the directory of its canonical target.
   Absolute local paths are also accepted.
 - Directives are processed in order. Values from an included file are inserted where
   the directive appears, so later assignments override earlier ones just like lines in
