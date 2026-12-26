@@ -197,13 +197,12 @@ independently:
 ## Session exit retention
 
 `terminal-exit-retain-ms` (edited under **Settings -> Termux -> Terminal Behavior**)
-keeps the finished buffer visible when a session exits with a non-zero status other
-than 130 and the process lived less than this many milliseconds since start, so startup
-errors remain on screen until Enter is pressed. `0` closes finished sessions immediately
-without retention. Exit status 0 or 130, plugin commands with pending results and
-Leanback still follow their existing close behavior regardless of this value. Values
-outside `0`-`60000` or non-integer values fall back to the default `500` and log an
-error.
+keeps the finished buffer visible when a session exits with any status and the process
+lived less than this many milliseconds since start, so startup errors remain on screen
+until Enter is pressed. `0` closes finished sessions immediately without retention.
+Plugin commands with pending results and Leanback still follow their existing close
+behavior regardless of this value. Values outside `0`-`60000` or non-integer values
+fall back to the default `500` and log an error.
 
 ```properties
 terminal-exit-retain-ms=500

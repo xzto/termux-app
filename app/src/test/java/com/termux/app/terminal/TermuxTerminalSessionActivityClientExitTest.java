@@ -232,13 +232,32 @@ public class TermuxTerminalSessionActivityClientExitTest {
     }
 
     @Test
-    public void earlyExitWithZeroOrInterruptStatusStillAutoCloses() throws Exception {
+    public void earlyExitWithZeroOrInterruptStatusRetainsFinishedSession() throws Exception {
         for (int status : new int[]{0, 130}) {
             Harness harness = new Harness();
             TerminalSession session = harness.newSession(harness.client);
             harness.addSession(session, false);
+            attachCurrentSession(harness.activity, session);
             markFinished(session, status);
             harness.clock.addAndGet(100);
+
+            harness.client.onSessionFinished(session);
+
+            Assert.assertEquals("exit status " + status, 1, harness.service.getTermuxSessionsSize());
+            Assert.assertSame("exit status " + status, session, harness.activity.getCurrentSession());
+            Assert.assertFalse("exit status " + status, harness.activity.isFinishing());
+        }
+    }
+
+    @Test
+    public void lateExitWithZeroOrInterruptStatusAutoCloses() throws Exception {
+        for (int status : new int[]{0, 130}) {
+            Harness harness = new Harness();
+            TerminalSession session = harness.newSession(harness.client);
+            harness.addSession(session, false);
+            attachCurrentSession(harness.activity, session);
+            markFinished(session, status);
+            harness.clock.addAndGet(TermuxPropertyConstants.DEFAULT_IVALUE_TERMINAL_EXIT_RETAIN_MS);
 
             harness.client.onSessionFinished(session);
 

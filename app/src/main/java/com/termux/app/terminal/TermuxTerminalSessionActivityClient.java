@@ -224,11 +224,15 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 removeFinishedSession(finishedSession);
             }
         } else {
-            // Keep the finished buffer for processes that exit within terminal-exit-retain-ms of
-            // start (likely startup errors with logs on screen); otherwise auto-close on any exit code.
-            boolean isNormalExit = finishedSession.getExitStatus() == 0 || finishedSession.getExitStatus() == 130;
-            boolean exitedRecently = finishedSession.getProcessLifetimeMs() < getExitRetainThresholdMs();
-            if (isNormalExit || isPluginExecutionCommandWithPendingResult || !exitedRecently) {
+            // Keep the finished buffer for any process that exits within terminal-exit-retain-ms of
+            // start; otherwise auto-close on any exit code.
+            long lifetimeMs = finishedSession.getProcessLifetimeMs();
+            long retainThresholdMs = getExitRetainThresholdMs();
+            boolean retain = lifetimeMs < retainThresholdMs && !isPluginExecutionCommandWithPendingResult;
+            Logger.logDebug(LOG_TAG, "Session exit: code=" + finishedSession.getExitStatus()
+                + ", lifetimeMs=" + lifetimeMs + ", retainMs=" + retainThresholdMs
+                + ", action=" + (retain ? "retain" : "close"));
+            if (!retain) {
                 removeFinishedSession(finishedSession);
             }
         }
