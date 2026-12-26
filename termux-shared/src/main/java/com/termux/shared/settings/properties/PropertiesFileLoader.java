@@ -197,7 +197,7 @@ final class PropertiesFileLoader {
             }
         } else if (symlink) {
             Logger.logWarn(LOG_TAG, "Ignoring include \"" + includeFile.getPath() + "\" in \""
-                + includingFile.getAbsolutePath() + "\": symlinks are not supported");
+                + includingFile.getAbsolutePath() + "\": symlinks require an allowed root");
             return;
         }
 

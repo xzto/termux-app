@@ -174,6 +174,37 @@ public class TerminalThemeStoreTest {
     }
 
     @Test
+    public void selectThemeCreatesMissingColorsPropertiesInsideAllowedRoot() throws Exception {
+        File dir = tempDir();
+        File home = new File(dir, "home");
+        File termuxDir = new File(home, ".termux");
+        Assert.assertTrue(termuxDir.mkdirs());
+        File colors = new File(termuxDir, "colors.properties");
+        TerminalThemeStore store = new TerminalThemeStore(new File(termuxDir, "themes"), colors,
+            home);
+
+        Assert.assertTrue(store.selectTheme(TerminalTheme.PROPERTY_THEME_DARK, "mocha"));
+        String content = new String(Files.readAllBytes(colors.toPath()), StandardCharsets.UTF_8);
+        Assert.assertTrue(content.contains("theme-dark=mocha"));
+    }
+
+    @Test
+    public void selectThemeRejectsCreateThroughEscapingAncestorSymlink() throws Exception {
+        File dir = tempDir();
+        File home = new File(dir, "home");
+        File outside = new File(dir, "outside");
+        Assert.assertTrue(home.mkdirs());
+        Assert.assertTrue(outside.mkdirs());
+        Files.createSymbolicLink(new File(home, ".termux").toPath(), outside.toPath());
+        File colors = new File(home, ".termux/colors.properties");
+        TerminalThemeStore store = new TerminalThemeStore(new File(home, ".termux/themes"), colors,
+            home);
+
+        Assert.assertFalse(store.selectTheme(TerminalTheme.PROPERTY_THEME_DARK, "mocha"));
+        Assert.assertFalse(new File(outside, "colors.properties").exists());
+    }
+
+    @Test
     public void rejectsOversizedColorsPropertiesWithoutChangingFile() throws Exception {
         File dir = tempDir();
         StringBuilder content = new StringBuilder("color0=#112233\n");

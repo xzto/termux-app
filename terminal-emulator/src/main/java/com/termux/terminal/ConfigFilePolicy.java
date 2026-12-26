@@ -43,4 +43,21 @@ public final class ConfigFilePolicy {
         }
     }
 
+    /**
+     * Canonicalize a config file path that may not exist yet and require it to stay inside
+     * {@code allowedRoot} when the root canonicalizes. Same root fallback as
+     * {@link #resolveAllowedFile(File, File)}.
+     */
+    public static File resolveAllowedCreateFile(File file, File allowedRoot) {
+        if (file == null) return null;
+        try {
+            File canonicalFile = file.getCanonicalFile();
+            File canonicalRoot = canonicalRoot(allowedRoot);
+            if (canonicalRoot != null && !isInside(canonicalFile, canonicalRoot)) return null;
+            return canonicalFile;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
 }

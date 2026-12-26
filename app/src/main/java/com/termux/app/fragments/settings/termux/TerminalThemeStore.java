@@ -3,8 +3,6 @@ package com.termux.app.fragments.settings.termux;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.termux.shared.file.FileUtils;
-import com.termux.shared.file.filesystem.FileType;
 import com.termux.shared.termux.settings.properties.TermuxPropertiesFile;
 import com.termux.terminal.ConfigFilePolicy;
 import com.termux.terminal.TerminalTheme;
@@ -53,15 +51,28 @@ public final class TerminalThemeStore {
         }
         File target = ConfigFilePolicy.resolveAllowedFile(mColorsPropertiesFile, mAllowedRoot);
         if (target == null) {
-            FileType type = FileUtils.getFileType(mColorsPropertiesFile.getAbsolutePath(), false);
-            if (type != FileType.NO_EXIST || mColorsPropertiesFile.exists()) return false;
-            target = mColorsPropertiesFile;
+            if (mColorsPropertiesFile.exists() || hasDirectoryEntry(mColorsPropertiesFile)) return false;
+            target = ConfigFilePolicy.resolveAllowedCreateFile(mColorsPropertiesFile, mAllowedRoot);
+            if (target == null) return false;
         }
         long length = target.length();
         if (length < 0 || length > TerminalTheme.MAX_THEME_FILE_BYTES) return false;
         TermuxPropertiesFile file = new TermuxPropertiesFile(target);
         if (normalized.isEmpty()) return file.removeProperty(key);
         return file.setProperty(key, normalized);
+    }
+
+    /** Catches dangling symlinks and other directory entries that {@link File#exists()} misses. */
+    private static boolean hasDirectoryEntry(@NonNull File file) {
+        File parent = file.getParentFile();
+        String name = file.getName();
+        if (parent == null || name.isEmpty()) return false;
+        String[] entries = parent.list();
+        if (entries == null) return false;
+        for (String entry : entries) {
+            if (name.equals(entry)) return true;
+        }
+        return false;
     }
 
 }

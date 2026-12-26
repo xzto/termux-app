@@ -178,6 +178,8 @@ public class TerminalThemeTest {
             Files.createSymbolicLink(escapingColors.toPath(), outsideColors.toPath());
 
             Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "mocha"));
+            Assert.assertNull(TerminalTheme.resolveThemeFile(themes, "mocha",
+                new File(home, "missing-root")));
             Assert.assertNotNull(TerminalTheme.resolveThemeFile(themes, "mocha", home));
             int[] colorsLoaded = TerminalTheme.loadThemeColors(themes, "mocha", home);
             Assert.assertNotNull(colorsLoaded);

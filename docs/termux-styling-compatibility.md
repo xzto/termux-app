@@ -42,6 +42,8 @@ built-in palette.
     stays inside the Termux app files directory (for example `~/dotfiles/...`);
     symlinks escaping that directory are rejected. `colors.properties`,
     `termux.properties` and `font.ttf` follow the same symlink containment rule.
+    When the Termux files directory is missing or is not a directory, containment is
+    skipped and legacy direct-file behavior applies.
 - `night-mode-terminal` in `termux.properties` controls the terminal
   light/dark palette independently of UI `night-mode`. Values are
   `light`, `dark`, `system` and `follow-ui`; unset or invalid values default
