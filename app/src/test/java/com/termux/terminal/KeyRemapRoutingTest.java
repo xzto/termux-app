@@ -930,6 +930,67 @@ public class KeyRemapRoutingTest {
     }
 
     @Test
+    public void extraKeyMacroStickyModifiersFireShortcutWithAndWithoutRemap() throws Exception {
+        for (String keyRemap : new String[]{null, "ctrl+backspace=alt+backspace"}) {
+            Harness harness = new Harness(true, keyRemap);
+            harness.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
+            harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
+            clickMacro(harness.view, "t");
+
+            Assert.assertEquals(Collections.singletonList(null), harness.sessionClient.added);
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+            Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+            Assert.assertTrue(harness.writes.isEmpty());
+            Assert.assertTrue(harness.backend.events.isEmpty());
+
+            harness.clearOutput();
+            clickMacro(harness.view, "t");
+            Assert.assertEquals(1, harness.sessionClient.added.size());
+            Assert.assertTrue(harness.backend.events.isEmpty());
+            assertBytes(harness.writes, new byte[]{'t'});
+        }
+    }
+
+    @Test
+    public void extraKeyCtrlAMacroWithUnrelatedRemapStaysCtrlA() throws Exception {
+        Harness harness = new Harness(true, "ctrl+backspace=alt+backspace");
+        clickMacro(harness.view, "CTRL A");
+
+        Assert.assertEquals(2, harness.backend.events.size());
+        TerminalKeyEvent press = harness.backend.events.get(0);
+        Assert.assertEquals(TerminalKeyEvent.Key.A, press.key);
+        Assert.assertEquals(TerminalKeyEvent.Action.PRESS, press.action);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL, press.mods);
+        Assert.assertTrue(harness.writes.isEmpty());
+    }
+
+    @Test
+    public void extraKeyUppercaseLiteralUsesShiftedRemap() throws Exception {
+        Harness shifted = new Harness(true, "shift+a=b");
+        clickExtraKey(shifted.view, "A");
+        Assert.assertEquals(2, shifted.backend.events.size());
+        TerminalKeyEvent press = shifted.backend.events.get(0);
+        Assert.assertEquals(TerminalKeyEvent.Key.B, press.key);
+        Assert.assertEquals(TerminalKeyEvent.Action.PRESS, press.action);
+        Assert.assertEquals(0, press.mods);
+        Assert.assertArrayEquals(new byte[]{'b'}, press.getUtf8());
+        Assert.assertEquals(TerminalKeyEvent.Action.RELEASE,
+            shifted.backend.events.get(1).action);
+        Assert.assertTrue(shifted.writes.isEmpty());
+
+        shifted.clearOutput();
+        clickMacro(shifted.view, "A");
+        Assert.assertEquals(2, shifted.backend.events.size());
+        Assert.assertEquals(TerminalKeyEvent.Key.B, shifted.backend.events.get(0).key);
+        Assert.assertTrue(shifted.writes.isEmpty());
+
+        Harness unshifted = new Harness(true, "a=b");
+        clickExtraKey(unshifted.view, "A");
+        Assert.assertTrue(unshifted.backend.events.isEmpty());
+        assertBytes(unshifted.writes, new byte[]{'A'});
+    }
+
+    @Test
     public void extraKeyStickyModifiersTriggerConfiguredShortcut() throws Exception {
         Harness harness = new Harness(true, null);
         harness.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");

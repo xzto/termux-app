@@ -57,14 +57,30 @@ public class TerminalExtraKeys implements ExtraKeysView.IExtraKeysView {
     }
 
     protected void onTerminalExtraKeyButtonClick(View view, String key, boolean ctrlDown, boolean altDown, boolean shiftDown, boolean fnDown) {
+        boolean stickyCtrl = false;
+        boolean stickyAlt = false;
+        boolean stickyShift = false;
+        boolean stickyFn = false;
+        if (mTerminalView.mClient != null) {
+            // Macro tokens skip the non-macro sticky read; fold one-shot sticky modifiers in here
+            // so findKeyRemap cannot consume them before shortcut routing sees them.
+            stickyCtrl = mTerminalView.mClient.readControlKey();
+            stickyAlt = mTerminalView.mClient.readAltKey();
+            stickyShift = mTerminalView.mClient.readShiftKey();
+            stickyFn = mTerminalView.mClient.readFnKey();
+        }
+        final boolean effectiveCtrlDown = ctrlDown || stickyCtrl;
+        final boolean effectiveAltDown = altDown || stickyAlt;
+        final boolean effectiveShiftDown = shiftDown || stickyShift;
+        final boolean effectiveFnDown = fnDown || stickyFn;
         if (PRIMARY_KEY_CODES_FOR_STRINGS.containsKey(key)) {
             Integer keyCode = PRIMARY_KEY_CODES_FOR_STRINGS.get(key);
             if (keyCode == null) return;
             int metaState = 0;
-            if (ctrlDown) metaState |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
-            if (altDown) metaState |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
-            if (shiftDown) metaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
-            if (fnDown) metaState |= KeyEvent.META_FUNCTION_ON;
+            if (effectiveCtrlDown) metaState |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
+            if (effectiveAltDown) metaState |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
+            if (effectiveShiftDown) metaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+            if (effectiveFnDown) metaState |= KeyEvent.META_FUNCTION_ON;
 
             mTerminalView.sendExtraKey(keyCode, metaState);
         } else {
@@ -74,25 +90,29 @@ public class TerminalExtraKeys implements ExtraKeysView.IExtraKeysView {
                 int codePoint = key.codePointAt(0);
                 int keyCode = AndroidKeyEventAdapter.keyCodeForPrintableChar(codePoint);
                 if (keyCode != 0) {
-                    if (ctrlDown || altDown || shiftDown) {
+                    if (effectiveCtrlDown || effectiveAltDown || effectiveShiftDown) {
                         int metaState = 0;
-                        if (ctrlDown) metaState |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
-                        if (altDown) metaState |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
-                        if (shiftDown || AndroidKeyEventAdapter.printableCharNeedsShift(codePoint))
+                        if (effectiveCtrlDown) metaState |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
+                        if (effectiveAltDown) metaState |= KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON;
+                        if (effectiveShiftDown || AndroidKeyEventAdapter.printableCharNeedsShift(codePoint))
                             metaState |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
-                        if (fnDown) metaState |= KeyEvent.META_FUNCTION_ON;
+                        if (effectiveFnDown) metaState |= KeyEvent.META_FUNCTION_ON;
                         mTerminalView.sendExtraKey(keyCode, metaState);
                         return;
                     }
-                    int metaState = AndroidKeyEventAdapter.printableCharNeedsShift(codePoint)
+                    boolean needsShift = AndroidKeyEventAdapter.printableCharNeedsShift(codePoint)
+                        || (codePoint >= 'A' && codePoint <= 'Z');
+                    int metaState = needsShift
                         ? KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON : 0;
+                    if (effectiveFnDown) metaState |= KeyEvent.META_FUNCTION_ON;
                     if (mTerminalView.handleExtraKeyChord(keyCode, metaState)) return;
                 }
             }
             // not a control char
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 key.codePoints().forEach(codePoint -> {
-                    mTerminalView.inputCodePoint(TerminalView.KEY_EVENT_SOURCE_VIRTUAL_KEYBOARD, codePoint, ctrlDown, altDown);
+                    mTerminalView.inputCodePoint(TerminalView.KEY_EVENT_SOURCE_VIRTUAL_KEYBOARD, codePoint,
+                        effectiveCtrlDown, effectiveAltDown);
                 });
             } else {
                 TerminalSession session = mTerminalView.getCurrentSession();
