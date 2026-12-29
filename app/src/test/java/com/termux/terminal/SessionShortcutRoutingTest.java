@@ -716,4 +716,57 @@ public class SessionShortcutRoutingTest {
         }
     }
 
+    private static ExtraKeysView enableCtrlAltShiftExtraKeys(TermuxActivity activity) throws Exception {
+        ExtraKeysView extraKeysView = new ExtraKeysView(activity, null);
+        extraKeysView.reload(new ExtraKeysInfo("[[\"CTRL\",\"ALT\",\"SHIFT\"]]",
+            ExtraKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY,
+            ExtraKeysConstants.CONTROL_CHARS_ALIASES), 100f);
+        activity.setExtraKeysView(extraKeysView);
+        return extraKeysView;
+    }
+
+    @Test
+    public void imeCommittedEnterUsesStickyExtraKeyModifiers() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+        ExtraKeysView extraKeysView = enableCtrlAltShiftExtraKeys(actual.activity);
+        InputConnection ic = harness.view.onCreateInputConnection(new EditorInfo());
+        Assert.assertNotNull(ic);
+
+        SpecialButton[] buttons = {SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT};
+        int[] expectedMods = {TerminalKeyEvent.MOD_CTRL, TerminalKeyEvent.MOD_ALT, TerminalKeyEvent.MOD_SHIFT};
+        for (String committed : new String[]{"\n", "\r"}) {
+            for (int i = 0; i < buttons.length; i++) {
+                extraKeysView.getSpecialButtons().get(buttons[i]).setIsActive(true);
+                Assert.assertTrue("Ghostty", ic.commitText(committed, 1));
+                Assert.assertEquals("Ghostty", 2, harness.backend.events.size());
+                Assert.assertEquals(TerminalKeyEvent.Key.ENTER, harness.backend.events.get(0).key);
+                Assert.assertEquals(expectedMods[i], harness.backend.events.get(0).mods);
+                Assert.assertEquals(TerminalKeyEvent.Action.PRESS, harness.backend.events.get(0).action);
+                Assert.assertEquals(TerminalKeyEvent.Action.RELEASE, harness.backend.events.get(1).action);
+                // One-shot sticky modifiers are consumed by the press, same as IME key events.
+                Assert.assertEquals(0, harness.backend.events.get(1).mods);
+                Assert.assertTrue("Ghostty", harness.writes.isEmpty());
+                Assert.assertEquals(Boolean.FALSE,
+                    extraKeysView.readSpecialButton(buttons[i], false));
+                harness.backend.events.clear();
+            }
+        }
+
+        Assert.assertTrue("Ghostty", ic.commitText("\n", 1));
+        Assert.assertEquals("Ghostty", 2, harness.backend.events.size());
+        Assert.assertEquals(TerminalKeyEvent.Key.ENTER, harness.backend.events.get(0).key);
+        Assert.assertEquals(0, harness.backend.events.get(0).mods);
+        Assert.assertEquals(0, harness.backend.events.get(1).mods);
+        harness.backend.events.clear();
+
+        extraKeysView.getSpecialButtons().get(SpecialButton.CTRL).setIsActive(true);
+        extraKeysView.getSpecialButtons().get(SpecialButton.ALT).setIsActive(true);
+        Assert.assertTrue("Ghostty", ic.commitText("\n", 1));
+        Assert.assertEquals("Ghostty", 2, harness.backend.events.size());
+        Assert.assertEquals(TerminalKeyEvent.Key.ENTER, harness.backend.events.get(0).key);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_ALT,
+            harness.backend.events.get(0).mods);
+    }
+
 }

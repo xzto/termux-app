@@ -467,6 +467,17 @@ public final class TerminalView extends View {
                         codePoint = firstChar;
                     }
 
+                    // Some IMEs commit Enter as '\n' or '\r' text instead of a key event.
+                    // Dispatch a synthetic key event so extra-key modifiers and terminal
+                    // keyboard modes (kitty/modifyOtherKeys) apply like for IME key events.
+                    if (isKeyEncodingSession() && (codePoint == '\n' || codePoint == '\r')) {
+                        onKeyDown(KeyEvent.KEYCODE_ENTER,
+                            new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0));
+                        onKeyUp(KeyEvent.KEYCODE_ENTER,
+                            new KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0));
+                        continue;
+                    }
+
                     // Check onKeyDown() for details.
                     if (mClient.readShiftKey())
                         codePoint = Character.toUpperCase(codePoint);
