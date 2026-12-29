@@ -378,6 +378,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        // Some devices do not re-dispatch stale insets on return from Settings.
+        if (hasFocus && mTermuxActivityRootView != null)
+            mTermuxActivityRootView.requestApplyInsets();
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onWindowFocusChanged(hasFocus);
         if (mTermuxTerminalSessionActivityClient != null)

@@ -1,6 +1,8 @@
 package com.termux.app.terminal;
 
 import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Rect;
 import android.inputmethodservice.InputMethodService;
 import android.util.AttributeSet;
@@ -13,6 +15,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.termux.app.TermuxActivity;
@@ -287,12 +290,44 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
         }
     }
 
+    private void applyExtraKeysBottomInset(WindowInsetsCompat insets) {
+        // While the IME is visible, adjustResize already keeps the toolbar above it.
+        if (insets.isVisible(WindowInsetsCompat.Type.ime())) return;
+
+        int bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom;
+        // Gesture navigation can report a zero navigation bar inset while its bar window still
+        // overlays the bottom of the screen, hiding the second extra-keys row.
+        if (bottom == 0) {
+            Insets mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures());
+            Insets gestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures());
+            int gestureBottom = Math.max(mandatory.bottom, gestures.bottom);
+            if (gestureBottom > 0)
+                bottom = Math.max(gestureBottom, getNavigationBarFallbackHeight());
+        }
+
+        // fitsSystemWindows already applied system bar insets as padding.
+        if (bottom > getPaddingBottom())
+            setPadding(getPaddingLeft(), getPaddingTop(), getPaddingRight(), bottom);
+    }
+
+    private int getNavigationBarFallbackHeight() {
+        Resources resources = Resources.getSystem();
+        String name = resources.getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
+            ? "navigation_bar_height_landscape" : "navigation_bar_height";
+        int id = resources.getIdentifier(name, "dimen", "android");
+        return id == 0 ? 0 : resources.getDimensionPixelSize(id);
+    }
+
     public static class WindowInsetsListener implements View.OnApplyWindowInsetsListener {
         @Override
         public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-            mStatusBarHeight =  WindowInsetsCompat.toWindowInsetsCompat(insets).getInsets(WindowInsetsCompat.Type.statusBars()).top;
+            WindowInsetsCompat insetsCompat = WindowInsetsCompat.toWindowInsetsCompat(insets);
+            mStatusBarHeight = insetsCompat.getInsets(WindowInsetsCompat.Type.statusBars()).top;
             // Let view window handle insets however it wants
-            return v.onApplyWindowInsets(insets);
+            WindowInsets result = v.onApplyWindowInsets(insets);
+            if (v instanceof TermuxActivityRootView)
+                ((TermuxActivityRootView) v).applyExtraKeysBottomInset(insetsCompat);
+            return result;
         }
     }
 
