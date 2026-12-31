@@ -3,13 +3,18 @@ package com.termux.app.activities;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.Environment;
+import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 
 import com.termux.R;
+import com.termux.app.fragments.settings.SettingsSearchNavigator;
 import com.termux.shared.activities.ReportActivity;
 import com.termux.shared.file.FileUtils;
 import com.termux.shared.models.ReportInfo;
@@ -35,6 +40,19 @@ public class SettingsActivity extends AppCompatActivity {
         AppCompatActivityUtils.setNightMode(this, NightMode.getAppNightMode().getName(), true);
 
         setContentView(R.layout.activity_settings);
+        getSupportFragmentManager().registerFragmentLifecycleCallbacks(
+            new FragmentManager.FragmentLifecycleCallbacks() {
+                @Override
+                public void onFragmentViewCreated(@NonNull FragmentManager fm,
+                                                  @NonNull Fragment fragment,
+                                                  @NonNull View view,
+                                                  @Nullable Bundle savedInstanceState) {
+                    if (fragment instanceof PreferenceFragmentCompat) {
+                        SettingsSearchNavigator.scrollToTargetPreference(
+                            (PreferenceFragmentCompat) fragment);
+                    }
+                }
+            }, false);
         if (savedInstanceState == null) {
             getSupportFragmentManager()
                 .beginTransaction()

@@ -204,6 +204,11 @@ public class TermuxPreferencesFragment extends PreferenceFragmentCompat {
             Object instance = Class.forName(entry.fragmentClassName).newInstance();
             if (!(instance instanceof Fragment)) return;
             Fragment fragment = (Fragment) instance;
+            if (entry.key != null && !entry.key.isEmpty()) {
+                Bundle arguments = new Bundle();
+                arguments.putString(SettingsSearchNavigator.ARG_TARGET_PREFERENCE_KEY, entry.key);
+                fragment.setArguments(arguments);
+            }
             getParentFragmentManager()
                 .beginTransaction()
                 .replace(R.id.settings, fragment)

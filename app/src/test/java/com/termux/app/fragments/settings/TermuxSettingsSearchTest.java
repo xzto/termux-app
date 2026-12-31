@@ -1,18 +1,28 @@
 package com.termux.app.fragments.settings;
 
 import android.content.res.XmlResourceParser;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Looper;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
 import androidx.fragment.app.Fragment;
+import androidx.preference.Preference;
+import androidx.preference.PreferenceFragmentCompat;
+import androidx.preference.PreferenceGroupAdapter;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.termux.R;
 import com.termux.app.activities.SettingsActivity;
+import com.termux.app.fragments.settings.termux.SessionShortcutsPreferencesFragment;
 import com.termux.app.fragments.settings.termux.TerminalFeaturesPreferencesFragment;
 import com.termux.app.fragments.settings.termux.TerminalViewPreferencesFragment;
 
@@ -22,12 +32,15 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
 import org.xmlpull.v1.XmlPullParser;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
 public class TermuxSettingsSearchTest {
@@ -92,6 +105,14 @@ public class TermuxSettingsSearchTest {
         ArrayAdapter<SettingsSearchIndex.Entry> adapter = adapter();
         for (int i = 0; i < adapter.getCount(); i++) {
             if (fragmentClassName.equals(adapter.getItem(i).fragmentClassName)) return i;
+        }
+        return -1;
+    }
+
+    private int findResultKey(String key) {
+        ArrayAdapter<SettingsSearchIndex.Entry> adapter = adapter();
+        for (int i = 0; i < adapter.getCount(); i++) {
+            if (key.equals(adapter.getItem(i).key)) return i;
         }
         return -1;
     }
@@ -186,6 +207,71 @@ public class TermuxSettingsSearchTest {
         mActivity.getSupportFragmentManager().executePendingTransactions();
         Fragment current = mActivity.getSupportFragmentManager().findFragmentById(R.id.settings);
         Assert.assertTrue(current instanceof TerminalFeaturesPreferencesFragment);
+    }
+
+    @Test
+    public void tappingResultPassesTargetKeyToOpenedFragment() {
+        setQuery("clipboard reads");
+        int position = findResultKey("terminal-clipboard-reads");
+        Assert.assertTrue(position >= 0);
+
+        mResultsListView.performItemClick(null, position, position);
+        mActivity.getSupportFragmentManager().executePendingTransactions();
+        Fragment current = mActivity.getSupportFragmentManager().findFragmentById(R.id.settings);
+        Assert.assertTrue(current instanceof TerminalFeaturesPreferencesFragment);
+        Assert.assertNotNull(current.getArguments());
+        Assert.assertEquals("terminal-clipboard-reads", current.getArguments().getString(
+            SettingsSearchNavigator.ARG_TARGET_PREFERENCE_KEY));
+    }
+
+    @Test
+    public void missingTargetPreferenceKeyStillOpensPage() {
+        TerminalFeaturesPreferencesFragment fragment = new TerminalFeaturesPreferencesFragment();
+        Bundle arguments = new Bundle();
+        arguments.putString(SettingsSearchNavigator.ARG_TARGET_PREFERENCE_KEY, "no-such-key");
+        fragment.setArguments(arguments);
+        mActivity.getSupportFragmentManager().beginTransaction()
+            .replace(R.id.settings, fragment).commitNow();
+        Fragment current = mActivity.getSupportFragmentManager().findFragmentById(R.id.settings);
+        Assert.assertTrue(current instanceof TerminalFeaturesPreferencesFragment);
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h400dp-mdpi")
+    public void targetPreferenceRowIsScrolledIntoView() {
+        setQuery("select-session-0");
+        int position = findResultKey("shortcut.select-session-0");
+        Assert.assertTrue(position >= 0);
+        mResultsListView.performItemClick(null, position, position);
+        mActivity.getSupportFragmentManager().executePendingTransactions();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+
+        Fragment current = mActivity.getSupportFragmentManager().findFragmentById(R.id.settings);
+        Assert.assertTrue(current instanceof SessionShortcutsPreferencesFragment);
+        PreferenceFragmentCompat fragment = (PreferenceFragmentCompat) current;
+        Preference target = fragment.findPreference("shortcut.select-session-0");
+        Assert.assertNotNull(target);
+        RecyclerView list = fragment.getListView();
+        Assert.assertNotNull(list);
+        PreferenceGroupAdapter adapter = (PreferenceGroupAdapter) list.getAdapter();
+        Assert.assertNotNull(adapter);
+        int adapterPosition = adapter.getPreferenceAdapterPosition(target);
+        Assert.assertTrue(adapterPosition > list.getChildCount());
+        Assert.assertNotNull(list.findViewHolderForAdapterPosition(adapterPosition));
+    }
+
+    @Test
+    public void highlightRowTintsRowAndRestoresOriginalState() {
+        ViewGroup content = mActivity.findViewById(android.R.id.content);
+        LinearLayout row = new LinearLayout(mActivity);
+        content.addView(row);
+        Assert.assertNull(row.getForeground());
+
+        SettingsSearchNavigator.highlightRow(row);
+        Assert.assertTrue(row.getForeground() instanceof GradientDrawable);
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS);
+        Assert.assertNull(row.getForeground());
     }
 
     @Test
