@@ -131,11 +131,18 @@
 
 
     <!-- Termux File Receiver -->
-    <string name="title_file_received">Save file in ~/downloads/</string>
+    <string name="title_file_received">Save in ~/downloads/</string>
+    <string name="title_files_received">Saved in ~/downloads/</string>
     <string name="action_file_received_edit">Edit</string>
     <string name="action_file_received_open_directory">Open directory</string>
     <string name="action_file_received_copy_path">Copy path</string>
+    <string name="action_file_received_copy_paths">Copy paths</string>
     <string name="action_file_share_copy_path">Save and copy Termux path</string>
+    <string name="msg_file_path_copied_to_clipboard">Copied path to clipboard</string>
+    <plurals name="msg_file_paths_copied_to_clipboard">
+        <item quantity="one">Copied %d path to clipboard</item>
+        <item quantity="other">Copied %d paths to clipboard</item>
+    </plurals>
 
 
 

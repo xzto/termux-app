@@ -1,5 +1,6 @@
 package com.termux.app.api.file;
 
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -7,8 +8,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
+import android.os.Parcelable;
 import android.provider.OpenableColumns;
+import android.text.Selection;
 import android.util.Patterns;
+import android.view.KeyEvent;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -21,10 +31,10 @@ import com.termux.shared.data.IntentUtils;
 import com.termux.shared.net.uri.UriUtils;
 import com.termux.shared.interact.MessageDialogUtils;
 import com.termux.shared.net.uri.UriScheme;
-import com.termux.shared.termux.interact.TextInputDialogUtils;
 import com.termux.shared.termux.TermuxConstants;
 import com.termux.shared.termux.TermuxConstants.TERMUX_APP;
 import com.termux.shared.termux.TermuxConstants.TERMUX_APP.TERMUX_SERVICE;
+import com.termux.app.TermuxActivity;
 import com.termux.app.TermuxService;
 import com.termux.shared.logger.Logger;
 import com.termux.shared.termux.settings.properties.TermuxAppSharedProperties;
@@ -38,6 +48,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public class FileReceiverActivity extends AppCompatActivity {
@@ -47,6 +62,13 @@ public class FileReceiverActivity extends AppCompatActivity {
     static final String URL_OPENER_PROGRAM = TermuxConstants.TERMUX_HOME_DIR_PATH + "/bin/termux-url-opener";
     static final String FILE_SHARE_COPY_PATH_ACTIVITY_CLASS_NAME = TermuxConstants.TERMUX_PACKAGE_NAME + ".app.api.file.FileShareCopyPathReceiverActivity";
     static final String DEFAULT_SHARED_FILE_NAME = "shared-file";
+    static final String DEFAULT_SHARED_FILES_DIR_NAME = "shared-files";
+    static final int MAX_SHARED_FILES = 100;
+    static final long MAX_SHARED_FILE_BYTES = 512L * 1024 * 1024;
+    static final long MAX_SHARED_TOTAL_BYTES = 1024L * 1024 * 1024;
+    private static final int MAX_SHARE_NAME_LENGTH = 200;
+    private static final int MAX_SHARED_DIR_ATTEMPTS = 1000;
+    private static final int MAX_SHARE_NAME_ATTEMPTS = 10000;
 
     /**
      * If the activity should be finished when the name input dialog is dismissed. This is disabled
@@ -90,14 +112,20 @@ public class FileReceiverActivity extends AppCompatActivity {
         Logger.logVerbose(LOG_TAG, "Intent Received:\n" + IntentUtils.getIntentString(intent));
 
         final String sharedTitle = IntentUtils.getStringExtraIfSet(intent, Intent.EXTRA_TITLE, null);
+        final boolean isSend = Intent.ACTION_SEND.equals(action);
+        final boolean isSendMultiple = Intent.ACTION_SEND_MULTIPLE.equals(action);
 
-        if (Intent.ACTION_SEND.equals(action) && type != null) {
+        if ((isSend || isSendMultiple) && type != null) {
             final String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
-            final Uri sharedUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            final List<Uri> sharedUris = collectSharedUris(intent);
 
-            if (sharedUri != null) {
-                handleContentUri(sharedUri, sharedTitle);
-            } else if (sharedText != null) {
+            if (!sharedUris.isEmpty()) {
+                if (isSendMultiple || sharedUris.size() > 1) {
+                    handleSharedUris(sharedUris, getShareLabel(intent), false);
+                } else {
+                    handleContentUri(sharedUris.get(0), sharedTitle);
+                }
+            } else if (isSend && sharedText != null) {
                 if (isSharedTextAnUrl(sharedText)) {
                     handleUrlAndFinish(sharedText);
                 } else {
@@ -148,32 +176,252 @@ public class FileReceiverActivity extends AppCompatActivity {
         return component != null && FILE_SHARE_COPY_PATH_ACTIVITY_CLASS_NAME.equals(component.getClassName());
     }
 
+    @NonNull
+    static List<Uri> collectSharedUris(@NonNull final Intent intent) {
+        final LinkedHashSet<Uri> uris = new LinkedHashSet<>();
+        final Bundle extras = intent.getExtras();
+        if (extras != null) {
+            addSharedUriOrUris(uris, extras.get(Intent.EXTRA_STREAM));
+        }
+        final ClipData clipData = intent.getClipData();
+        if (clipData != null) {
+            for (int i = 0; i < clipData.getItemCount(); i++) {
+                final Uri uri = clipData.getItemAt(i).getUri();
+                if (uri != null) uris.add(uri);
+            }
+        }
+        return new ArrayList<>(uris);
+    }
+
+    private static void addSharedUriOrUris(@NonNull final Set<Uri> uris, Object value) {
+        if (value instanceof Uri) {
+            uris.add((Uri) value);
+        } else if (value instanceof Iterable) {
+            for (Object item : (Iterable<?>) value) {
+                if (item instanceof Uri) uris.add((Uri) item);
+            }
+        } else if (value instanceof Parcelable[]) {
+            for (Parcelable item : (Parcelable[]) value) {
+                if (item instanceof Uri) uris.add((Uri) item);
+            }
+        }
+    }
+
+    static String getShareLabel(@NonNull final Intent intent) {
+        String label = IntentUtils.getStringExtraIfSet(intent, Intent.EXTRA_TITLE, null);
+        if (DataUtils.isNullOrEmpty(label)) {
+            label = IntentUtils.getStringExtraIfSet(intent, Intent.EXTRA_SUBJECT, null);
+        }
+        return label;
+    }
+
     static String sanitizeShareFileName(String name) {
-        if (name == null) return DEFAULT_SHARED_FILE_NAME;
+        return sanitizeShareName(name, DEFAULT_SHARED_FILE_NAME);
+    }
+
+    static String sanitizeShareDirName(String name) {
+        return sanitizeShareName(name, DEFAULT_SHARED_FILES_DIR_NAME);
+    }
+
+    private static String sanitizeShareName(String name, String fallback) {
+        if (name == null) return fallback;
         int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
         if (slash >= 0) name = name.substring(slash + 1);
         name = name.trim();
         if (name.isEmpty() || name.contains("\0") || ".".equals(name) || "..".equals(name)) {
-            return DEFAULT_SHARED_FILE_NAME;
+            return fallback;
+        }
+        if (name.length() > MAX_SHARE_NAME_LENGTH) {
+            name = name.substring(0, MAX_SHARE_NAME_LENGTH);
         }
         return name;
+    }
+
+    static String uniqueShareFileName(@NonNull final String fileName, @NonNull final Set<String> usedNames) {
+        final String sanitized = sanitizeShareFileName(fileName);
+        if (!usedNames.contains(sanitized)) return sanitized;
+
+        final int dot = sanitized.lastIndexOf('.');
+        final String base = dot > 0 ? sanitized.substring(0, dot) : sanitized;
+        final String extension = dot > 0 ? sanitized.substring(dot) : "";
+        for (int i = 1; i < MAX_SHARE_NAME_ATTEMPTS; i++) {
+            final String candidate = base + "-" + i + extension;
+            if (!usedNames.contains(candidate)) return candidate;
+        }
+        return base + "-" + System.nanoTime() + extension;
+    }
+
+    static File createUniqueShareDir(@NonNull final File receiveDir, String baseName) throws IOException {
+        if (!receiveDir.isDirectory() && !receiveDir.mkdirs()) {
+            throw new IOException("Cannot create directory: " + receiveDir.getAbsolutePath());
+        }
+        final String base = sanitizeShareDirName(baseName);
+        for (int i = 0; i < MAX_SHARED_DIR_ATTEMPTS; i++) {
+            final String name = i == 0 ? base : base + "-" + i;
+            final File dir = new File(receiveDir, name);
+            if (dir.mkdir()) return dir;
+            if (!dir.exists()) {
+                throw new IOException("Cannot create directory: " + dir.getAbsolutePath());
+            }
+        }
+        throw new IOException("Cannot create a unique directory for shared files in " + receiveDir.getAbsolutePath());
+    }
+
+    static void deleteShareDir(@NonNull final File dir) {
+        final File[] children = dir.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory()) deleteShareDir(child);
+                else {
+                    //noinspection ResultOfMethodCallIgnored
+                    child.delete();
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        dir.delete();
+    }
+
+    static long copyStreamToFileWithLimit(@NonNull final InputStream in, @NonNull final File outFile,
+                                          final long maxBytes) throws IOException {
+        final File parent = outFile.getParentFile();
+        if (parent == null) throw new IOException("Invalid output path: " + outFile.getAbsolutePath());
+        if (!parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Cannot create directory: " + parent.getAbsolutePath());
+        }
+        final File tempFile = File.createTempFile("received-", ".tmp", parent);
+        long totalBytes = 0;
+        try {
+            try (FileOutputStream out = new FileOutputStream(tempFile)) {
+                final byte[] buffer = new byte[4096];
+                int readBytes;
+                while ((readBytes = in.read(buffer)) != -1) {
+                    totalBytes += readBytes;
+                    if (totalBytes > maxBytes) {
+                        throw new IOException("Shared file exceeds size limit of " + maxBytes + " bytes.");
+                    }
+                    out.write(buffer, 0, readBytes);
+                }
+            }
+            if (!tempFile.renameTo(outFile)) {
+                throw new IOException("Cannot rename temporary file to " + outFile.getName());
+            }
+            return totalBytes;
+        } catch (IOException | RuntimeException e) {
+            //noinspection ResultOfMethodCallIgnored
+            tempFile.delete();
+            throw e;
+        }
+    }
+
+    static String formatShellQuotedPathList(@NonNull final List<File> files) {
+        final StringBuilder builder = new StringBuilder();
+        for (File file : files) {
+            if (builder.length() > 0) builder.append(' ');
+            builder.append(shellQuotePath(file.getAbsolutePath()));
+        }
+        return builder.toString();
+    }
+
+    static String shellQuotePath(@NonNull final String path) {
+        return "'" + path.replace("'", "'\\''") + "'";
+    }
+
+    void handleSharedUris(@NonNull final List<Uri> uris, String shareLabel, final boolean copyPath) {
+        final List<File> savedFiles;
+        try {
+            savedFiles = saveSharedFiles(uris, shareLabel);
+        } catch (IOException | RuntimeException e) {
+            showErrorDialogAndQuit("Unable to handle shared content:\n\n" + e.getMessage());
+            Logger.logStackTraceWithMessage(LOG_TAG, "handleSharedUris failed", e);
+            return;
+        }
+        if (copyPath) {
+            copyPathsToClipboardAndQuit(savedFiles);
+        } else {
+            promptOpenSharedFiles(savedFiles);
+        }
+    }
+
+    List<File> saveSharedFiles(@NonNull final List<Uri> uris, String shareLabel) throws IOException {
+        if (uris.isEmpty()) throw new IOException("No shared files to save.");
+        if (uris.size() > MAX_SHARED_FILES) {
+            throw new IOException("Too many files shared (max " + MAX_SHARED_FILES + ").");
+        }
+        final File receiveDir = new File(TERMUX_RECEIVEDIR);
+        final File shareDir = createUniqueShareDir(receiveDir, shareLabel);
+        final List<File> savedFiles = new ArrayList<>();
+        final Set<String> usedNames = new HashSet<>();
+        long totalBytes = 0;
+        try {
+            for (Uri uri : uris) {
+                final String scheme = uri.getScheme();
+                final String sourceName;
+                InputStream in = null;
+                try {
+                    if (UriScheme.SCHEME_FILE.equals(scheme)) {
+                        final String path = UriUtils.getUriFilePathWithFragment(uri);
+                        if (DataUtils.isNullOrEmpty(path)) {
+                            throw new IOException("File path from data uri is null, empty or invalid.");
+                        }
+                        final File sourceFile = new File(path);
+                        sourceName = sourceFile.getName();
+                        in = new FileInputStream(sourceFile);
+                    } else {
+                        sourceName = resolveContentUriFileName(uri, shareLabel);
+                        in = getContentResolver().openInputStream(uri);
+                        if (in == null) {
+                            throw new IOException("Cannot open content stream for " + uri);
+                        }
+                    }
+                    final long allowedBytes = Math.min(MAX_SHARED_FILE_BYTES, MAX_SHARED_TOTAL_BYTES - totalBytes);
+                    if (allowedBytes <= 0) {
+                        throw new IOException("Shared files exceed total size limit of " + MAX_SHARED_TOTAL_BYTES + " bytes.");
+                    }
+                    final String fileName = uniqueShareFileName(sourceName, usedNames);
+                    final File outFile = new File(shareDir, fileName);
+                    final long writtenBytes = copyStreamToFileWithLimit(in, outFile, allowedBytes);
+                    usedNames.add(fileName);
+                    savedFiles.add(outFile);
+                    totalBytes += writtenBytes;
+                } finally {
+                    if (in != null) {
+                        try {
+                            in.close();
+                        } catch (IOException ignored) {
+                        }
+                    }
+                }
+            }
+            return savedFiles;
+        } catch (IOException | RuntimeException e) {
+            deleteShareDir(shareDir);
+            throw e;
+        }
     }
 
     void handleShareCopyPath(final Intent intent) {
         final String action = intent.getAction();
         final String sharedTitle = IntentUtils.getStringExtraIfSet(intent, Intent.EXTRA_TITLE, null);
+        final boolean isSend = Intent.ACTION_SEND.equals(action);
+        final boolean isSendMultiple = Intent.ACTION_SEND_MULTIPLE.equals(action);
 
-        if (Intent.ACTION_SEND.equals(action)) {
-            final Uri sharedUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (isSend || isSendMultiple) {
+            final List<Uri> sharedUris = collectSharedUris(intent);
             final String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
 
-            if (sharedUri != null) {
-                if (UriScheme.SCHEME_FILE.equals(sharedUri.getScheme())) {
-                    handleFileUriAndCopyPath(sharedUri);
+            if (!sharedUris.isEmpty()) {
+                if (isSendMultiple || sharedUris.size() > 1) {
+                    handleSharedUris(sharedUris, getShareLabel(intent), true);
                 } else {
-                    handleContentUriAndCopyPath(sharedUri, sharedTitle);
+                    final Uri sharedUri = sharedUris.get(0);
+                    if (UriScheme.SCHEME_FILE.equals(sharedUri.getScheme())) {
+                        handleFileUriAndCopyPath(sharedUri);
+                    } else {
+                        handleContentUriAndCopyPath(sharedUri, sharedTitle);
+                    }
                 }
-            } else if (sharedText != null) {
+            } else if (isSend && sharedText != null) {
                 String subject = IntentUtils.getStringExtraIfSet(intent, Intent.EXTRA_SUBJECT, null);
                 if (subject == null) subject = sharedTitle;
                 if (subject != null) subject += ".txt";
@@ -254,16 +502,61 @@ public class FileReceiverActivity extends AppCompatActivity {
     }
 
     void copyPathToClipboardAndQuit(@NonNull final File outFile) {
-        final String path = outFile.getAbsolutePath();
+        copyTextToClipboardAndQuit(outFile.getAbsolutePath(), "Termux path",
+            getString(R.string.msg_file_path_copied_to_clipboard));
+    }
+
+    void copyPathsToClipboardAndQuit(@NonNull final List<File> savedFiles) {
+        copyTextToClipboardAndQuit(formatShellQuotedPathList(savedFiles), "Termux paths",
+            getResources().getQuantityString(R.plurals.msg_file_paths_copied_to_clipboard,
+                savedFiles.size(), savedFiles.size()));
+    }
+
+    void copyTextToClipboardAndQuit(@NonNull final String text, @NonNull final String clipLabel,
+                                    @NonNull final String toastMessage) {
         try {
             final ClipboardManager clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboardManager != null) {
-                clipboardManager.setPrimaryClip(ClipData.newPlainText("Termux path", path));
+                clipboardManager.setPrimaryClip(ClipData.newPlainText(clipLabel, text));
             }
         } catch (RuntimeException e) {
             Logger.logStackTraceWithMessage(LOG_TAG, "Failed to copy path to clipboard", e);
         }
-        Toast.makeText(this, path, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show();
+        // Focus Termux instead of the app that started the share so the copied paths can be pasted.
+        TermuxActivity.startTermuxActivity(this);
+        finish();
+    }
+
+    static String formatSavedFilesMessage(@NonNull final List<File> savedFiles) {
+        if (savedFiles.isEmpty()) return "";
+        final File shareDir = savedFiles.get(0).getParentFile();
+        final String dirName = shareDir != null ? shareDir.getName() : DEFAULT_SHARED_FILES_DIR_NAME;
+        final StringBuilder message = new StringBuilder("~/downloads/").append(dirName).append('/');
+        for (File savedFile : savedFiles) {
+            message.append("\n  ").append(savedFile.getName());
+        }
+        return message.toString();
+    }
+
+    void promptOpenSharedFiles(@NonNull final List<File> savedFiles) {
+        final File shareDir = savedFiles.get(0).getParentFile();
+        final String shareDirPath = shareDir != null ? shareDir.getAbsolutePath() : TERMUX_RECEIVEDIR;
+        MessageDialogUtils.showMessage(this,
+            getString(R.string.title_files_received),
+            formatSavedFilesMessage(savedFiles),
+            getString(R.string.action_file_received_open_directory),
+            (dialog, which) -> openReceivedDirectoryAndQuit(shareDirPath),
+            getString(R.string.action_file_received_copy_paths),
+            (dialog, which) -> copyPathsToClipboardAndQuit(savedFiles),
+            dialog -> finish());
+    }
+
+    void openReceivedDirectoryAndQuit(@NonNull final String directoryPath) {
+        Intent executeIntent = new Intent(TERMUX_SERVICE.ACTION_SERVICE_EXECUTE);
+        executeIntent.putExtra(TERMUX_SERVICE.EXTRA_WORKDIR, directoryPath);
+        executeIntent.setClass(FileReceiverActivity.this, TermuxService.class);
+        startService(executeIntent);
         finish();
     }
 
@@ -306,44 +599,83 @@ public class FileReceiverActivity extends AppCompatActivity {
     }
 
     void promptNameAndSave(final InputStream in, final String attachmentFileName) {
-        TextInputDialogUtils.textInput(this, R.string.title_file_received, attachmentFileName,
-            R.string.action_file_received_edit, text -> {
-                File outFile = saveStreamWithName(in, text);
-                if (outFile == null) return;
+        final View view = LayoutInflater.from(this).inflate(R.layout.dialog_file_received_save, null);
+        ((TextView) view.findViewById(R.id.dialog_title)).setText(R.string.title_file_received);
 
-                final File editorProgramFile = new File(EDITOR_PROGRAM);
-                if (!editorProgramFile.isFile()) {
-                    showErrorDialogAndQuit("The following file does not exist:\n$HOME/bin/termux-file-editor\n\n"
-                        + "Create this file as a script or a symlink - it will be called with the received file as only argument.");
-                    return;
-                }
+        final EditText input = view.findViewById(R.id.dialog_input);
+        input.setSingleLine();
+        if (attachmentFileName != null) {
+            input.setText(attachmentFileName);
+            Selection.setSelection(input.getText(), 0, attachmentFileName.length());
+        }
 
-                // Do this for the user if necessary:
-                //noinspection ResultOfMethodCallIgnored
-                editorProgramFile.setExecutable(true);
+        final AlertDialog[] dialogHolder = new AlertDialog[1];
+        input.setImeActionLabel(getString(R.string.action_file_received_edit), KeyEvent.KEYCODE_ENTER);
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            saveAndEdit(in, input.getText().toString());
+            dialogHolder[0].dismiss();
+            return true;
+        });
 
-                final Uri scriptUri = UriUtils.getFileUri(EDITOR_PROGRAM);
+        final Button copyPathButton = view.findViewById(R.id.dialog_copy_path);
+        copyPathButton.setOnClickListener(v -> {
+            saveStreamAndCopyPath(in, input.getText().toString());
+            dialogHolder[0].dismiss();
+        });
 
-                Intent executeIntent = new Intent(TERMUX_SERVICE.ACTION_SERVICE_EXECUTE, scriptUri);
-                executeIntent.setClass(FileReceiverActivity.this, TermuxService.class);
-                executeIntent.putExtra(TERMUX_SERVICE.EXTRA_ARGUMENTS, new String[]{outFile.getAbsolutePath()});
-                startService(executeIntent);
-                finish();
-            },
-            R.string.action_file_received_open_directory, text -> {
-                if (saveStreamWithName(in, text) == null) return;
+        final Button openDirectoryButton = view.findViewById(R.id.dialog_open_directory);
+        openDirectoryButton.setOnClickListener(v -> {
+            saveAndOpenDirectory(in, input.getText().toString());
+            dialogHolder[0].dismiss();
+        });
 
-                Intent executeIntent = new Intent(TERMUX_SERVICE.ACTION_SERVICE_EXECUTE);
-                executeIntent.putExtra(TERMUX_SERVICE.EXTRA_WORKDIR, TERMUX_RECEIVEDIR);
-                executeIntent.setClass(FileReceiverActivity.this, TermuxService.class);
-                startService(executeIntent);
-                finish();
-            },
-            android.R.string.cancel, text -> finish(),
-            R.string.action_file_received_copy_path, text -> saveStreamAndCopyPath(in, text),
-            dialog -> {
+        final Button editButton = view.findViewById(R.id.dialog_edit);
+        editButton.setOnClickListener(v -> {
+            saveAndEdit(in, input.getText().toString());
+            dialogHolder[0].dismiss();
+        });
+
+        final Button cancelButton = view.findViewById(R.id.dialog_cancel);
+        cancelButton.setOnClickListener(v -> dialogHolder[0].dismiss());
+
+        final AlertDialog dialog = new AlertDialog.Builder(this, androidx.appcompat.R.style.Theme_AppCompat_Light_Dialog)
+            .setView(view)
+            .setOnDismissListener(d -> {
                 if (mFinishOnDismissNameDialog) finish();
-            });
+            })
+            .create();
+        dialogHolder[0] = dialog;
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
+    }
+
+    private void saveAndEdit(final InputStream in, final String fileName) {
+        File outFile = saveStreamWithName(in, fileName);
+        if (outFile == null) return;
+
+        final File editorProgramFile = new File(EDITOR_PROGRAM);
+        if (!editorProgramFile.isFile()) {
+            showErrorDialogAndQuit("The following file does not exist:\n$HOME/bin/termux-file-editor\n\n"
+                + "Create this file as a script or a symlink - it will be called with the received file as only argument.");
+            return;
+        }
+
+        // Do this for the user if necessary:
+        //noinspection ResultOfMethodCallIgnored
+        editorProgramFile.setExecutable(true);
+
+        final Uri scriptUri = UriUtils.getFileUri(EDITOR_PROGRAM);
+
+        Intent executeIntent = new Intent(TERMUX_SERVICE.ACTION_SERVICE_EXECUTE, scriptUri);
+        executeIntent.setClass(FileReceiverActivity.this, TermuxService.class);
+        executeIntent.putExtra(TERMUX_SERVICE.EXTRA_ARGUMENTS, new String[]{outFile.getAbsolutePath()});
+        startService(executeIntent);
+        finish();
+    }
+
+    private void saveAndOpenDirectory(final InputStream in, final String fileName) {
+        if (saveStreamWithName(in, fileName) == null) return;
+        openReceivedDirectoryAndQuit(TERMUX_RECEIVEDIR);
     }
 
     public File saveStreamWithName(InputStream in, String attachmentFileName) {
