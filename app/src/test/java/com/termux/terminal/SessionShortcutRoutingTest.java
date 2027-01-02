@@ -41,6 +41,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.shadows.ShadowAlertDialog;
 
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -726,6 +727,170 @@ public class SessionShortcutRoutingTest {
     }
 
     @Test
+    public void imeCommittedTextEncodesStickyModifiersAsKeyTaps() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+        ExtraKeysView extraKeysView = enableCtrlAltShiftExtraKeys(actual.activity);
+        InputConnection ic = harness.view.onCreateInputConnection(new EditorInfo());
+        Assert.assertNotNull(ic);
+
+        extraKeysView.getSpecialButtons().get(SpecialButton.CTRL).setIsActive(true);
+        extraKeysView.getSpecialButtons().get(SpecialButton.ALT).setIsActive(true);
+        Assert.assertTrue(ic.commitText("cx", 1));
+        Assert.assertEquals(2, harness.backend.events.size());
+        TerminalKeyEvent press = harness.backend.events.get(0);
+        TerminalKeyEvent release = harness.backend.events.get(1);
+        Assert.assertEquals(TerminalKeyEvent.Key.UNIDENTIFIED, press.key);
+        Assert.assertEquals(TerminalKeyEvent.Action.PRESS, press.action);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_ALT, press.mods);
+        Assert.assertEquals('c', press.unshiftedCodepoint);
+        Assert.assertArrayEquals(new byte[]{'c'}, press.getUtf8());
+        Assert.assertEquals(TerminalKeyEvent.Action.RELEASE, release.action);
+        Assert.assertEquals(press.mods, release.mods);
+        Assert.assertEquals(1, harness.writes.size());
+        Assert.assertArrayEquals(new byte[]{'x'}, harness.writes.get(0));
+        Assert.assertEquals(Boolean.FALSE, extraKeysView.readSpecialButton(SpecialButton.CTRL, false));
+        Assert.assertEquals(Boolean.FALSE, extraKeysView.readSpecialButton(SpecialButton.ALT, false));
+    }
+
+    @Test
+    public void physicalModifierDownAndUpPreserveStickyModifiersForImeCommit() throws Exception {
+        int[] keys = {KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_SHIFT_LEFT};
+        int[] metaStates = {KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON,
+            KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON,
+            KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON};
+        for (int i = 0; i < keys.length; i++) {
+            Harness harness = harness(true, Collections.emptyList());
+            ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+            ExtraKeysView extraKeys = enableCtrlAltShiftExtraKeys(actual.activity);
+            extraKeys.getSpecialButtons().get(SpecialButton.CTRL).setIsActive(true);
+            extraKeys.getSpecialButtons().get(SpecialButton.ALT).setIsActive(true);
+            extraKeys.getSpecialButtons().get(SpecialButton.SHIFT).setIsActive(true);
+
+            harness.keyDown(keys[i], metaStates[i]);
+            harness.keyUp(keys[i], 0);
+            harness.backend.events.clear();
+            InputConnection ic = harness.view.onCreateInputConnection(new EditorInfo());
+            Assert.assertTrue(ic.commitText("c", 1));
+            Assert.assertEquals(2, harness.backend.events.size());
+            TerminalKeyEvent press = harness.backend.events.get(0);
+            Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_ALT | TerminalKeyEvent.MOD_SHIFT, press.mods);
+            Assert.assertEquals('c', press.unshiftedCodepoint);
+            Assert.assertEquals(Boolean.FALSE, extraKeys.readSpecialButton(SpecialButton.CTRL, false));
+            Assert.assertEquals(Boolean.FALSE, extraKeys.readSpecialButton(SpecialButton.ALT, false));
+            Assert.assertEquals(Boolean.FALSE, extraKeys.readSpecialButton(SpecialButton.SHIFT, false));
+        }
+    }
+
+    @Test
+    public void imeStickyShiftEncodesKnownModifiersAndPreservesRemainingText() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+        ExtraKeysView extraKeys = enableCtrlAltShiftExtraKeys(actual.activity);
+        InputConnection ic = harness.view.onCreateInputConnection(new EditorInfo());
+        for (SpecialButton other : new SpecialButton[]{null, SpecialButton.CTRL, SpecialButton.ALT}) {
+            for (String text : new String[]{"a", "A", "!"}) {
+                extraKeys.getSpecialButtons().get(SpecialButton.SHIFT).setIsActive(true);
+                if (other != null) extraKeys.getSpecialButtons().get(other).setIsActive(true);
+                Assert.assertTrue(ic.commitText(text + "x", 1));
+                Assert.assertEquals(2, harness.backend.events.size());
+                TerminalKeyEvent press = harness.backend.events.get(0);
+                int otherMod = other == SpecialButton.CTRL ? TerminalKeyEvent.MOD_CTRL
+                    : other == SpecialButton.ALT ? TerminalKeyEvent.MOD_ALT : 0;
+                Assert.assertEquals(TerminalKeyEvent.MOD_SHIFT | otherMod, press.mods);
+                Assert.assertEquals(TerminalKeyEvent.Key.UNIDENTIFIED, press.key);
+                Assert.assertEquals(text.equals("!") ? '!' : 'a', press.unshiftedCodepoint);
+                Assert.assertArrayEquals(text.equals("!") ? new byte[]{'!'} : new byte[]{'A'}, press.getUtf8());
+                Assert.assertEquals(TerminalKeyEvent.Action.RELEASE, harness.backend.events.get(1).action);
+                Assert.assertArrayEquals(new byte[]{'x'}, harness.writes.get(harness.writes.size() - 1));
+                harness.backend.events.clear();
+                harness.writes.clear();
+            }
+        }
+    }
+
+    @Test
+    public void imeComposingTextPreservesOneShotShiftAndRemainingText() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+        ExtraKeysView extraKeys = enableCtrlAltShiftExtraKeys(actual.activity);
+        InputConnection ic = harness.view.onCreateInputConnection(new EditorInfo());
+        extraKeys.getSpecialButtons().get(SpecialButton.SHIFT).setIsActive(true);
+        Assert.assertTrue(ic.setComposingText("ab", 1));
+        Assert.assertTrue(ic.finishComposingText());
+        Assert.assertEquals(2, harness.backend.events.size());
+        Assert.assertEquals(TerminalKeyEvent.MOD_SHIFT, harness.backend.events.get(0).mods);
+        Assert.assertArrayEquals(new byte[]{'A'}, harness.backend.events.get(0).getUtf8());
+        Assert.assertEquals(1, harness.writes.size());
+        Assert.assertArrayEquals(new byte[]{'b'}, harness.writes.get(0));
+    }
+
+    @Test
+    public void imeControlCharacterAndAltUnicodeUseKeyEncoder() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+        ExtraKeysView extraKeysView = enableCtrlAltShiftExtraKeys(actual.activity);
+        InputConnection ic = harness.view.onCreateInputConnection(new EditorInfo());
+        Assert.assertNotNull(ic);
+
+        Assert.assertTrue(ic.commitText("\u0003", 1));
+        TerminalKeyEvent ctrl = harness.backend.events.get(0);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL, ctrl.mods);
+        Assert.assertEquals('c', ctrl.unshiftedCodepoint);
+        harness.backend.events.clear();
+
+        extraKeysView.getSpecialButtons().get(SpecialButton.ALT).setIsActive(true);
+        Assert.assertTrue(ic.commitText("é", 1));
+        TerminalKeyEvent alt = harness.backend.events.get(0);
+        Assert.assertEquals(TerminalKeyEvent.MOD_ALT, alt.mods);
+        Assert.assertEquals('é', alt.unshiftedCodepoint);
+        Assert.assertEquals(2, harness.backend.events.size());
+    }
+
+    @Test
+    public void imeShiftUnicodePreservesPreUppercaseCodePoint() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+        ExtraKeysView extraKeys = enableCtrlAltShiftExtraKeys(actual.activity);
+        extraKeys.getSpecialButtons().get(SpecialButton.SHIFT).setIsActive(true);
+
+        Assert.assertTrue(harness.view.onCreateInputConnection(new EditorInfo()).commitText("é", 1));
+        Assert.assertEquals(2, harness.backend.events.size());
+        TerminalKeyEvent press = harness.backend.events.get(0);
+        Assert.assertEquals(TerminalKeyEvent.MOD_SHIFT, press.mods);
+        Assert.assertEquals('é', press.unshiftedCodepoint);
+        Assert.assertArrayEquals("É".getBytes(StandardCharsets.UTF_8), press.getUtf8());
+        Assert.assertEquals(TerminalKeyEvent.Action.RELEASE, harness.backend.events.get(1).action);
+    }
+
+    @Test
+    public void imeControlKeysPreserveKnownShiftAndUnshiftedLetters() throws Exception {
+        Harness harness = harness(true, Collections.emptyList());
+        ActualClient actual = useActualClient(harness, false, Collections.emptyList());
+        ExtraKeysView extraKeys = enableCtrlAltShiftExtraKeys(actual.activity);
+        InputConnection ic = harness.view.onCreateInputConnection(new EditorInfo());
+        for (String text : new String[]{"i", "m", "[", "C"}) {
+            extraKeys.getSpecialButtons().get(SpecialButton.CTRL).setIsActive(true);
+            Assert.assertTrue(ic.commitText(text, 1));
+            TerminalKeyEvent press = harness.backend.events.get(0);
+            Assert.assertEquals(TerminalKeyEvent.MOD_CTRL, press.mods);
+            Assert.assertEquals(Character.toLowerCase(text.charAt(0)), press.unshiftedCodepoint);
+            harness.backend.events.clear();
+        }
+        extraKeys.getSpecialButtons().get(SpecialButton.CTRL).setIsActive(true);
+        extraKeys.getSpecialButtons().get(SpecialButton.SHIFT).setIsActive(true);
+        Assert.assertTrue(ic.commitText("c", 1));
+        TerminalKeyEvent shifted = harness.backend.events.get(0);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_SHIFT, shifted.mods);
+        Assert.assertEquals('c', shifted.unshiftedCodepoint);
+        Assert.assertArrayEquals(new byte[]{'C'}, shifted.getUtf8());
+        harness.backend.events.clear();
+        Assert.assertTrue(ic.commitText("\t", 1));
+        Assert.assertEquals('i', harness.backend.events.get(0).unshiftedCodepoint);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL, harness.backend.events.get(0).mods);
+    }
+
+    @Test
     public void imeCommittedEnterUsesStickyExtraKeyModifiers() throws Exception {
         Harness harness = harness(true, Collections.emptyList());
         ActualClient actual = useActualClient(harness, false, Collections.emptyList());
@@ -744,8 +909,8 @@ public class SessionShortcutRoutingTest {
                 Assert.assertEquals(expectedMods[i], harness.backend.events.get(0).mods);
                 Assert.assertEquals(TerminalKeyEvent.Action.PRESS, harness.backend.events.get(0).action);
                 Assert.assertEquals(TerminalKeyEvent.Action.RELEASE, harness.backend.events.get(1).action);
-                // One-shot sticky modifiers are consumed by the press, same as IME key events.
-                Assert.assertEquals(0, harness.backend.events.get(1).mods);
+                // The consumed modifier remains part of the key lifecycle.
+                Assert.assertEquals(expectedMods[i], harness.backend.events.get(1).mods);
                 Assert.assertTrue("Ghostty", harness.writes.isEmpty());
                 Assert.assertEquals(Boolean.FALSE,
                     extraKeysView.readSpecialButton(buttons[i], false));

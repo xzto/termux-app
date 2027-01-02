@@ -1305,7 +1305,7 @@ static void test_palette_and_mode_colors(void) {
     vt_destroy(vt);
 }
 
-enum { MAX_KEY_VECTORS = 64 };
+enum { MAX_KEY_VECTORS = 96 };
 
 typedef struct {
     char name[64];
@@ -1469,7 +1469,54 @@ static void apply_key_modes(GhosttyVt *vt, const KeyVector *v) {
     feed(vt, v->modify_other ? "\033[>4;2m" : "\033[>4m");
 }
 
+static void test_ime_legacy_control_keys(void) {
+    static const struct { uint8_t text; uint8_t expected; } cases[] = {
+        {'i', 9}, {'m', 13}, {'[', 27}, {'C', 3}, {'I', 9}, {'A', 1},
+    };
+    GhosttyVt *vt = vt_create(10, 4);
+    assert(vt);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (unsigned alt = 0; alt < 2; alt++) {
+            VtKeyInput input = {.key = 0, .action = VT_KEY_ACTION_PRESS,
+                .mods = 2 | (alt ? 4 : 0) | (cases[i].text == 'I' || cases[i].text == 'A' ? 1 : 0),
+                .utf8 = &cases[i].text, .utf8_len = 1,
+                .unshifted_codepoint = cases[i].text};
+            uint8_t *out = NULL;
+            size_t len = 0;
+            assert(vt_encode_key(vt, &input, &out, &len) == 0);
+            assert(len == 1 + alt && out[len - 1] == cases[i].expected);
+            if (alt) assert(out[0] == 27);
+            free(out);
+            input.action = VT_KEY_ACTION_RELEASE;
+            assert(vt_encode_key(vt, &input, &out, &len) == 0 && !out && !len);
+        }
+    }
+    static const char *unmapped[] = {"9", "é", "😀"};
+    for (size_t i = 0; i < sizeof(unmapped) / sizeof(unmapped[0]); i++) {
+        for (unsigned mods = 2; mods <= 7; mods++) {
+            if (!(mods & 2)) continue;
+            for (unsigned action = VT_KEY_ACTION_RELEASE; action <= VT_KEY_ACTION_REPEAT; action++) {
+                VtKeyInput input = {.key = 0, .action = action, .mods = mods,
+                    .utf8 = (const uint8_t *)unmapped[i], .utf8_len = strlen(unmapped[i])};
+                uint8_t *out = NULL;
+                size_t len = 0, prefix = (mods & 4) ? 1 : 0;
+                assert(vt_encode_key(vt, &input, &out, &len) == 0);
+                if (action == VT_KEY_ACTION_RELEASE) {
+                    assert(!out && !len);
+                } else {
+                    assert(len == prefix + input.utf8_len);
+                    if (prefix) assert(out[0] == 27);
+                    assert(memcmp(out + prefix, input.utf8, input.utf8_len) == 0);
+                }
+                free(out);
+            }
+        }
+    }
+    vt_destroy(vt);
+}
+
 static void test_key_vectors_bridge(void) {
+    test_ime_legacy_control_keys();
     static KeyVector vectors[MAX_KEY_VECTORS];
     size_t vector_count = load_key_vectors(vectors);
     for (size_t i = 0; i < vector_count; i++) {

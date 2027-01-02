@@ -417,6 +417,8 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             } else if (unicodeChar >= '1' && unicodeChar <= '9') {
                 int index = unicodeChar - '1';
                 mTermuxTerminalSessionActivityClient.switchToSession(index);
+            } else {
+                return false;
             }
             consumeExtraKeyModifiers();
             return consumeKeyDown(keyCode, e);
@@ -466,8 +468,33 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
 
 
     @Override
+    public boolean peekControlKey() {
+        return peekExtraKeysSpecialButton(SpecialButton.CTRL) || mVirtualControlKeyDown;
+    }
+
+    @Override
+    public boolean peekAltKey() {
+        return peekExtraKeysSpecialButton(SpecialButton.ALT);
+    }
+
+    @Override
+    public boolean peekShiftKey() {
+        return peekExtraKeysSpecialButton(SpecialButton.SHIFT);
+    }
+
+    @Override
     public boolean readControlKey() {
         return readExtraKeysSpecialButton(SpecialButton.CTRL) || mVirtualControlKeyDown;
+    }
+
+    @Override
+    public boolean readStickyControlKey() {
+        return readExtraKeysSpecialButton(SpecialButton.CTRL);
+    }
+
+    @Override
+    public boolean isVirtualControlKeyDown() {
+        return mVirtualControlKeyDown;
     }
 
     @Override

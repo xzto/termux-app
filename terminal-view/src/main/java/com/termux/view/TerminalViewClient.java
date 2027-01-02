@@ -79,7 +79,17 @@ public interface TerminalViewClient {
 
 
 
+    boolean peekControlKey();
+
+    boolean peekAltKey();
+
+    boolean peekShiftKey();
+
     boolean readControlKey();
+
+    boolean readStickyControlKey();
+
+    boolean isVirtualControlKeyDown();
 
     boolean readAltKey();
 

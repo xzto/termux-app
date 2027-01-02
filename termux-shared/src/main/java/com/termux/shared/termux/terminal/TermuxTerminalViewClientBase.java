@@ -58,9 +58,24 @@ public class TermuxTerminalViewClientBase implements TerminalViewClient {
     }
 
     @Override
+    public boolean peekControlKey() { return false; }
+
+    @Override
+    public boolean peekAltKey() { return false; }
+
+    @Override
+    public boolean peekShiftKey() { return false; }
+
+    @Override
     public boolean readControlKey() {
         return false;
     }
+
+    @Override
+    public boolean readStickyControlKey() { return readControlKey(); }
+
+    @Override
+    public boolean isVirtualControlKeyDown() { return false; }
 
     @Override
     public boolean readAltKey() {

@@ -1042,6 +1042,51 @@ public class KeyRemapRoutingTest {
     }
 
     @Test
+    public void unmatchedCtrlAltLettersReachEncoderWithPressAndRelease() throws Exception {
+        Harness harness = new Harness(true, null);
+        int[] codes = {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_X};
+        TerminalKeyEvent.Key[] keys = {TerminalKeyEvent.Key.A, TerminalKeyEvent.Key.B, TerminalKeyEvent.Key.X};
+        for (int i = 0; i < codes.length; i++) {
+            harness.tap(codes[i], CTRL | ALT);
+            Assert.assertEquals(2, harness.backend.events.size());
+            TerminalKeyEvent press = harness.backend.events.get(0);
+            TerminalKeyEvent release = harness.backend.events.get(1);
+            Assert.assertEquals(keys[i], press.key);
+            Assert.assertEquals(TerminalKeyEvent.Action.PRESS, press.action);
+            Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_ALT, press.mods);
+            Assert.assertEquals(keys[i], release.key);
+            Assert.assertEquals(TerminalKeyEvent.Action.RELEASE, release.action);
+            Assert.assertEquals(press.mods, release.mods);
+            harness.clearOutput();
+        }
+    }
+
+    @Test
+    public void ctrlAltShiftNumberStillReachesEncoder() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.tap(KeyEvent.KEYCODE_1, CTRL | ALT | KeyEvent.META_SHIFT_ON);
+
+        Assert.assertTrue(harness.sessionClient.switched.isEmpty());
+        Assert.assertEquals(2, harness.backend.events.size());
+        Assert.assertEquals(TerminalKeyEvent.Action.PRESS, harness.backend.events.get(0).action);
+        Assert.assertEquals(TerminalKeyEvent.Action.RELEASE, harness.backend.events.get(1).action);
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_ALT | TerminalKeyEvent.MOD_SHIFT,
+            harness.backend.events.get(0).mods);
+        Assert.assertEquals(harness.backend.events.get(0).mods, harness.backend.events.get(1).mods);
+    }
+
+    @Test
+    public void disabledHardwareShortcutsForwardKnownChord() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.setProperty(TermuxPropertyConstants.KEY_DISABLE_HARDWARE_KEYBOARD_SHORTCUTS, "true");
+        harness.tap(KeyEvent.KEYCODE_DPAD_DOWN, CTRL | ALT);
+
+        Assert.assertTrue(harness.sessionClient.switchedDirections.isEmpty());
+        assertPressAndRelease(harness, TerminalKeyEvent.Key.ARROW_DOWN,
+            TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_ALT);
+    }
+
+    @Test
     public void handledCtrlAltShortcutConsumesAllStickyExtraKeyModifiers() throws Exception {
         Harness harness = new Harness(true, null);
         harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT);
@@ -1144,6 +1189,205 @@ public class KeyRemapRoutingTest {
             Assert.assertTrue(harness.writes.isEmpty());
             Assert.assertTrue(harness.backend.events.isEmpty());
         }
+    }
+
+    @Test
+    public void remapLookupConsumesStickyModifiersOnlyForMatches() throws Exception {
+        java.lang.reflect.Method find = TerminalView.class.getDeclaredMethod(
+            "findKeyRemap", int.class, KeyEvent.class);
+        find.setAccessible(true);
+        SpecialButton[] buttons = {SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT};
+        String[] names = {"ctrl", "alt", "shift"};
+        for (int i = 0; i < buttons.length; i++) {
+            for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+                Harness harness = new Harness(true, names[i] + "+a=b");
+                harness.enableExtraKeyModifiers(buttons[i]);
+                KeyEvent unmatched = new KeyEvent(0, 0, action, KeyEvent.KEYCODE_T, 0, 0);
+                Assert.assertNull(find.invoke(harness.view, KeyEvent.KEYCODE_T, unmatched));
+                Assert.assertTrue(harness.isExtraKeyActive(buttons[i]));
+                KeyEvent matched = new KeyEvent(0, 0, action, KeyEvent.KEYCODE_A, 0, 0);
+                Assert.assertNotNull(find.invoke(harness.view, KeyEvent.KEYCODE_A, matched));
+                Assert.assertFalse(harness.isExtraKeyActive(buttons[i]));
+            }
+        }
+    }
+
+    @Test
+    public void unmatchedModifierAndSuperEventsPreserveStickyAltDuringLookup() throws Exception {
+        Harness harness = new Harness(true, "alt+a=b");
+        harness.enableExtraKeyModifiers(SpecialButton.ALT);
+        java.lang.reflect.Method find = TerminalView.class.getDeclaredMethod(
+            "findKeyRemap", int.class, KeyEvent.class);
+        find.setAccessible(true);
+        KeyEvent modifier = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0);
+        Assert.assertNull(find.invoke(harness.view, KeyEvent.KEYCODE_SHIFT_LEFT, modifier));
+        Assert.assertTrue(harness.isExtraKeyActive(SpecialButton.ALT));
+        KeyEvent superKey = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, KeyEvent.META_META_ON);
+        Assert.assertNull(find.invoke(harness.view, KeyEvent.KEYCODE_A, superKey));
+        Assert.assertTrue(harness.isExtraKeyActive(SpecialButton.ALT));
+    }
+
+    @Test
+    public void matchedRemapConsumesAllStickyModifiers() throws Exception {
+        Harness harness = new Harness(true, "ctrl+alt+shift+a=b");
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT);
+        harness.keyDown(KeyEvent.KEYCODE_A, 0);
+        Assert.assertEquals(TerminalKeyEvent.Key.B, harness.backend.events.get(0).key);
+        for (SpecialButton modifier : new SpecialButton[]{SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT}) {
+            Assert.assertFalse(harness.isExtraKeyActive(modifier));
+        }
+    }
+
+    @Test
+    public void unmatchedRemapPreservesPhysicalAltForKeyEvent() throws Exception {
+        Harness harness = new Harness(true, "ctrl+a=b");
+        harness.keyDown(KeyEvent.KEYCODE_T, ALT);
+        Assert.assertEquals(1, harness.backend.events.size());
+        Assert.assertEquals(TerminalKeyEvent.Key.T, harness.backend.events.get(0).key);
+        Assert.assertEquals(TerminalKeyEvent.MOD_ALT, harness.backend.events.get(0).mods);
+    }
+
+    @Test
+    public void physicalAndStickyModifiersAreConsumedTogether() throws Exception {
+        SpecialButton[] buttons = {SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT};
+        int[] metaStates = {CTRL, ALT, SHIFT};
+        int[] mods = {TerminalKeyEvent.MOD_CTRL, TerminalKeyEvent.MOD_ALT, TerminalKeyEvent.MOD_SHIFT};
+        for (int i = 0; i < buttons.length; i++) {
+            Harness harness = new Harness(true, "ctrl+a=b");
+            harness.enableExtraKeyModifiers(buttons[i]);
+            harness.keyDown(KeyEvent.KEYCODE_T, metaStates[i]);
+            Assert.assertEquals(mods[i], harness.backend.events.get(0).mods);
+            Assert.assertFalse(harness.isExtraKeyActive(buttons[i]));
+            harness.keyDown(KeyEvent.KEYCODE_X, 0);
+            Assert.assertEquals(0, harness.backend.events.get(1).mods);
+        }
+    }
+
+    @Test
+    public void extraKeyChordConsumesOverlappingModifiersAndEncodesStickyModifiers() throws Exception {
+        SpecialButton[] buttons = {SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT};
+        int[] metaStates = {CTRL, ALT, SHIFT};
+        int[] mods = {TerminalKeyEvent.MOD_CTRL, TerminalKeyEvent.MOD_ALT, TerminalKeyEvent.MOD_SHIFT};
+        for (int i = 0; i < buttons.length; i++) {
+            for (int meta : new int[]{0, metaStates[i]}) {
+                Harness harness = new Harness(true, "ctrl+a=b");
+                harness.enableExtraKeyModifiers(buttons[i]);
+                harness.view.sendExtraKey(KeyEvent.KEYCODE_T, meta);
+                Assert.assertEquals(mods[i], harness.backend.events.get(0).mods);
+                Assert.assertFalse(harness.isExtraKeyActive(buttons[i]));
+            }
+        }
+    }
+
+    @Test
+    public void shortcutConsumesOverlappingPhysicalAndStickyModifiers() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.setProperty(TermuxPropertyConstants.KEY_SHORTCUT_CREATE_SESSION, "Ctrl+Shift+T");
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.SHIFT);
+        harness.keyDown(KeyEvent.KEYCODE_T, CTRL_SHIFT);
+        Assert.assertEquals(Collections.singletonList(null), harness.sessionClient.added);
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.SHIFT));
+    }
+
+    @Test
+    public void inputCodePointConsumesOverlappingControlAndAlt() throws Exception {
+        Harness harness = new Harness(true, null);
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL, SpecialButton.ALT);
+        harness.view.inputCodePoint(0, 'x', true, true);
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.CTRL));
+        Assert.assertFalse(harness.isExtraKeyActive(SpecialButton.ALT));
+        Assert.assertEquals(TerminalKeyEvent.MOD_CTRL | TerminalKeyEvent.MOD_ALT, harness.backend.events.get(0).mods);
+    }
+
+    @Test
+    public void unmatchedRemapPreservesStickyModifiersThroughRepeatAndRelease() throws Exception {
+        SpecialButton[] buttons = {SpecialButton.CTRL, SpecialButton.ALT, SpecialButton.SHIFT};
+        int[] mods = {TerminalKeyEvent.MOD_CTRL, TerminalKeyEvent.MOD_ALT, TerminalKeyEvent.MOD_SHIFT};
+        for (int i = 0; i < buttons.length; i++) {
+            Harness harness = new Harness(true, "ctrl+a=b");
+            harness.enableExtraKeyModifiers(buttons[i]);
+            harness.keyDown(KeyEvent.KEYCODE_T, 0);
+            Assert.assertFalse(harness.isExtraKeyActive(buttons[i]));
+            KeyEvent repeat = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_T, 1, 0);
+            Assert.assertTrue(harness.view.onKeyDown(KeyEvent.KEYCODE_T, repeat));
+            harness.keyUp(KeyEvent.KEYCODE_T, 0);
+            Assert.assertEquals(3, harness.backend.events.size());
+            TerminalKeyEvent.Action[] actions = {TerminalKeyEvent.Action.PRESS,
+                TerminalKeyEvent.Action.REPEAT, TerminalKeyEvent.Action.RELEASE};
+            for (int j = 0; j < actions.length; j++) {
+                Assert.assertEquals(TerminalKeyEvent.Key.T, harness.backend.events.get(j).key);
+                Assert.assertEquals(actions[j], harness.backend.events.get(j).action);
+                Assert.assertEquals(mods[i], harness.backend.events.get(j).mods);
+            }
+        }
+    }
+
+    @Test
+    public void virtualControlReleaseDoesNotPersistButLatchedModifiersDo() throws Exception {
+        SpecialButton[] buttons = {null, SpecialButton.CTRL, SpecialButton.ALT};
+        int[] stickyMods = {0, TerminalKeyEvent.MOD_CTRL, TerminalKeyEvent.MOD_ALT};
+        for (int i = 0; i < buttons.length; i++) {
+            Harness harness = new Harness(true, null);
+            harness.keyDown(KeyEvent.KEYCODE_VOLUME_DOWN, 0);
+            if (buttons[i] != null) harness.enableExtraKeyModifiers(buttons[i]);
+            harness.keyDown(KeyEvent.KEYCODE_T, 0);
+            KeyEvent repeat = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_T, 1, 0);
+            Assert.assertTrue(harness.view.onKeyDown(KeyEvent.KEYCODE_T, repeat));
+            harness.keyUp(KeyEvent.KEYCODE_VOLUME_DOWN, 0);
+            Assert.assertTrue(harness.view.onKeyDown(KeyEvent.KEYCODE_T, repeat));
+            harness.keyUp(KeyEvent.KEYCODE_T, 0);
+            Assert.assertEquals(4, harness.backend.events.size());
+            TerminalKeyEvent.Action[] actions = {TerminalKeyEvent.Action.PRESS, TerminalKeyEvent.Action.REPEAT,
+                TerminalKeyEvent.Action.REPEAT, TerminalKeyEvent.Action.RELEASE};
+            for (int j = 0; j < actions.length; j++) {
+                TerminalKeyEvent event = harness.backend.events.get(j);
+                Assert.assertEquals(TerminalKeyEvent.Key.T, event.key);
+                Assert.assertEquals(actions[j], event.action);
+                Assert.assertEquals(stickyMods[i] | (j < 2 ? TerminalKeyEvent.MOD_CTRL : 0), event.mods);
+            }
+        }
+    }
+
+    @Test
+    public void overlappingStickyKeysKeepTheirOwnModifiers() throws Exception {
+        Harness harness = new Harness(true, "ctrl+a=b");
+        harness.enableExtraKeyModifiers(SpecialButton.ALT);
+        harness.keyDown(KeyEvent.KEYCODE_T, 0);
+        harness.enableExtraKeyModifiers(SpecialButton.SHIFT);
+        harness.keyDown(KeyEvent.KEYCODE_U, 0);
+        harness.keyUp(KeyEvent.KEYCODE_T, 0);
+        harness.keyUp(KeyEvent.KEYCODE_U, 0);
+        Assert.assertEquals(4, harness.backend.events.size());
+        Assert.assertEquals(TerminalKeyEvent.MOD_ALT, harness.backend.events.get(2).mods);
+        Assert.assertEquals(TerminalKeyEvent.MOD_SHIFT, harness.backend.events.get(3).mods);
+    }
+
+    @Test
+    public void activeStickyKeyRepeatDoesNotTriggerNewRemapOrConsumeNextStickyKey() throws Exception {
+        Harness harness = new Harness(true, "ctrl+t=a");
+        harness.enableExtraKeyModifiers(SpecialButton.ALT);
+        harness.keyDown(KeyEvent.KEYCODE_T, 0);
+        harness.enableExtraKeyModifiers(SpecialButton.CTRL);
+        KeyEvent repeat = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_T, 1, 0);
+        Assert.assertTrue(harness.view.onKeyDown(KeyEvent.KEYCODE_T, repeat));
+        harness.keyUp(KeyEvent.KEYCODE_T, 0);
+        Assert.assertTrue(harness.isExtraKeyActive(SpecialButton.CTRL));
+        Assert.assertEquals(3, harness.backend.events.size());
+        for (TerminalKeyEvent event : harness.backend.events) {
+            Assert.assertEquals(TerminalKeyEvent.Key.T, event.key);
+            Assert.assertEquals(TerminalKeyEvent.MOD_ALT, event.mods);
+        }
+    }
+
+    @Test
+    public void stickyKeyStateClearsWhenWindowLosesFocus() throws Exception {
+        Harness harness = new Harness(true, "ctrl+a=b");
+        harness.enableExtraKeyModifiers(SpecialButton.ALT);
+        harness.keyDown(KeyEvent.KEYCODE_T, 0);
+        harness.view.onWindowFocusChanged(false);
+        harness.keyUp(KeyEvent.KEYCODE_T, 0);
+        Assert.assertEquals(0, harness.backend.events.get(1).mods);
     }
 
 }

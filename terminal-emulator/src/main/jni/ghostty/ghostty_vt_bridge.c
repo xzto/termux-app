@@ -2757,6 +2757,43 @@ int vt_encode_key(GhosttyVt *vt, const VtKeyInput *in, uint8_t **out, size_t *le
         (in->mods & ~((1u << 10) - 1)) || (in->consumed_mods & ~((1u << 10) - 1)) ||
         !valid_codepoint(in->unshifted_codepoint) ||
         !valid_text(in->utf8, in->utf8_len)) return -2;
+    // IME text has no physical key identity; retain Termux's legacy Ctrl mapping.
+    if (in->key == 0 && (in->mods & 2) && !(in->mods & ~7u) &&
+        !in->composing && in->utf8_len &&
+        ((in->utf8_len == 1 && in->utf8[0] < 0x80) ||
+         (in->utf8_len == 2 && in->utf8[0] >= 0xc2 && in->utf8[0] <= 0xdf) ||
+         (in->utf8_len == 3 && in->utf8[0] >= 0xe0 && in->utf8[0] <= 0xef) ||
+         (in->utf8_len == 4 && in->utf8[0] >= 0xf0 && in->utf8[0] <= 0xf4))) {
+        GhosttyKittyKeyFlags flags = 0;
+        bool modify_other = false;
+        if (ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &flags) != GHOSTTY_SUCCESS ||
+            ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_MODIFY_OTHER_KEYS_STATE_2, &modify_other) != GHOSTTY_SUCCESS)
+            return -2;
+        if (!flags && !modify_other) {
+            uint8_t c = in->utf8[0];
+            int control = -1;
+            if (in->utf8_len > 1) control = -1;
+            else if (c >= 'a' && c <= 'z') control = c - 'a' + 1;
+            else if (c >= 'A' && c <= 'Z') control = c - 'A' + 1;
+            else if (c == ' ' || c == '2') control = 0;
+            else if (c == '[' || c == '3') control = 27;
+            else if (c == '\\' || c == '4') control = 28;
+            else if (c == ']' || c == '5') control = 29;
+            else if (c == '^' || c == '6') control = 30;
+            else if (c == '_' || c == '7' || c == '/') control = 31;
+            else if (c == '8') control = 127;
+            if (in->action == VT_KEY_ACTION_RELEASE) return 0;
+            size_t prefix = (in->mods & 4) ? 1 : 0;
+            size_t text_len = control >= 0 ? 1 : in->utf8_len;
+            *len = prefix + text_len;
+            *out = malloc(*len);
+            if (!*out) { *len = 0; return -2; }
+            if (prefix) (*out)[0] = 27;
+            if (control >= 0) (*out)[prefix] = (uint8_t)control;
+            else memcpy(*out + prefix, in->utf8, text_len);
+            return 0;
+        }
+    }
     if (ghostty_key_encoder_set_from_terminal(vt->key_encoder, vt->terminal) != GHOSTTY_SUCCESS)
         return -2;
 

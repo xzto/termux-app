@@ -119,6 +119,8 @@ public final class TerminalView extends View {
 
     /** Source key code to active remap while the key is down, so releases never leak. */
     private final Map<Integer, TerminalKeyRemap.Mapping> mActiveKeyRemaps = new HashMap<>();
+    private final Map<Long, Integer> mActiveStickyModifiers = new HashMap<>();
+    private static final int MAX_ACTIVE_STICKY_KEYS = 256;
 
     /** If non-zero, this is the last unicode code point received if that was a combining character. */
     int mCombiningAccent;
@@ -349,6 +351,7 @@ public final class TerminalView extends View {
         mViewport = null;
         mCombiningAccent = 0;
         mActiveKeyRemaps.clear();
+        mActiveStickyModifiers.clear();
         cancelRenderHoldTimeout();
         mRenderHoldGate.reset();
         if (session != null && session.isRenderHeld()) {
@@ -479,8 +482,11 @@ public final class TerminalView extends View {
                     }
 
                     // Check onKeyDown() for details.
-                    if (mClient.readShiftKey())
+                    boolean shiftDown = mClient.readShiftKey();
+                    int preShiftCodePoint = codePoint;
+                    if (shiftDown)
                         codePoint = Character.toUpperCase(codePoint);
+                    int knownUnshifted = codePoint != preShiftCodePoint ? preShiftCodePoint : 0;
 
                     boolean ctrlHeld = false;
                     if (codePoint <= 31 && codePoint != 27) {
@@ -513,7 +519,7 @@ public final class TerminalView extends View {
                         }
                     }
 
-                    inputCodePoint(KEY_EVENT_SOURCE_SOFT_KEYBOARD, codePoint, ctrlHeld, false);
+                    inputCodePoint(KEY_EVENT_SOURCE_SOFT_KEYBOARD, codePoint, ctrlHeld, false, shiftDown, knownUnshifted);
                 }
             }
 
@@ -1097,12 +1103,19 @@ public final class TerminalView extends View {
      * https://cs.android.com/android/platform/superproject/+/master:frameworks/base/services/core/java/com/android/server/input/InputManagerService.java;l=2158
      * https://cs.android.com/android/platform/superproject/+/android-11.0.0_r40:frameworks/base/services/core/jni/com_android_server_input_InputManagerService.cpp;l=616
      */
+    private long hardwareKeyId(int keyCode, KeyEvent event) {
+        return ((long) event.getDeviceId() << 32) | (keyCode & 0xffffffffL);
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logInfo(LOG_TAG, "onKeyDown(keyCode=" + keyCode + ", isSystem()=" + event.isSystem() + ", event=" + event + ")");
         if (!isSessionInputReady()) return true;
-        if (handleRemappedKeyDown(keyCode, event)) {
+        long keyId = hardwareKeyId(keyCode, event);
+        if (event.getRepeatCount() == 0) mActiveStickyModifiers.remove(keyId);
+        Integer activeSticky = event.getRepeatCount() > 0 ? mActiveStickyModifiers.get(keyId) : null;
+        if (activeSticky == null && handleRemappedKeyDown(keyCode, event)) {
             invalidate();
             return true;
         }
@@ -1110,7 +1123,7 @@ public final class TerminalView extends View {
             stopTextSelectionMode();
         }
 
-        if (mClient.onKeyDown(keyCode, event, mTermSession)) {
+        if (activeSticky == null && mClient.onKeyDown(keyCode, event, mTermSession)) {
             invalidate();
             return true;
         } else if (event.isSystem() && (!mClient.shouldBackButtonBeMappedToEscape() || keyCode != KeyEvent.KEYCODE_BACK)) {
@@ -1123,9 +1136,16 @@ public final class TerminalView extends View {
         }
 
         final int metaState = event.getMetaState();
-        final boolean controlDown = event.isCtrlPressed() || mClient.readControlKey();
-        final boolean leftAltDown = (metaState & KeyEvent.META_ALT_LEFT_ON) != 0 || mClient.readAltKey();
-        final boolean shiftDown = event.isShiftPressed() || mClient.readShiftKey();
+        final boolean modifierKey = KeyEvent.isModifierKey(keyCode);
+        final boolean stickyCtrl = activeSticky != null ? (activeSticky & TerminalKeyEvent.MOD_CTRL) != 0
+            : modifierKey ? mClient.peekControlKey() : mClient.readStickyControlKey();
+        final boolean stickyAlt = activeSticky != null ? (activeSticky & TerminalKeyEvent.MOD_ALT) != 0
+            : modifierKey ? mClient.peekAltKey() : mClient.readAltKey();
+        final boolean stickyShift = activeSticky != null ? (activeSticky & TerminalKeyEvent.MOD_SHIFT) != 0
+            : modifierKey ? mClient.peekShiftKey() : mClient.readShiftKey();
+        final boolean controlDown = event.isCtrlPressed() || stickyCtrl || mClient.isVirtualControlKeyDown();
+        final boolean leftAltDown = (metaState & KeyEvent.META_ALT_LEFT_ON) != 0 || stickyAlt;
+        final boolean shiftDown = event.isShiftPressed() || stickyShift;
         final boolean fnDown = event.isFunctionPressed() || mClient.readFnKey();
 
         int keyMod = 0;
@@ -1133,7 +1153,7 @@ public final class TerminalView extends View {
         if (event.isAltPressed() || leftAltDown) keyMod |= TerminalKeyEvent.MOD_ALT;
         if (shiftDown) keyMod |= TerminalKeyEvent.MOD_SHIFT;
         if (event.isNumLockOn()) keyMod |= TerminalKeyEvent.MOD_NUM_LOCK;
-        if (!event.isFunctionPressed() && handleKeyCodeAction(keyCode, keyMod)) {
+        if (activeSticky == null && !event.isFunctionPressed() && handleKeyCodeAction(keyCode, keyMod)) {
             if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCodeAction() took key event");
             return true;
         }
@@ -1142,6 +1162,13 @@ public final class TerminalView extends View {
         AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event, controlDown, leftAltDown, shiftDown, fnDown);
         if (mapped == null) return false;
         if (mapped.isKeyEvent()) {
+            int stickyMods = (stickyCtrl ? TerminalKeyEvent.MOD_CTRL : 0)
+                | (stickyAlt ? TerminalKeyEvent.MOD_ALT : 0)
+                | (stickyShift ? TerminalKeyEvent.MOD_SHIFT : 0);
+            if (!modifierKey && event.getRepeatCount() == 0 && stickyMods != 0
+                && mActiveStickyModifiers.size() < MAX_ACTIVE_STICKY_KEYS) {
+                mActiveStickyModifiers.put(keyId, stickyMods);
+            }
             mTermSession.sendKey(mapped.keyEvent);
             return true;
         }
@@ -1153,6 +1180,10 @@ public final class TerminalView extends View {
     }
 
     public void inputCodePoint(int eventSource, int codePoint, boolean controlDownFromEvent, boolean leftAltDownFromEvent) {
+        inputCodePoint(eventSource, codePoint, controlDownFromEvent, leftAltDownFromEvent, false, 0);
+    }
+
+    private void inputCodePoint(int eventSource, int codePoint, boolean controlDownFromEvent, boolean leftAltDownFromEvent, boolean shiftDown, int knownUnshifted) {
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
             mClient.logInfo(LOG_TAG, "inputCodePoint(eventSource=" + eventSource + ", codePoint=" + codePoint + ", controlDownFromEvent=" + controlDownFromEvent + ", leftAltDownFromEvent="
                 + leftAltDownFromEvent + ")");
@@ -1164,10 +1195,25 @@ public final class TerminalView extends View {
         if (mViewport != null)
             mViewport.setCursorBlinkState(true);
 
-        final boolean controlDown = controlDownFromEvent || mClient.readControlKey();
-        final boolean altDown = leftAltDownFromEvent || mClient.readAltKey();
+        final boolean stickyCtrl = mClient.readControlKey();
+        final boolean stickyAlt = mClient.readAltKey();
+        final boolean controlDown = controlDownFromEvent || stickyCtrl;
+        final boolean altDown = leftAltDownFromEvent || stickyAlt;
 
         if (mClient.onCodePoint(codePoint, controlDown, altDown, mTermSession)) return;
+
+        if ((controlDown || altDown || shiftDown) && isKeyEncodingSession() && codePoint >= 32 && codePoint != 127
+            && Character.isValidCodePoint(codePoint) && (codePoint < 0xD800 || codePoint > 0xDFFF)) {
+            int mods = (controlDown ? TerminalKeyEvent.MOD_CTRL : 0) | (altDown ? TerminalKeyEvent.MOD_ALT : 0)
+                | (shiftDown ? TerminalKeyEvent.MOD_SHIFT : 0);
+            int unshifted = knownUnshifted != 0 ? knownUnshifted
+                : codePoint >= 'A' && codePoint <= 'Z' ? codePoint + ('a' - 'A') : codePoint;
+            byte[] text = new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8);
+            TerminalKeyEvent key = new TerminalKeyEvent(TerminalKeyEvent.Key.UNIDENTIFIED,
+                TerminalKeyEvent.Action.PRESS, mods, 0, text, unshifted, false);
+            mTermSession.sendKeyTap(key);
+            return;
+        }
 
         if (controlDown) {
             if (codePoint >= 'a' && codePoint <= 'z') {
@@ -1275,22 +1321,30 @@ public final class TerminalView extends View {
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logInfo(LOG_TAG, "onKeyUp(keyCode=" + keyCode + ", event=" + event + ")");
 
+        Integer activeSticky = mActiveStickyModifiers.remove(hardwareKeyId(keyCode, event));
+
         // Do not return for KEYCODE_BACK and send it to the client since user may be trying
         // to exit the activity.
         if (!isSessionInputReady() && keyCode != KeyEvent.KEYCODE_BACK) return true;
-        if (handleRemappedKeyUp(keyCode)) {
+        if (activeSticky == null && handleRemappedKeyUp(keyCode)) {
             invalidate();
             return true;
         }
 
-        if (mClient.onKeyUp(keyCode, event)) {
+        if (activeSticky == null && mClient.onKeyUp(keyCode, event)) {
             invalidate();
             return true;
         } else if (isKeyEncodingSession()) {
             boolean mappedBack = keyCode == KeyEvent.KEYCODE_BACK
                 && mClient.shouldBackButtonBeMappedToEscape();
             if (event.isSystem() && !mappedBack) return super.onKeyUp(keyCode, event);
-            AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event);
+            AndroidKeyEventAdapter.Result mapped = KeyEvent.isModifierKey(keyCode)
+                ? mapKeyEvent(event, mClient.peekControlKey(), mClient.peekAltKey(),
+                    mClient.peekShiftKey(), mClient.readFnKey())
+                : mapKeyEvent(event, mClient.isVirtualControlKeyDown()
+                    || (activeSticky != null && (activeSticky & TerminalKeyEvent.MOD_CTRL) != 0),
+                    activeSticky != null && (activeSticky & TerminalKeyEvent.MOD_ALT) != 0,
+                    activeSticky != null && (activeSticky & TerminalKeyEvent.MOD_SHIFT) != 0, false);
             if (mapped == null) return false;
             if (mapped.isKeyEvent()) {
                 mTermSession.sendKey(mapped.keyEvent);
@@ -1324,12 +1378,15 @@ public final class TerminalView extends View {
     public void sendExtraKey(int keyCode, int metaState) {
         if (handleExtraKeyChord(keyCode, metaState)) return;
         KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, keyCode, 0, metaState);
+        boolean stickyCtrl = mClient.readControlKey();
+        boolean stickyAlt = mClient.readAltKey();
+        boolean stickyShift = mClient.readShiftKey();
         int keyMod = 0;
-        if (event.isCtrlPressed() || mClient.readControlKey()) keyMod |= TerminalKeyEvent.MOD_CTRL;
-        if (event.isAltPressed() || mClient.readAltKey()) keyMod |= TerminalKeyEvent.MOD_ALT;
-        if (event.isShiftPressed() || mClient.readShiftKey()) keyMod |= TerminalKeyEvent.MOD_SHIFT;
+        if (event.isCtrlPressed() || stickyCtrl) keyMod |= TerminalKeyEvent.MOD_CTRL;
+        if (event.isAltPressed() || stickyAlt) keyMod |= TerminalKeyEvent.MOD_ALT;
+        if (event.isShiftPressed() || stickyShift) keyMod |= TerminalKeyEvent.MOD_SHIFT;
         if (!event.isFunctionPressed() && handleKeyCodeAction(keyCode, keyMod)) return;
-        AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event);
+        AndroidKeyEventAdapter.Result mapped = mapKeyEvent(event, stickyCtrl, stickyAlt, stickyShift, mClient.readFnKey());
         if (mapped == null) return;
         if (mapped.isKeyEvent()) {
             if (mViewport != null) mViewport.setCursorBlinkState(true);
@@ -1882,11 +1939,17 @@ public final class TerminalView extends View {
         TerminalKeyEvent.Key sourceKey = AndroidKeyEventAdapter.mapKeyCode(keyCode, false);
         if (sourceKey == TerminalKeyEvent.Key.UNIDENTIFIED) return null;
         int mods = AndroidKeyEventAdapter.mapModifiers(event.getMetaState(),
-            mClient.readControlKey(), mClient.readAltKey(), mClient.readShiftKey())
+            mClient.peekControlKey(), mClient.peekAltKey(), mClient.peekShiftKey())
             & (TerminalKeyEvent.MOD_SHIFT | TerminalKeyEvent.MOD_CTRL
                 | TerminalKeyEvent.MOD_ALT | TerminalKeyEvent.MOD_SUPER);
         if ((mods & TerminalKeyEvent.MOD_SUPER) != 0) return null;
-        return TerminalKeyRemap.find(mappings, sourceKey, mods);
+        TerminalKeyRemap.Mapping mapping = TerminalKeyRemap.find(mappings, sourceKey, mods);
+        if (mapping != null) {
+            mClient.readControlKey();
+            mClient.readAltKey();
+            mClient.readShiftKey();
+        }
+        return mapping;
     }
 
     private boolean handleRemappedKeyDown(int keyCode, KeyEvent event) {
@@ -1972,13 +2035,17 @@ public final class TerminalView extends View {
     @Override
     public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
-        if (!hasWindowFocus) mActiveKeyRemaps.clear();
+        if (!hasWindowFocus) {
+            mActiveKeyRemaps.clear();
+            mActiveStickyModifiers.clear();
+        }
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mActiveKeyRemaps.clear();
+        mActiveStickyModifiers.clear();
         cancelRenderHoldTimeout();
         mRenderHoldGate.reset();
         clearGraphicsState();
